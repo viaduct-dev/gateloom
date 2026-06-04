@@ -32,11 +32,11 @@ open class ViaAccessService(
 
     open suspend fun createSyncJob(
         client: AuthenticatedSupabaseClient,
-        assetId: String,
-        assetType: String,
+        externalGroupId: String,
+        groupType: String,
         tenantName: String,
         action: String
-    ): SyncJobEntity = client.createSyncJob(assetId, assetType, tenantName, action)
+    ): SyncJobEntity = client.createSyncJob(externalGroupId, groupType, tenantName, action)
 
     open suspend fun getExternalIdentitiesForPerson(client: AuthenticatedSupabaseClient, personId: String): List<ExternalIdentityEntity> =
         client.getExternalIdentitiesForPerson(personId)
@@ -65,101 +65,150 @@ open class ViaAccessService(
     open suspend fun getPolicySummaryForGroup(client: AuthenticatedSupabaseClient, groupId: String): List<PolicySummaryRow> =
         client.getPolicySummaryForGroup(groupId)
 
-    open suspend fun getGitHubRepoAssets(client: AuthenticatedSupabaseClient): List<Pair<AssetEntity, GitHubRepoAssetEntity>> =
-        client.getGitHubRepoAssets()
+    // ── GitHub team groups ──────────────────────────────────────────────────
 
-    open suspend fun getGitHubRepoAssetById(client: AuthenticatedSupabaseClient, id: String): Pair<AssetEntity, GitHubRepoAssetEntity>? =
-        client.getGitHubRepoAssetById(id)
+    open suspend fun getGitHubTeamGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, GitHubTeamGroupEntity>> =
+        client.getGitHubTeamGroups()
 
-    open suspend fun createGitHubRepoAsset(
-        client: AuthenticatedSupabaseClient,
-        owner: String,
-        repo: String,
-        name: String
-    ): Pair<AssetEntity, GitHubRepoAssetEntity> = client.createGitHubRepoAsset(owner, repo, name)
-
-    open suspend fun getGitHubTeamAssets(client: AuthenticatedSupabaseClient): List<Pair<AssetEntity, GitHubTeamAssetEntity>> =
-        client.getGitHubTeamAssets()
-
-    open suspend fun createGitHubTeamAsset(
+    open suspend fun createGitHubTeamGroup(
         client: AuthenticatedSupabaseClient,
         org: String,
         slug: String,
         name: String
-    ): Pair<AssetEntity, GitHubTeamAssetEntity> = client.createGitHubTeamAsset(org, slug, name)
+    ): Pair<ExternalGroupEntity, GitHubTeamGroupEntity> = client.createGitHubTeamGroup(org, slug, name)
 
-    open suspend fun getGitHubRepoPoliciesByAsset(client: AuthenticatedSupabaseClient, assetId: String): List<GitHubRepoPolicyEntity> =
-        client.getGitHubRepoPoliciesByAsset(assetId)
+    open suspend fun getGitHubOrgGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, GitHubOrgGroupEntity>> =
+        client.getGitHubOrgGroups()
 
-    open suspend fun createGitHubRepoPolicy(
+    open suspend fun createGitHubOrgGroup(
         client: AuthenticatedSupabaseClient,
-        assetId: String,
+        org: String,
+        name: String
+    ): Pair<ExternalGroupEntity, GitHubOrgGroupEntity> = client.createGitHubOrgGroup(org, name)
+
+    open suspend fun getGitHubTeamMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<GitHubTeamMembershipEntity> =
+        client.getGitHubTeamMembershipsByGroup(externalGroupId)
+
+    open suspend fun createGitHubTeamMembership(
+        client: AuthenticatedSupabaseClient,
+        externalGroupId: String,
         groupId: String,
         permission: String
-    ): GitHubRepoPolicyEntity = client.createGitHubRepoPolicy(assetId, groupId, permission)
+    ): GitHubTeamMembershipEntity = client.createGitHubTeamMembership(externalGroupId, groupId, permission)
 
-    open suspend fun deleteGitHubRepoPolicy(client: AuthenticatedSupabaseClient, id: String): Boolean =
-        client.deleteGitHubRepoPolicy(id)
-
-    open suspend fun getGitHubTeamPoliciesByAsset(client: AuthenticatedSupabaseClient, assetId: String): List<GitHubTeamPolicyEntity> =
-        client.getGitHubTeamPoliciesByAsset(assetId)
-
-    open suspend fun createGitHubTeamPolicy(
+    open suspend fun upsertGitHubTeamMembership(
         client: AuthenticatedSupabaseClient,
-        assetId: String,
+        externalGroupId: String,
         groupId: String,
         permission: String
-    ): GitHubTeamPolicyEntity = client.createGitHubTeamPolicy(assetId, groupId, permission)
+    ): GitHubTeamMembershipEntity = client.upsertGitHubTeamMembership(externalGroupId, groupId, permission)
 
-    open suspend fun deleteGitHubTeamPolicy(client: AuthenticatedSupabaseClient, id: String): Boolean =
-        client.deleteGitHubTeamPolicy(id)
+    open suspend fun deleteGitHubTeamMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteGitHubTeamMembership(id)
 
-    open suspend fun getAsanaProjectAssets(client: AuthenticatedSupabaseClient): List<Pair<AssetEntity, AsanaProjectAssetEntity>> =
-        client.getAsanaProjectAssets()
+    // ── GitHub org memberships ──────────────────────────────────────────────
 
-    open suspend fun getAsanaProjectAssetById(client: AuthenticatedSupabaseClient, id: String): Pair<AssetEntity, AsanaProjectAssetEntity>? =
-        client.getAsanaProjectAssetById(id)
+    open suspend fun getGitHubOrgMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<GitHubOrgMembershipEntity> =
+        client.getGitHubOrgMembershipsByGroup(externalGroupId)
 
-    open suspend fun createAsanaProjectAsset(
+    open suspend fun createGitHubOrgMembership(
+        client: AuthenticatedSupabaseClient,
+        externalGroupId: String,
+        groupId: String,
+        permission: String
+    ): GitHubOrgMembershipEntity = client.createGitHubOrgMembership(externalGroupId, groupId, permission)
+
+    open suspend fun deleteGitHubOrgMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteGitHubOrgMembership(id)
+
+    // ── Asana project groups ────────────────────────────────────────────────
+
+    open suspend fun getAsanaProjectGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, AsanaProjectGroupEntity>> =
+        client.getAsanaProjectGroups()
+
+    open suspend fun getAsanaProjectGroupById(client: AuthenticatedSupabaseClient, id: String): Pair<ExternalGroupEntity, AsanaProjectGroupEntity>? =
+        client.getAsanaProjectGroupById(id)
+
+    open suspend fun createAsanaProjectGroup(
         client: AuthenticatedSupabaseClient,
         gid: String,
         name: String
-    ): Pair<AssetEntity, AsanaProjectAssetEntity> = client.createAsanaProjectAsset(gid, name)
+    ): Pair<ExternalGroupEntity, AsanaProjectGroupEntity> = client.createAsanaProjectGroup(gid, name)
 
-    open suspend fun getAsanaPortfolioAssets(client: AuthenticatedSupabaseClient): List<Pair<AssetEntity, AsanaPortfolioAssetEntity>> =
-        client.getAsanaPortfolioAssets()
+    open suspend fun getAsanaProjectMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<AsanaProjectMembershipEntity> =
+        client.getAsanaProjectMembershipsByGroup(externalGroupId)
 
-    open suspend fun createAsanaPortfolioAsset(
+    open suspend fun createAsanaProjectMembership(
         client: AuthenticatedSupabaseClient,
-        gid: String,
+        externalGroupId: String,
+        groupId: String,
+        permission: String
+    ): AsanaProjectMembershipEntity = client.createAsanaProjectMembership(externalGroupId, groupId, permission)
+
+    open suspend fun deleteAsanaProjectMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteAsanaProjectMembership(id)
+
+    // ── Discord server groups ───────────────────────────────────────────────
+
+    open suspend fun getDiscordOrgGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, DiscordOrgGroupEntity>> =
+        client.getDiscordOrgGroups()
+
+    open suspend fun createDiscordOrgGroup(
+        client: AuthenticatedSupabaseClient,
+        guildId: String,
+        guildName: String
+    ): Pair<ExternalGroupEntity, DiscordOrgGroupEntity> = client.createDiscordOrgGroup(guildId, guildName)
+
+    open suspend fun getDiscordOrgMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<DiscordOrgMembershipEntity> =
+        client.getDiscordOrgMembershipsByGroup(externalGroupId)
+
+    open suspend fun createDiscordOrgMembership(
+        client: AuthenticatedSupabaseClient,
+        externalGroupId: String,
+        groupId: String,
+        permission: String
+    ): DiscordOrgMembershipEntity = client.createDiscordOrgMembership(externalGroupId, groupId, permission)
+
+    open suspend fun upsertDiscordOrgMembership(
+        client: AuthenticatedSupabaseClient,
+        externalGroupId: String,
+        groupId: String,
+        permission: String
+    ): DiscordOrgMembershipEntity = client.upsertDiscordOrgMembership(externalGroupId, groupId, permission)
+
+    open suspend fun deleteDiscordOrgMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteDiscordOrgMembership(id)
+
+    // ── Google Workspace org groups ─────────────────────────────────────────
+
+    open suspend fun getGoogleOrgGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, GoogleOrgGroupEntity>> =
+        client.getGoogleOrgGroups()
+
+    open suspend fun createGoogleOrgGroup(
+        client: AuthenticatedSupabaseClient,
+        domain: String,
         name: String
-    ): Pair<AssetEntity, AsanaPortfolioAssetEntity> = client.createAsanaPortfolioAsset(gid, name)
+    ): Pair<ExternalGroupEntity, GoogleOrgGroupEntity> = client.createGoogleOrgGroup(domain, name)
 
-    open suspend fun getAsanaProjectPoliciesByAsset(client: AuthenticatedSupabaseClient, assetId: String): List<AsanaProjectPolicyEntity> =
-        client.getAsanaProjectPoliciesByAsset(assetId)
+    open suspend fun getGoogleOrgMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<GoogleOrgMembershipEntity> =
+        client.getGoogleOrgMembershipsByGroup(externalGroupId)
 
-    open suspend fun createAsanaProjectPolicy(
+    open suspend fun createGoogleOrgMembership(
         client: AuthenticatedSupabaseClient,
-        assetId: String,
+        externalGroupId: String,
         groupId: String,
         permission: String
-    ): AsanaProjectPolicyEntity = client.createAsanaProjectPolicy(assetId, groupId, permission)
+    ): GoogleOrgMembershipEntity = client.createGoogleOrgMembership(externalGroupId, groupId, permission)
 
-    open suspend fun deleteAsanaProjectPolicy(client: AuthenticatedSupabaseClient, id: String): Boolean =
-        client.deleteAsanaProjectPolicy(id)
-
-    open suspend fun getAsanaPortfolioPoliciesByAsset(client: AuthenticatedSupabaseClient, assetId: String): List<AsanaPortfolioPolicyEntity> =
-        client.getAsanaPortfolioPoliciesByAsset(assetId)
-
-    open suspend fun createAsanaPortfolioPolicy(
+    open suspend fun upsertGoogleOrgMembership(
         client: AuthenticatedSupabaseClient,
-        assetId: String,
+        externalGroupId: String,
         groupId: String,
         permission: String
-    ): AsanaPortfolioPolicyEntity = client.createAsanaPortfolioPolicy(assetId, groupId, permission)
+    ): GoogleOrgMembershipEntity = client.upsertGoogleOrgMembership(externalGroupId, groupId, permission)
 
-    open suspend fun deleteAsanaPortfolioPolicy(client: AuthenticatedSupabaseClient, id: String): Boolean =
-        client.deleteAsanaPortfolioPolicy(id)
+    open suspend fun deleteGoogleOrgMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteGoogleOrgMembership(id)
 
     open suspend fun getExternalIdentitiesByProvider(client: AuthenticatedSupabaseClient, provider: String): List<ExternalIdentityEntity> =
         client.getExternalIdentitiesByProviderWithPersons(provider)

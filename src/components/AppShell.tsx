@@ -1,17 +1,29 @@
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { computeSyncHealth } from "@/pages/Dashboard";
 import type { Session } from "@supabase/supabase-js";
 
 const NAV = [
   { to: "/", label: "Dashboard" },
+  { to: "/people", label: "People" },
   { to: "/groups", label: "Groups" },
-  { to: "/provisioning", label: "Provisioning" },
+  { to: "/external-groups", label: "External Groups" },
 ];
 
 export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
   const navigate = useNavigate();
+
+  const { data: groupsData } = useQuery({
+    queryKey: ["groups"],
+    queryFn: () => executeGraphQL<{ groups: any[] }>(GET_GROUPS_WITH_SUMMARY),
+    enabled: !!session,
+    refetchInterval: 30_000,
+  });
+  const health = computeSyncHealth(groupsData?.groups ?? []);
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -72,14 +84,36 @@ export default function AppShell() {
         </nav>
 
         <div className="mt-auto space-y-4">
-          <div className="rounded-3xl border border-slate-800 bg-slate-900/80 p-5">
+          <div className={`rounded-3xl border p-5 ${
+            health === "failed"   ? "border-red-900/60 bg-red-950/20" :
+            health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
+            health === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
+            health === "healthy"  ? "border-emerald-900/40 bg-slate-900/80" :
+            "border-slate-800 bg-slate-900/80"
+          }`}>
             <div className="flex items-center gap-2">
-              <div className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-              <span className="font-medium">Systems Operational</span>
+              <div className={`h-2.5 w-2.5 rounded-full ${
+                health === "failed"   ? "bg-red-500" :
+                health === "degraded" ? "bg-orange-400" :
+                health === "syncing"  ? "bg-yellow-400 animate-pulse" :
+                health === "healthy"  ? "bg-emerald-400" :
+                "bg-slate-500"
+              }`} />
+              <span className="font-medium">{
+                health === "failed"   ? "Sync Failed" :
+                health === "degraded" ? "Sync Degraded" :
+                health === "syncing"  ? "Syncing" :
+                health === "healthy"  ? "All Synced" :
+                "No Syncs"
+              }</span>
             </div>
-            <p className="mt-2 text-sm text-slate-400">
-              Synchronization pipelines active and healthy.
-            </p>
+            <p className="mt-2 text-sm text-slate-400">{
+              health === "failed"   ? "One or more syncs failed." :
+              health === "degraded" ? "Some syncs degraded, retrying." :
+              health === "syncing"  ? "Sync jobs running." :
+              health === "healthy"  ? "All external groups in sync." :
+              "No external groups registered."
+            }</p>
           </div>
 
           <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3">

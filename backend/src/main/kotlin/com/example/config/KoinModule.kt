@@ -2,6 +2,7 @@ package com.example.config
 
 import com.example.SupabaseService
 import com.example.resolvers.*
+
 import com.example.services.AuthService
 import com.example.services.GroupService
 import com.example.services.PostgresAuthorizationService
@@ -9,6 +10,7 @@ import com.example.services.UserService
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import com.example.sync.AsanaWorkspaceClient
+import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
 import io.ktor.client.HttpClient
@@ -46,6 +48,9 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     single { GitHubSyncExecutor.fromEnv() }
     single { GitHubOrgClient.fromEnv(get()) }
     single { AsanaWorkspaceClient.fromEnv(get()) }
+    // DiscordClient exposed for resolvers that need live Discord API access
+    // Returns null if DISCORD_BOT_TOKEN is not set
+    factory<DiscordClient?> { DiscordClient.fromEnv(get()) }
 
     // Resolvers - Auth (public, no authentication required)
     singleOf(::SignInResolver)
@@ -59,6 +64,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::UsersQueryResolver)
     singleOf(::SearchUsersQueryResolver)
     singleOf(::DeleteUserResolver)
+    singleOf(::ImpersonateUserResolver)
 
     // Resolvers - Group Queries
     singleOf(::GroupsQueryResolver)
@@ -66,13 +72,11 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
+    singleOf(::UpdateGroupResolver)
     singleOf(::AddGroupMemberResolver)
     singleOf(::RemoveGroupMemberResolver)
     singleOf(::ArchiveGroupResolver)
-
-    // Resolvers - Group Fields
-    singleOf(::GroupMembersResolver)
-    singleOf(::GroupAccessSummaryResolver)
+    singleOf(::ClearGroupResolver)
 
     // Resolvers - TenantAsset (default tenant)
     singleOf(::TenantAssetsQueryResolver)
@@ -84,6 +88,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::RevokeTenantAccessResolver)
     singleOf(::GrantGroupAccessResolver)
 
+    singleOf(::AssetsByTenantResolver)
+
     // Resolvers - SyncJob / Person / ExternalIdentity (default tenant)
     singleOf(::SyncJobQueryResolver)
     singleOf(::MyExternalIdentitiesResolver)
@@ -91,20 +97,23 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::MergePersonsResolver)
 
     // Resolvers - GitHub tenant
-    singleOf(::GitHubRepoAssetsQueryResolver)
-    singleOf(::GitHubRepoAssetQueryResolver)
+    singleOf(::GitHubOrgGroupsQueryResolver)
+    singleOf(::RegisterGitHubOrgResolver)
+    singleOf(::GitHubOrgMembershipsResolver)
+    singleOf(::CreateGitHubOrgMembershipResolver)
+    singleOf(::DeleteGitHubOrgMembershipResolver)
     singleOf(::GitHubTeamAssetsQueryResolver)
     singleOf(::SearchProviderUsersQueryResolver)
-    singleOf(::RegisterGitHubRepoResolver)
     singleOf(::RegisterGitHubTeamResolver)
-    singleOf(::GitHubRepoPoliciesResolver)
+    singleOf(::DirectImportTeamResolver)
     singleOf(::GitHubTeamPoliciesResolver)
-    singleOf(::CreateGitHubRepoPolicyResolver)
-    singleOf(::DeleteGitHubRepoPolicyResolver)
+    singleOf(::GitHubTeamProviderUsersResolver)
     singleOf(::CreateGitHubTeamPolicyResolver)
     singleOf(::DeleteGitHubTeamPolicyResolver)
+    singleOf(::OrgTeamsQueryResolver)
     singleOf(::SetExternalIdentityResolver)
     singleOf(::ImportProviderIdentitiesResolver)
+    singleOf(::ImportGitHubTeamResolver)
     singleOf(::PreviewAssetSyncResolver)
     singleOf(::ImportAssetResolver)
     singleOf(::SyncAssetResolver)
@@ -112,16 +121,12 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     // Resolvers - Asana tenant
     singleOf(::AsanaProjectAssetsQueryResolver)
     singleOf(::AsanaProjectAssetQueryResolver)
-    singleOf(::AsanaPortfolioAssetsQueryResolver)
     singleOf(::SearchAsanaUsersQueryResolver)
     singleOf(::RegisterAsanaProjectResolver)
-    singleOf(::RegisterAsanaPortfolioResolver)
     singleOf(::AsanaProjectPoliciesResolver)
-    singleOf(::AsanaPortfolioPoliciesResolver)
+    singleOf(::AsanaProjectProviderUsersResolver)
     singleOf(::CreateAsanaProjectPolicyResolver)
     singleOf(::DeleteAsanaProjectPolicyResolver)
-    singleOf(::CreateAsanaPortfolioPolicyResolver)
-    singleOf(::DeleteAsanaPortfolioPolicyResolver)
     singleOf(::SetAsanaIdentityResolver)
     singleOf(::ImportAsanaIdentitiesResolver)
     singleOf(::PreviewAsanaAssetSyncResolver)
@@ -137,15 +142,42 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::CancelAccessRequestResolver)
     singleOf(::SetAssetRequestableResolver)
 
+    // Resolvers - Tenant permission check & import requests
+    singleOf(::HasTenantPermissionResolver)
+    singleOf(::PendingImportRequestsResolver)
+    singleOf(::SubmitImportRequestResolver)
+    singleOf(::ApproveImportRequestResolver)
+    singleOf(::RejectImportRequestResolver)
+
+    // Resolvers - Person management
+    singleOf(::CreatePersonResolver)
+    singleOf(::UpdatePersonResolver)
+    singleOf(::DeletePersonResolver)
+    singleOf(::SetIdentityResolver)
+    singleOf(::RemoveExternalIdentityResolver)
+    singleOf(::PersonExternalIdentitiesResolver)
+
+    // Resolvers - Discord tenant
+    singleOf(::DiscordServersQueryResolver)
+    singleOf(::DiscordGuildsQueryResolver)
+    singleOf(::DiscordServerMembershipsResolver)
+    singleOf(::RegisterDiscordServerResolver)
+    singleOf(::CreateDiscordServerMembershipResolver)
+    singleOf(::DeleteDiscordServerMembershipResolver)
+    singleOf(::SyncDiscordServerResolver)
+
+    // Resolvers - Google tenant
+    singleOf(::GoogleWorkspacesQueryResolver)
+    singleOf(::GoogleDomainsQueryResolver)
+    singleOf(::GoogleWorkspaceMembershipsResolver)
+    singleOf(::RegisterGoogleWorkspaceResolver)
+    singleOf(::CreateGoogleWorkspaceMembershipResolver)
+    singleOf(::DeleteGoogleWorkspaceMembershipResolver)
+    singleOf(::SyncGoogleWorkspaceResolver)
+
     // Resolvers - Admin tenant
     singleOf(::GroupPoliciesQueryResolver)
     singleOf(::AllAssetsQueryResolver)
     singleOf(::ReconcileToExistingUserResolver)
     singleOf(::ReconcileToNewUserResolver)
-
-    // Resolvers - Per-asset provider user lists
-    singleOf(::GitHubRepoProviderUsersResolver)
-    singleOf(::GitHubTeamProviderUsersResolver)
-    singleOf(::AsanaProjectProviderUsersResolver)
-    singleOf(::AsanaPortfolioProviderUsersResolver)
 }

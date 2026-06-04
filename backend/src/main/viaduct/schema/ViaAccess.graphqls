@@ -1,4 +1,17 @@
 """
+A registered external group (GitHub team, Asana project) with its requestable flag.
+Returned by externalGroupsByTenant — useful for editors toggling self-service discoverability.
+"""
+type TenantAssetSummary @scope(to: ["default"]) {
+  id: ID!
+  tenantName: String!
+  groupType: String!
+  name: String!
+  externalId: String!
+  requestable: Boolean!
+}
+
+"""
 Represents the ability to administer a Viaduct tenant.
 Governance-only — does not produce RECONCILE_ASSET jobs.
 """
@@ -34,8 +47,8 @@ An async sync/import/preview job for an external asset.
 """
 type SyncJob implements Node @scope(to: ["default"]) {
   id: ID!
-  assetId: String!
-  assetType: String!
+  externalGroupId: String!
+  groupType: String!
   action: SyncJobAction!
   status: SyncJobStatus!
   """Human-readable diff populated after a SUCCEEDED PREVIEW_ASSET job."""
@@ -90,8 +103,8 @@ type ExternalIdentity implements Node @scope(to: ["default"]) {
 }
 
 """
-One asset+permission pair within a grantGroupAccess call.
-The asset may belong to any tenant — the resolver routes to the right policy table.
+One external group+permission pair within a grantGroupAccess call.
+The external group may belong to any tenant — the resolver routes to the right membership table.
 """
 input AssetGrantInput @scope(to: ["default"]) {
   assetId: ID!
@@ -117,6 +130,24 @@ input RevokeTenantAccessInput @scope(to: ["default"]) {
   tenantAssetPolicyId: ID! @idOf(type: "TenantAssetPolicy")
 }
 
+input CreatePersonInput @scope(to: ["default"]) {
+  displayName: String!
+  email: String
+}
+
+input SetIdentityInput @scope(to: ["default"]) {
+  personId: ID! @idOf(type: "Person")
+  provider: String!
+  externalUserId: String!
+  externalUsername: String!
+}
+
+input UpdatePersonInput @scope(to: ["default"]) {
+  personId: ID! @idOf(type: "Person")
+  displayName: String!
+  email: String
+}
+
 extend type Query @scope(to: ["default"]) {
   """Get all tenant assets."""
   tenantAssets: [TenantAsset!]! @resolver
@@ -130,11 +161,44 @@ extend type Query @scope(to: ["default"]) {
   """Get external identities for the current user's person."""
   myExternalIdentities: [ExternalIdentity!]! @resolver
 
-  """List all persons. Requires EDITOR on default tenant."""
+  """List all persons. Requires admin."""
   persons: [Person!]! @resolver
+
+  """Get external identities for a specific person. Requires admin."""
+  personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver
+
+  """
+  List all registered external groups for a tenant, including their requestable flag.
+  Requires EDITOR on that tenant.
+  """
+  externalGroupsByTenant(tenantName: String!): [TenantAssetSummary!]! @resolver
+
+  """
+  Check whether the current user has at least the given permission on a tenant.
+  Returns false (not an error) if they don't — callers use this to gate UI.
+  """
+  hasTenantPermission(tenantName: String!, permission: TenantPermission!): Boolean! @resolver
 }
 
 extend type Mutation @scope(to: ["default"]) {
+  """Create a new person. Requires admin."""
+  createPerson(input: CreatePersonInput!): Person! @resolver
+
+  """Update a person's display name and email. Requires admin."""
+  updatePerson(input: UpdatePersonInput!): Person! @resolver
+
+  """Delete a person and all their group memberships and external identities. Requires admin."""
+  deletePerson(personId: ID! @idOf(type: "Person")): Boolean! @resolver
+
+  """Remove a specific external identity from a person. Requires admin."""
+  removeExternalIdentity(identityId: ID! @idOf(type: "ExternalIdentity")): Boolean! @resolver
+
+  """
+  Set or update an external identity for a person (github, asana, or any future provider).
+  Requires admin.
+  """
+  setIdentity(input: SetIdentityInput!): ExternalIdentity! @resolver
+
   """
   Grant a group access to a tenant. Requires OWNER on that TenantAsset.
   OWNER can grant VIEWER, EDITOR, or OWNER. EDITOR can grant VIEWER or EDITOR.
@@ -152,8 +216,8 @@ extend type Mutation @scope(to: ["default"]) {
   grantGroupAccess(groupId: ID! @idOf(type: "Group"), grants: [AssetGrantInput!]!): GroupAccessResult! @resolver
 
   """
-  Mark an asset requestable (true) or hidden (false) for self-service access requests.
-  Requires EDITOR or higher on the asset's tenant.
+  Mark an external group requestable (true) or hidden (false) for self-service access requests.
+  Requires EDITOR or higher on the external group's tenant.
   """
   setAssetRequestable(assetId: ID!, requestable: Boolean!): Boolean! @resolver
 

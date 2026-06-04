@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Users, Trash2, Shield, ShieldOff } from "lucide-react";
@@ -31,7 +31,7 @@ export const UserList = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const { toast } = useToast();
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
       setLoading(true);
 
@@ -50,20 +50,20 @@ export const UserList = () => {
         : data.users;
 
       setUsers(filteredUsers);
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error loading users",
-        description: error.message,
+        description: (error as Error).message,
       });
     } finally {
       setLoading(false);
     }
-  };
+  }, [toast]);
 
   useEffect(() => {
     loadUsers();
-  }, []);
+  }, [loadUsers]);
 
   const handleDeleteClick = (user: User) => {
     setUserToDelete(user);
@@ -84,11 +84,11 @@ export const UserList = () => {
       });
 
       setUsers((prev) => prev.filter((u) => u.id !== userToDelete.id));
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message || "Failed to delete user",
+        description: (error as Error).message || "Failed to delete user",
       });
     } finally {
       setDeleteDialogOpen(false);
@@ -115,11 +115,11 @@ export const UserList = () => {
           u.id === user.id ? { ...u, isAdmin: newAdminStatus } : u
         )
       );
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message || "Failed to update admin status",
+        description: (error as Error).message || "Failed to update admin status",
       });
     }
   };

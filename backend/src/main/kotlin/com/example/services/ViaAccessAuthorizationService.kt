@@ -11,7 +11,7 @@ interface ViaAccessAuthorizationService {
         tenantName: String,
         required: TenantPermission,
     )
-    suspend fun getAssetsAffectedByGroup(
+    suspend fun getExternalGroupsAffectedByGroup(
         client: AuthenticatedSupabaseClient,
         groupId: String,
     ): List<AffectedAsset>

@@ -1,18 +1,33 @@
 import { useQuery } from "@tanstack/react-query";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, GET_TENANT_ASSETS } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+
+interface GroupMember {
+  id: string;
+}
+
+interface AccessSummaryEntry {
+  id: string;
+  groupType: string;
+  syncStatus: string;
+}
 
 interface Group {
   id: string;
   name: string;
   status: string;
-  members: { id: string }[];
-  accessSummary: { assetType: string; assetName: string; permission: string; syncStatus: string }[];
+  members: GroupMember[];
+  accessSummary: AccessSummaryEntry[];
 }
 
-interface TenantAsset {
-  id: string;
-  tenantName: string;
-  policies: { id: string; permission: string; group: { name: string } }[];
+export type SyncHealth = "healthy" | "syncing" | "degraded" | "failed" | "unknown";
+
+export function computeSyncHealth(groups: Group[]): SyncHealth {
+  const statuses = groups.flatMap((g) => (g.accessSummary ?? []).map((e) => e.syncStatus));
+  if (statuses.length === 0) return "unknown";
+  if (statuses.some((s) => s === "FAILED" || s === "EXHAUSTED")) return "failed";
+  if (statuses.some((s) => s === "DEGRADED")) return "degraded";
+  if (statuses.some((s) => s === "PENDING" || s === "RUNNING")) return "syncing";
+  return "healthy";
 }
 
 export default function Dashboard() {
@@ -21,51 +36,60 @@ export default function Dashboard() {
     queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  const { data: tenantData } = useQuery({
-    queryKey: ["tenantAssets"],
-    queryFn: () => executeGraphQL<{ tenantAssets: TenantAsset[] }>(GET_TENANT_ASSETS),
-  });
-
   const groups = groupsData?.groups ?? [];
-  const tenants = tenantData?.tenantAssets ?? [];
-  const totalPolicies = groups.reduce((sum, g) => sum + g.accessSummary.length, 0);
-  const healthyPolicies = groups
-    .flatMap((g) => g.accessSummary)
-    .filter((s) => s.syncStatus === "HEALTHY").length;
-  const syncHealthPct =
-    totalPolicies > 0 ? Math.round((healthyPolicies / totalPolicies) * 100) : 100;
+  const health = computeSyncHealth(groups);
+
+  const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
+
+  const providers = [
+    ...new Set(groups.flatMap((g) => (g.accessSummary ?? []).map((e) => e.groupType))),
+  ];
+
+  const failedSyncs = groups.flatMap((g) =>
+    (g.accessSummary ?? []).filter((e) => e.syncStatus === "FAILED" || e.syncStatus === "EXHAUSTED")
+  );
+
+  const healthConfig = {
+    healthy:  { label: "All Synced",  color: "text-emerald-400", dot: "bg-emerald-400", detail: "All external group memberships are in sync." },
+    syncing:  { label: "Syncing",     color: "text-yellow-400",  dot: "bg-yellow-400",  detail: "Sync jobs are queued or running." },
+    degraded: { label: "Degraded",    color: "text-orange-400",  dot: "bg-orange-400",  detail: "Some syncs are degraded — retrying." },
+    failed:   { label: "Sync Failed", color: "text-red-400",     dot: "bg-red-500",     detail: `${failedSyncs.length} sync${failedSyncs.length !== 1 ? "s" : ""} failed. Check External Groups for details.` },
+    unknown:  { label: "No Syncs",    color: "text-slate-400",   dot: "bg-slate-500",   detail: "No external groups registered yet." },
+  }[health];
 
   return (
     <div className="space-y-8">
-      <section className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         <MetricCard
           title="Permission Groups"
           value={groups.length.toString()}
-          subtitle="Active policy groups"
+          subtitle="Active groups"
         />
         <MetricCard
           title="Total Members"
-          value={groups.reduce((sum, g) => sum + g.members.length, 0).toString()}
+          value={totalMembers.toString()}
           subtitle="Across all groups"
         />
         <MetricCard
-          title="Connected Tenants"
-          value={tenants.length.toString()}
-          subtitle={tenants.map((t) => t.tenantName).join(", ") || "None configured"}
-        />
-        <MetricCard
-          title="Sync Health"
-          value={`${syncHealthPct}%`}
-          subtitle="Infrastructure healthy"
+          title="Connected Providers"
+          value={providers.length.toString()}
+          subtitle={providers.join(", ") || "None configured"}
         />
       </section>
 
-      <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-        <h2 className="text-2xl font-semibold">Platform Overview</h2>
-        <p className="mt-2 text-slate-400">
-          Centralized orchestration for onboarding, permissions, and synchronization workflows.
-        </p>
-      </section>
+      <div className={`rounded-3xl border p-6 ${
+        health === "failed"   ? "border-red-900/60 bg-red-950/20" :
+        health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
+        health === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
+        health === "healthy"  ? "border-emerald-900/40 bg-emerald-950/10" :
+        "border-slate-800 bg-slate-900/40"
+      }`}>
+        <div className="flex items-center gap-3">
+          <div className={`h-3 w-3 rounded-full ${healthConfig.dot} ${health === "syncing" ? "animate-pulse" : ""}`} />
+          <span className={`text-lg font-semibold ${healthConfig.color}`}>{healthConfig.label}</span>
+        </div>
+        <p className="mt-2 text-sm text-slate-400">{healthConfig.detail}</p>
+      </div>
 
       {groups.length > 0 && (
         <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
@@ -90,8 +114,8 @@ export default function Dashboard() {
                 </div>
                 <p className="text-sm text-slate-400">
                   {group.members.length} member{group.members.length !== 1 ? "s" : ""}
-                  {group.accessSummary.length > 0 &&
-                    ` · ${group.accessSummary.length} asset${group.accessSummary.length !== 1 ? "s" : ""}`}
+                  {(group.accessSummary?.length ?? 0) > 0 &&
+                    ` · ${group.accessSummary.length} external group${group.accessSummary.length !== 1 ? "s" : ""}`}
                 </p>
               </div>
             ))}

@@ -47,50 +47,65 @@ function normalizeGraphQLEndpoint(endpoint: string | undefined): string {
 
 const GRAPHQL_ENDPOINT = normalizeGraphQLEndpoint(import.meta.env.VITE_GRAPHQL_ENDPOINT);
 
+// Module-level impersonation override — set by ImpersonationContext
+let _impersonationToken: { accessToken: string; userId: string } | null = null;
+export function setImpersonationToken(token: { accessToken: string; userId: string } | null) {
+  _impersonationToken = token;
+}
+
 /**
  * Execute a GraphQL query or mutation against the Viaduct backend.
- * Automatically includes authentication headers from Supabase session.
+ * Automatically includes authentication headers from Supabase session,
+ * or from the active impersonation token if one is set.
  *
  * @param query - GraphQL query or mutation string
  * @param variables - Variables for the GraphQL operation
  * @returns Parsed response data
  * @throws Error if not authenticated or request fails
  */
-export async function executeGraphQL<T>(query: string, variables?: Record<string, any>): Promise<T> {
-  // Wait for session to be available, with retries for initialization timing
-  let session = null;
-  let attempts = 0;
-  const maxAttempts = 10;
-  const supabase = getSupabase();
+export async function executeGraphQL<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+  let authToken: string;
+  let userId: string;
 
-  while (!session && attempts < maxAttempts) {
-    const { data, error } = await supabase.auth.getSession();
+  if (_impersonationToken) {
+    authToken = _impersonationToken.accessToken;
+    userId = _impersonationToken.userId;
+  } else {
+    // Wait for session to be available, with retries for initialization timing
+    let session = null;
+    let attempts = 0;
+    const maxAttempts = 10;
+    const supabase = getSupabase();
 
-    // Debug logging
-    if (attempts === 0) {
-      console.log('[GraphQL] Attempting to get session, attempt', attempts + 1);
-      console.log('[GraphQL] Session data:', data.session ? 'EXISTS' : 'NULL');
-      if (error) console.log('[GraphQL] Session error:', error);
+    while (!session && attempts < maxAttempts) {
+      const { data, error } = await supabase.auth.getSession();
+
+      if (attempts === 0) {
+        console.log('[GraphQL] Attempting to get session, attempt', attempts + 1);
+        console.log('[GraphQL] Session data:', data.session ? 'EXISTS' : 'NULL');
+        if (error) console.log('[GraphQL] Session error:', error);
+      }
+
+      if (data.session) {
+        session = data.session;
+        break;
+      }
+
+      if (attempts < maxAttempts - 1) {
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      attempts++;
     }
 
-    if (data.session) {
-      session = data.session;
-      break;
+    if (!session) {
+      console.error('[GraphQL] No session after', maxAttempts, 'attempts');
+      throw new Error("Not authenticated");
     }
 
-    // Wait a bit for Supabase client to initialize from localStorage
-    if (attempts < maxAttempts - 1) {
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    attempts++;
+    authToken = session.access_token;
+    userId = session.user.id;
   }
 
-  if (!session) {
-    console.error('[GraphQL] No session after', maxAttempts, 'attempts');
-    throw new Error("Not authenticated");
-  }
-
-  console.log('[GraphQL] Session acquired, making request');
 
   let response;
   try {
@@ -98,8 +113,9 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${session.access_token}`,
-        "X-User-Id": session.user.id,
+        "Authorization": `Bearer ${authToken}`,
+        "X-User-Id": userId,
+        "ngrok-skip-browser-warning": "true",
       },
       body: JSON.stringify({
         query,
@@ -169,6 +185,16 @@ export const DELETE_USER = `
   }
 `;
 
+export const IMPERSONATE_USER = `
+  mutation ImpersonateUser($personId: ID!) {
+    impersonateUser(personId: $personId) {
+      accessToken
+      userId
+      email
+    }
+  }
+`;
+
 export const SEARCH_USERS = `
   query SearchUsers($query: String!) {
     searchUsers(query: $query) {
@@ -190,11 +216,11 @@ export const GET_GROUPS = `
       id
       name
       description
-      ownerId
+      createdBy
       createdAt
       members {
         id
-        userId
+        person { id }
         joinedAt
       }
     }
@@ -207,11 +233,11 @@ export const GET_GROUP = `
       id
       name
       description
-      ownerId
+      createdBy
       createdAt
       members {
         id
-        userId
+        person { id }
         joinedAt
       }
     }
@@ -227,31 +253,30 @@ export const CREATE_GROUP = `
       id
       name
       description
-      ownerId
+      createdBy
       createdAt
     }
   }
 `;
 
 export const ADD_GROUP_MEMBER = `
-  mutation AddGroupMember($groupId: ID!, $userId: String!) {
+  mutation AddGroupMember($groupId: ID!, $personId: ID!) {
     addGroupMember(input: {
       groupId: $groupId
-      userId: $userId
+      personId: $personId
     }) {
       id
-      userId
-      groupId
+      person { id }
       joinedAt
     }
   }
 `;
 
 export const REMOVE_GROUP_MEMBER = `
-  mutation RemoveGroupMember($groupId: ID!, $userId: String!) {
+  mutation RemoveGroupMember($groupId: ID!, $personId: ID!) {
     removeGroupMember(input: {
       groupId: $groupId
-      userId: $userId
+      personId: $personId
     })
   }
 `;
@@ -278,6 +303,7 @@ export async function fetchSupabaseConfig(): Promise<{ url: string; anonKey: str
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
     },
     body: JSON.stringify({
       query: GET_SUPABASE_CONFIG,
@@ -315,12 +341,18 @@ export const GET_GROUPS_WITH_SUMMARY = `
       createdAt
       members {
         id
-        personId
+        person {
+          id
+          displayName
+          email
+        }
         joinedAt
       }
       accessSummary {
-        assetType
-        assetName
+        id
+        externalGroupId
+        groupType
+        groupName
         externalId
         permission
         syncStatus
@@ -341,6 +373,55 @@ export const GET_PERSONS = `
   }
 `;
 
+export const GET_PERSON_EXTERNAL_IDENTITIES = `
+  query GetPersonExternalIdentities($personId: ID!) {
+    personExternalIdentities(personId: $personId) {
+      id
+      personId
+      provider
+      externalUserId
+      externalUsername
+      verifiedAt
+    }
+  }
+`;
+
+export const CREATE_PERSON = `
+  mutation CreatePerson($input: CreatePersonInput!) {
+    createPerson(input: $input) {
+      id
+      displayName
+      email
+      authUserId
+      createdAt
+    }
+  }
+`;
+
+export const UPDATE_PERSON = `
+  mutation UpdatePerson($input: UpdatePersonInput!) {
+    updatePerson(input: $input) {
+      id
+      displayName
+      email
+      authUserId
+      createdAt
+    }
+  }
+`;
+
+export const DELETE_PERSON = `
+  mutation DeletePerson($personId: ID!) {
+    deletePerson(personId: $personId)
+  }
+`;
+
+export const REMOVE_EXTERNAL_IDENTITY = `
+  mutation RemoveExternalIdentity($identityId: ID!) {
+    removeExternalIdentity(identityId: $identityId)
+  }
+`;
+
 export const CREATE_GROUP_VIAACCESS = `
   mutation CreateGroupViaAccess($name: String!, $description: String) {
     createGroup(input: { name: $name, description: $description }) {
@@ -354,18 +435,17 @@ export const CREATE_GROUP_VIAACCESS = `
 `;
 
 export const ADD_GROUP_MEMBER_VIAACCESS = `
-  mutation AddGroupMemberViaAccess($groupId: ID!, $personId: String!) {
+  mutation AddGroupMemberViaAccess($groupId: ID!, $personId: ID!) {
     addGroupMember(input: { groupId: $groupId, personId: $personId }) {
       id
-      personId
-      groupId
+      person { id displayName email }
       joinedAt
     }
   }
 `;
 
 export const REMOVE_GROUP_MEMBER_VIAACCESS = `
-  mutation RemoveGroupMemberViaAccess($groupId: ID!, $personId: String!) {
+  mutation RemoveGroupMemberViaAccess($groupId: ID!, $personId: ID!) {
     removeGroupMember(input: { groupId: $groupId, personId: $personId })
   }
 `;
@@ -380,24 +460,300 @@ export const ARCHIVE_GROUP = `
 `;
 
 // ----------------------------------------------------------------------------
-// Tenant Assets & Access
+// GitHub Org Import
 // ----------------------------------------------------------------------------
 
-export const GET_TENANT_ASSETS = `
-  query GetTenantAssets {
-    tenantAssets {
+export const GET_PENDING_IMPORT_REQUESTS = `
+  query GetPendingImportRequests($tenantName: String!) {
+    pendingImportRequests(tenantName: $tenantName) {
       id
       tenantName
+      teamSlug
+      teamName
+      org
+      groupName
+      status
+      requestedBy
+      reviewedBy
+      requestedAt
+      reviewedAt
+      reviewerNote
+      resultGroupId
+      resultImported
+      resultAlreadyMember
+    }
+  }
+`;
+
+export const SUBMIT_IMPORT_REQUEST = `
+  mutation SubmitImportRequest($input: SubmitImportRequestInput!) {
+    submitImportRequest(input: $input) {
+      id
+      status
+      requestedAt
+    }
+  }
+`;
+
+export const APPROVE_IMPORT_REQUEST = `
+  mutation ApproveImportRequest($id: ID!, $note: String) {
+    approveImportRequest(id: $id, note: $note) {
+      id
+      status
+      reviewedAt
+      resultImported
+      resultAlreadyMember
+    }
+  }
+`;
+
+export const REJECT_IMPORT_REQUEST = `
+  mutation RejectImportRequest($id: ID!, $note: String) {
+    rejectImportRequest(id: $id, note: $note) {
+      id
+      status
+      reviewedAt
+    }
+  }
+`;
+
+export const HAS_TENANT_PERMISSION = `
+  query HasTenantPermission($tenantName: String!, $permission: TenantPermission!) {
+    hasTenantPermission(tenantName: $tenantName, permission: $permission)
+  }
+`;
+
+export const GET_ORG_TEAMS = `
+  query GetOrgTeams {
+    orgTeams {
+      id
+      slug
+      name
+      description
+    }
+  }
+`;
+
+export const GET_GITHUB_TEAM_ASSETS = `
+  query GetGitHubTeams {
+    githubTeams {
+      id
+      name
+      org
+      slug
       createdAt
-      policies {
+    }
+  }
+`;
+
+export const REGISTER_GITHUB_TEAM = `
+  mutation RegisterGitHubTeam($input: RegisterGitHubTeamInput!) {
+    registerGitHubTeam(input: $input) {
+      id
+      name
+      org
+      slug
+      createdAt
+    }
+  }
+`;
+
+export const IMPORT_PROVIDER_IDENTITIES = `
+  mutation ImportProviderIdentities {
+    importProviderIdentities {
+      imported
+      alreadyMapped
+      unmatched
+      unmatchedUsernames
+    }
+  }
+`;
+
+export const IMPORT_GITHUB_TEAM = `
+  mutation ImportGitHubTeam($input: ImportGitHubTeamInput!) {
+    importGitHubTeam(input: $input) {
+      groupId
+      imported
+      alreadyMember
+    }
+  }
+`;
+
+// ----------------------------------------------------------------------------
+// GitHub Teams & Asana Projects (direct asset queries)
+// ----------------------------------------------------------------------------
+
+export const GET_GITHUB_TEAMS = `
+  query GetGitHubTeams {
+    githubTeams {
+      id
+      name
+      org
+      slug
+      createdAt
+    }
+  }
+`;
+
+export const GET_ASANA_PROJECTS = `
+  query GetAsanaProjects {
+    asanaProjects {
+      id
+      name
+      gid
+      createdAt
+    }
+  }
+`;
+
+export const GET_GITHUB_TEAMS_WITH_MEMBERSHIPS = `
+  query GetGitHubTeamsWithMemberships {
+    githubTeams {
+      id
+      name
+      org
+      slug
+      createdAt
+      memberships {
         id
         groupId
+        externalGroupId
         permission
-        group {
-          id
-          name
-        }
+        syncStatus
       }
+    }
+  }
+`;
+
+export const CREATE_GITHUB_TEAM_MEMBERSHIP = `
+  mutation CreateGitHubTeamMembership($input: CreateGitHubTeamMembershipInput!) {
+    createGitHubTeamMembership(input: $input) {
+      id
+      groupId
+      externalGroupId
+      permission
+      syncStatus
+    }
+  }
+`;
+
+export const DELETE_GITHUB_TEAM_MEMBERSHIP = `
+  mutation DeleteGitHubTeamMembership($input: DeleteGitHubTeamMembershipInput!) {
+    deleteGitHubTeamMembership(input: $input)
+  }
+`;
+
+export const GET_GITHUB_ORGS_WITH_MEMBERSHIPS = `
+  query GetGitHubOrgsWithMemberships {
+    githubOrgs {
+      id
+      name
+      org
+      createdAt
+      memberships {
+        id
+        groupId
+        externalGroupId
+        permission
+        syncStatus
+      }
+    }
+  }
+`;
+
+export const CREATE_GITHUB_ORG_MEMBERSHIP = `
+  mutation CreateGitHubOrgMembership($input: CreateGitHubOrgMembershipInput!) {
+    createGitHubOrgMembership(input: $input) {
+      id
+      groupId
+      externalGroupId
+      permission
+      syncStatus
+    }
+  }
+`;
+
+export const DELETE_GITHUB_ORG_MEMBERSHIP = `
+  mutation DeleteGitHubOrgMembership($input: DeleteGitHubOrgMembershipInput!) {
+    deleteGitHubOrgMembership(input: $input)
+  }
+`;
+
+export const CREATE_ASANA_PROJECT_MEMBERSHIP = `
+  mutation CreateAsanaProjectMembership($input: CreateAsanaProjectMembershipInput!) {
+    createAsanaProjectMembership(input: $input) {
+      id
+      groupId
+      externalGroupId
+      permission
+      syncStatus
+    }
+  }
+`;
+
+export const DELETE_ASANA_PROJECT_MEMBERSHIP = `
+  mutation DeleteAsanaProjectMembership($input: DeleteAsanaProjectMembershipInput!) {
+    deleteAsanaProjectMembership(input: $input)
+  }
+`;
+
+export const UPDATE_GROUP = `
+  mutation UpdateGroup($input: UpdateGroupInput!) {
+    updateGroup(input: $input) {
+      id
+      name
+      description
+      status
+      createdAt
+      updatedAt
+    }
+  }
+`;
+
+export const CLEAR_GROUP = `
+  mutation ClearGroup($groupId: ID!) {
+    clearGroup(groupId: $groupId)
+  }
+`;
+
+export const SYNC_EXTERNAL_GROUP = `
+  mutation SyncExternalGroup($externalGroupId: ID!) {
+    syncAsset(externalGroupId: $externalGroupId) {
+      id
+      status
+    }
+  }
+`;
+
+// ----------------------------------------------------------------------------
+// Sync Jobs
+// ----------------------------------------------------------------------------
+
+export const GET_SYNC_JOB = `
+  query GetSyncJob($id: ID!) {
+    syncJob(id: $id) {
+      id
+      externalGroupId
+      groupType
+      action
+      status
+      lastError
+      attemptCount
+      createdAt
+      completedAt
+    }
+  }
+`;
+
+export const GET_ASSETS_BY_TENANT = `
+  query GetExternalGroupsByTenant($tenantName: String!) {
+    externalGroupsByTenant(tenantName: $tenantName) {
+      id
+      tenantName
+      groupType
+      name
+      externalId
+      requestable
     }
   }
 `;
@@ -407,7 +763,7 @@ export const GET_REQUESTABLE_ASSETS = `
     requestableAssets(tenantName: $tenantName, query: $query) {
       id
       tenantName
-      assetType
+      groupType
       name
       externalId
       availablePermissions
@@ -420,7 +776,7 @@ export const GET_PENDING_ACCESS_REQUESTS = `
     pendingAccessRequests(tenantName: $tenantName) {
       id
       tenantName
-      assetId
+      externalGroupId
       groupId
       requestedPermission
       status
@@ -434,12 +790,8 @@ export const GET_PENDING_ACCESS_REQUESTS = `
 `;
 
 export const REQUEST_GROUP_ACCESS = `
-  mutation RequestGroupAccess($assetId: ID!, $groupId: ID!, $requestedPermission: String!) {
-    requestGroupAccess(input: {
-      assetId: $assetId
-      groupId: $groupId
-      requestedPermission: $requestedPermission
-    }) {
+  mutation RequestGroupAccess($input: RequestGroupAccessInput!) {
+    requestGroupAccess(input: $input) {
       id
       status
       requestedAt
@@ -453,6 +805,7 @@ export const APPROVE_ACCESS_REQUEST = `
       id
       status
       reviewedAt
+      reviewerNote
     }
   }
 `;
@@ -463,63 +816,93 @@ export const REJECT_ACCESS_REQUEST = `
       id
       status
       reviewedAt
+      reviewerNote
     }
+  }
+`;
+
+export const SET_ASSET_REQUESTABLE = `
+  mutation SetAssetRequestable($assetId: ID!, $requestable: Boolean!) {
+    setAssetRequestable(assetId: $assetId, requestable: $requestable)
   }
 `;
 
 // ----------------------------------------------------------------------------
-// GitHub Assets
+// Discord
 // ----------------------------------------------------------------------------
 
-export const GET_GITHUB_REPO_ASSETS = `
-  query GetGitHubRepoAssets {
-    githubRepoAssets {
-      id
-      name
-      owner
-      repo
-      createdAt
-      policies {
-        id
-        groupId
-        permission
-        syncStatus
-      }
+export const GET_DISCORD_SERVERS = `
+  query GetDiscordServers {
+    discordServers {
+      id name guildId createdAt
+      memberships { id groupId externalGroupId syncStatus }
     }
   }
 `;
 
-export const GET_GITHUB_TEAM_ASSETS = `
-  query GetGitHubTeamAssets {
-    githubTeamAssets {
-      id
-      name
-      org
-      slug
-      createdAt
-      policies {
-        id
-        groupId
-        permission
-        syncStatus
-      }
+export const GET_DISCORD_GUILDS = `
+  query GetDiscordGuilds {
+    discordGuilds { id name guildId createdAt }
+  }
+`;
+
+export const REGISTER_DISCORD_SERVER = `
+  mutation RegisterDiscordServer($input: RegisterDiscordServerInput!) {
+    registerDiscordServer(input: $input) { id name guildId createdAt }
+  }
+`;
+
+export const CREATE_DISCORD_SERVER_MEMBERSHIP = `
+  mutation CreateDiscordServerMembership($input: CreateDiscordServerMembershipInput!) {
+    createDiscordServerMembership(input: $input) { id groupId externalGroupId syncStatus }
+  }
+`;
+
+export const DELETE_DISCORD_SERVER_MEMBERSHIP = `
+  mutation DeleteDiscordServerMembership($input: DeleteDiscordServerMembershipInput!) {
+    deleteDiscordServerMembership(input: $input)
+  }
+`;
+
+export const SYNC_DISCORD_SERVER = `
+  mutation SyncDiscordServer($externalGroupId: ID!) {
+    syncDiscordServer(externalGroupId: $externalGroupId) { id status }
+  }
+`;
+
+// ----------------------------------------------------------------------------
+// Google Workspace
+// ----------------------------------------------------------------------------
+
+export const GET_GOOGLE_WORKSPACES = `
+  query GetGoogleWorkspaces {
+    googleWorkspaces {
+      id name domain createdAt
+      memberships { id groupId externalGroupId syncStatus }
     }
   }
 `;
 
-export const GET_SYNC_JOB = `
-  query GetSyncJob($id: ID!) {
-    syncJob(id: $id) {
-      id
-      assetId
-      assetType
-      action
-      status
-      planSummary
-      lastError
-      attemptCount
-      createdAt
-      completedAt
-    }
+export const REGISTER_GOOGLE_WORKSPACE = `
+  mutation RegisterGoogleWorkspace($input: RegisterGoogleWorkspaceInput!) {
+    registerGoogleWorkspace(input: $input) { id name domain createdAt }
+  }
+`;
+
+export const CREATE_GOOGLE_WORKSPACE_MEMBERSHIP = `
+  mutation CreateGoogleWorkspaceMembership($input: CreateGoogleWorkspaceMembershipInput!) {
+    createGoogleWorkspaceMembership(input: $input) { id groupId externalGroupId syncStatus }
+  }
+`;
+
+export const DELETE_GOOGLE_WORKSPACE_MEMBERSHIP = `
+  mutation DeleteGoogleWorkspaceMembership($input: DeleteGoogleWorkspaceMembershipInput!) {
+    deleteGoogleWorkspaceMembership(input: $input)
+  }
+`;
+
+export const SYNC_GOOGLE_WORKSPACE = `
+  mutation SyncGoogleWorkspace($externalGroupId: ID!) {
+    syncGoogleWorkspace(externalGroupId: $externalGroupId) { id status }
   }
 `;

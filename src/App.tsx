@@ -5,12 +5,17 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import AppShell from "@/components/AppShell";
+import { ImpersonationProvider } from "@/contexts/ImpersonationContext";
+import ImpersonationBanner from "@/components/ImpersonationBanner";
 import Auth from "./pages/Auth";
 import Setup from "./pages/Setup";
 import NotFound from "./pages/NotFound";
 import Dashboard from "./pages/Dashboard";
 import Groups from "./pages/Groups";
+import Import from "./pages/Import";
+import People from "./pages/People";
 import Provisioning from "./pages/Provisioning";
+import ExternalGroups from "./pages/ExternalGroups";
 import { initSupabase, supabaseConfigured } from "@/integrations/supabase/client";
 
 const queryClient = new QueryClient();
@@ -65,20 +70,26 @@ const App = () => {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <BrowserRouter>
-          <Routes>
-            <Route path="/auth" element={<Auth />} />
-            <Route path="/setup" element={<Setup />} />
-            <Route element={<AppShell />}>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/groups" element={<Groups />} />
-              <Route path="/provisioning" element={<Provisioning />} />
-            </Route>
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </BrowserRouter>
+        <ImpersonationProvider>
+          <Toaster />
+          <Sonner />
+          <ImpersonationBanner />
+          <BrowserRouter>
+            <Routes>
+              <Route path="/auth" element={<Auth />} />
+              <Route path="/setup" element={<Setup />} />
+              <Route element={<AppShell />}>
+                <Route path="/" element={<Dashboard />} />
+                <Route path="/groups" element={<Groups />} />
+                <Route path="/people" element={<People />} />
+                <Route path="/import" element={<Import />} />
+                <Route path="/provisioning" element={<Provisioning />} />
+                <Route path="/external-groups" element={<ExternalGroups />} />
+              </Route>
+              <Route path="*" element={<NotFound />} />
+            </Routes>
+          </BrowserRouter>
+        </ImpersonationProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );

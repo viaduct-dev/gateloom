@@ -57,7 +57,12 @@ class GroupMembershipCheckerExecutor(
             return GroupMembershipError("Malformed group ID: ${e.message}")
         }
 
-        val userId = requestContext.graphQLContext.userId
+        val graphQLContext = requestContext.graphQLContext
+
+        // Admins can see all groups
+        if (graphQLContext.isAdmin) return CheckerResult.Success
+
+        val userId = graphQLContext.userId
 
         return try {
             val isMember = groupService.isUserMemberOfGroup(userId, groupId, requestContext)

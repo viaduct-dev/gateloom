@@ -1,39 +1,19 @@
 """An Asana project managed by ViaAccess."""
-type AsanaProjectAsset implements Node @scope(to: ["asana"]) {
+type AsanaProject implements Node @scope(to: ["asana"]) {
   id: ID!
   name: String!
   gid: String!
-  policies: [AsanaProjectPolicy!]! @resolver
-  """Users with access to this project (via group policies), with reconciliation status."""
-  providerUsers: [ProviderUserView!]! @resolver
-  createdAt: String!
-}
-
-"""An Asana portfolio managed by ViaAccess."""
-type AsanaPortfolioAsset implements Node @scope(to: ["asana"]) {
-  id: ID!
-  name: String!
-  gid: String!
-  policies: [AsanaPortfolioPolicy!]! @resolver
-  """Users with access to this portfolio (via group policies), with reconciliation status."""
+  memberships: [AsanaProjectMembership!]! @resolver
+  """Users with access to this project (via group memberships), with reconciliation status."""
   providerUsers: [ProviderUserView!]! @resolver
   createdAt: String!
 }
 
 """Grants a ViaAccess group a permission level on an Asana project."""
-type AsanaProjectPolicy implements Node @scope(to: ["asana"]) {
+type AsanaProjectMembership implements Node @scope(to: ["asana"]) {
   id: ID!
   groupId: String!
-  assetId: String!
-  permission: AsanaPermission!
-  syncStatus: PolicySyncStatus!
-}
-
-"""Grants a ViaAccess group a permission level on an Asana portfolio."""
-type AsanaPortfolioPolicy implements Node @scope(to: ["asana"]) {
-  id: ID!
-  groupId: String!
-  assetId: String!
+  externalGroupId: String!
   permission: AsanaPermission!
   syncStatus: PolicySyncStatus!
 }
@@ -64,29 +44,14 @@ input RegisterAsanaProjectInput @scope(to: ["asana"]) {
   name: String!
 }
 
-input RegisterAsanaPortfolioInput @scope(to: ["asana"]) {
-  gid: String!
-  name: String!
-}
-
-input CreateAsanaProjectPolicyInput @scope(to: ["asana"]) {
-  assetId: ID! @idOf(type: "AsanaProjectAsset")
+input CreateAsanaProjectMembershipInput @scope(to: ["asana"]) {
+  externalGroupId: ID! @idOf(type: "AsanaProject")
   groupId: ID! @idOf(type: "Group")
   permission: AsanaPermission!
 }
 
-input DeleteAsanaProjectPolicyInput @scope(to: ["asana"]) {
-  policyId: ID! @idOf(type: "AsanaProjectPolicy")
-}
-
-input CreateAsanaPortfolioPolicyInput @scope(to: ["asana"]) {
-  assetId: ID! @idOf(type: "AsanaPortfolioAsset")
-  groupId: ID! @idOf(type: "Group")
-  permission: AsanaPermission!
-}
-
-input DeleteAsanaPortfolioPolicyInput @scope(to: ["asana"]) {
-  policyId: ID! @idOf(type: "AsanaPortfolioPolicy")
+input DeleteAsanaProjectMembershipInput @scope(to: ["asana"]) {
+  membershipId: ID! @idOf(type: "AsanaProjectMembership")
 }
 
 input SetAsanaIdentityInput @scope(to: ["asana"]) {
@@ -96,37 +61,25 @@ input SetAsanaIdentityInput @scope(to: ["asana"]) {
 }
 
 extend type Query @scope(to: ["asana"]) {
-  """List all registered Asana project assets."""
-  asanaProjectAssets: [AsanaProjectAsset!]! @resolver
+  """List all registered Asana projects."""
+  asanaProjects: [AsanaProject!]! @resolver
 
-  """Get a specific Asana project asset."""
-  asanaProjectAsset(id: ID! @idOf(type: "AsanaProjectAsset")): AsanaProjectAsset @resolver
-
-  """List all registered Asana portfolio assets."""
-  asanaPortfolioAssets: [AsanaPortfolioAsset!]! @resolver
+  """Get a specific Asana project."""
+  asanaProject(id: ID! @idOf(type: "AsanaProject")): AsanaProject @resolver
 
   """Search Asana workspace members by name or email."""
   searchAsanaUsers(query: String!): [AsanaProviderUser!]! @resolver
 }
 
 extend type Mutation @scope(to: ["asana"]) {
-  """Register an Asana project asset. Requires TenantAsset(asana) EDITOR or higher."""
-  registerAsanaProject(input: RegisterAsanaProjectInput!): AsanaProjectAsset! @resolver
+  """Register an Asana project. Requires TenantAsset(asana) EDITOR or higher."""
+  registerAsanaProject(input: RegisterAsanaProjectInput!): AsanaProject! @resolver
 
-  """Register an Asana portfolio asset. Requires TenantAsset(asana) EDITOR or higher."""
-  registerAsanaPortfolio(input: RegisterAsanaPortfolioInput!): AsanaPortfolioAsset! @resolver
+  """Create a membership granting a group access to an Asana project."""
+  createAsanaProjectMembership(input: CreateAsanaProjectMembershipInput!): AsanaProjectMembership! @resolver
 
-  """Create a policy granting a group access to an Asana project."""
-  createAsanaProjectPolicy(input: CreateAsanaProjectPolicyInput!): AsanaProjectPolicy! @resolver
-
-  """Delete an Asana project policy."""
-  deleteAsanaProjectPolicy(input: DeleteAsanaProjectPolicyInput!): Boolean! @resolver
-
-  """Create a policy granting a group access to an Asana portfolio."""
-  createAsanaPortfolioPolicy(input: CreateAsanaPortfolioPolicyInput!): AsanaPortfolioPolicy! @resolver
-
-  """Delete an Asana portfolio policy."""
-  deleteAsanaPortfolioPolicy(input: DeleteAsanaPortfolioPolicyInput!): Boolean! @resolver
+  """Delete an Asana project membership."""
+  deleteAsanaProjectMembership(input: DeleteAsanaProjectMembershipInput!): Boolean! @resolver
 
   """
   Register a single Asana identity mapping on behalf of a user.
@@ -141,12 +94,12 @@ extend type Mutation @scope(to: ["asana"]) {
   """
   importAsanaIdentities: AsanaIdentityImportSummary! @resolver
 
-  """Enqueue a dry-run preview for an Asana asset."""
-  previewAsanaAssetSync(assetId: ID!): SyncJob! @resolver
+  """Enqueue a dry-run preview for an Asana external group."""
+  previewAsanaAssetSync(externalGroupId: ID!): SyncJob! @resolver
 
   """Seed Pulumi stack state from the live Asana resource."""
-  importAsanaAsset(assetId: ID!): SyncJob! @resolver
+  importAsanaAsset(externalGroupId: ID!): SyncJob! @resolver
 
-  """Enqueue a reconciliation for an Asana asset."""
-  syncAsanaAsset(assetId: ID!): SyncJob! @resolver
+  """Enqueue a reconciliation for an Asana external group."""
+  syncAsanaAsset(externalGroupId: ID!): SyncJob! @resolver
 }

@@ -114,7 +114,7 @@ class AuthService(
     /**
      * Get the Supabase URL (for public config endpoint)
      */
-    fun getSupabaseUrl(): String = supabaseService.supabaseUrl
+    fun getSupabaseUrl(): String = supabaseService.publicSupabaseUrl
 
     /**
      * Get the Supabase anon key (for public config endpoint)

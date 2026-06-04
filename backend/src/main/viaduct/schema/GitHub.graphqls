@@ -1,51 +1,40 @@
-"""A GitHub repository managed by ViaAccess."""
-type GitHubRepoAsset implements Node @scope(to: ["github"]) {
-  id: ID!
-  name: String!
-  owner: String!
-  repo: String!
-  policies: [GitHubRepoPolicy!]! @resolver
-  """Users with access to this repo (via group policies), with reconciliation status."""
-  providerUsers: [ProviderUserView!]! @resolver
-  createdAt: String!
-}
-
 """A GitHub team managed by ViaAccess."""
-type GitHubTeamAsset implements Node @scope(to: ["github"]) {
+type GitHubTeam implements Node @scope(to: ["github"]) {
   id: ID!
   name: String!
   org: String!
   slug: String!
-  policies: [GitHubTeamPolicy!]! @resolver
-  """Users with access to this team (via group policies), with reconciliation status."""
+  memberships: [GitHubTeamMembership!]! @resolver
+  """Users with access to this team (via group memberships), with reconciliation status."""
   providerUsers: [ProviderUserView!]! @resolver
   createdAt: String!
 }
 
-"""Grants a ViaAccess group a permission level on a GitHub repository."""
-type GitHubRepoPolicy implements Node @scope(to: ["github"]) {
+"""A GitHub org managed by ViaAccess."""
+type GitHubOrg implements Node @scope(to: ["github"]) {
   id: ID!
-  groupId: String!
-  assetId: String!
-  permission: GitHubRepoPermission!
-  syncStatus: PolicySyncStatus!
+  name: String!
+  org: String!
+  memberships: [GitHubOrgMembership!]! @resolver
+  createdAt: String!
 }
 
 """Grants a ViaAccess group membership in a GitHub team."""
-type GitHubTeamPolicy implements Node @scope(to: ["github"]) {
+type GitHubTeamMembership implements Node @scope(to: ["github"]) {
   id: ID!
   groupId: String!
-  assetId: String!
+  externalGroupId: String!
   permission: GitHubTeamPermission!
   syncStatus: PolicySyncStatus!
 }
 
-enum GitHubRepoPermission @scope(to: ["github"]) {
-  READ
-  TRIAGE
-  WRITE
-  MAINTAIN
-  ADMIN
+"""Grants a ViaAccess group membership in a GitHub org."""
+type GitHubOrgMembership implements Node @scope(to: ["github"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  permission: GitHubTeamPermission!
+  syncStatus: PolicySyncStatus!
 }
 
 enum GitHubTeamPermission @scope(to: ["github"]) {
@@ -71,37 +60,68 @@ type IdentityImportSummary @scope(to: ["github"]) {
   unmatchedUsernames: [String!]!
 }
 
-input RegisterGitHubRepoInput @scope(to: ["github"]) {
-  owner: String!
-  repo: String!
-  """Human-readable label for UI display."""
+"""A team in the GitHub org, as returned by the live GitHub API."""
+type OrgTeam @scope(to: ["github"]) {
+  id: String!
+  slug: String!
   name: String!
+  description: String
+  membersCount: Int!
+}
+
+"""Result of importing a GitHub team's members into a ViaAccess group."""
+type TeamImportSummary @scope(to: ["github"]) {
+  groupId: String!
+  imported: Int!
+  alreadyMember: Int!
+}
+
+input ImportGitHubTeamInput @scope(to: ["github"]) {
+  """GitHub team slug to import members from."""
+  teamSlug: String!
+  """ViaAccess group ID to add the members to."""
+  groupId: ID! @idOf(type: "Group")
+  """The registered GitHubTeam to link via a GitHubTeamMembership."""
+  externalGroupId: ID! @idOf(type: "GitHubTeam")
+}
+
+input DirectImportTeamInput @scope(to: ["github"]) {
+  """GitHub team slug."""
+  teamSlug: String!
+  """Human-readable name for the new ViaAccess group."""
+  groupName: String!
+  """Org the team belongs to."""
+  org: String!
 }
 
 input RegisterGitHubTeamInput @scope(to: ["github"]) {
-  org: String!
   slug: String!
   name: String!
 }
 
-input CreateGitHubRepoPolicyInput @scope(to: ["github"]) {
-  assetId: ID! @idOf(type: "GitHubRepoAsset")
-  groupId: ID! @idOf(type: "Group")
-  permission: GitHubRepoPermission!
+input RegisterGitHubOrgInput @scope(to: ["github"]) {
+  org: String!
+  name: String!
 }
 
-input DeleteGitHubRepoPolicyInput @scope(to: ["github"]) {
-  policyId: ID! @idOf(type: "GitHubRepoPolicy")
-}
-
-input CreateGitHubTeamPolicyInput @scope(to: ["github"]) {
-  assetId: ID! @idOf(type: "GitHubTeamAsset")
+input CreateGitHubTeamMembershipInput @scope(to: ["github"]) {
+  externalGroupId: ID! @idOf(type: "GitHubTeam")
   groupId: ID! @idOf(type: "Group")
   permission: GitHubTeamPermission!
 }
 
-input DeleteGitHubTeamPolicyInput @scope(to: ["github"]) {
-  policyId: ID! @idOf(type: "GitHubTeamPolicy")
+input DeleteGitHubTeamMembershipInput @scope(to: ["github"]) {
+  membershipId: ID! @idOf(type: "GitHubTeamMembership")
+}
+
+input CreateGitHubOrgMembershipInput @scope(to: ["github"]) {
+  externalGroupId: ID! @idOf(type: "GitHubOrg")
+  groupId: ID! @idOf(type: "Group")
+  permission: GitHubTeamPermission!
+}
+
+input DeleteGitHubOrgMembershipInput @scope(to: ["github"]) {
+  membershipId: ID! @idOf(type: "GitHubOrgMembership")
 }
 
 input SetExternalIdentityInput @scope(to: ["github"]) {
@@ -111,37 +131,37 @@ input SetExternalIdentityInput @scope(to: ["github"]) {
 }
 
 extend type Query @scope(to: ["github"]) {
-  """List all registered GitHub repo assets."""
-  githubRepoAssets: [GitHubRepoAsset!]! @resolver
+  """List all registered GitHub teams."""
+  githubTeams: [GitHubTeam!]! @resolver
 
-  """Get a specific GitHub repo asset."""
-  githubRepoAsset(id: ID! @idOf(type: "GitHubRepoAsset")): GitHubRepoAsset @resolver
-
-  """List all registered GitHub team assets."""
-  githubTeamAssets: [GitHubTeamAsset!]! @resolver
+  """List all registered GitHub orgs."""
+  githubOrgs: [GitHubOrg!]! @resolver
 
   """Search GitHub org members by username or email."""
   searchProviderUsers(query: String!): [ProviderUser!]! @resolver
+
+  """List all teams in the GitHub org from the live GitHub API."""
+  orgTeams: [OrgTeam!]! @resolver
 }
 
 extend type Mutation @scope(to: ["github"]) {
-  """Register a GitHub repo asset. Requires TenantAsset(github) EDITOR or higher."""
-  registerGitHubRepo(input: RegisterGitHubRepoInput!): GitHubRepoAsset! @resolver
+  """Register a GitHub team. Requires TenantAsset(github) EDITOR or higher."""
+  registerGitHubTeam(input: RegisterGitHubTeamInput!): GitHubTeam! @resolver
 
-  """Register a GitHub team asset. Requires TenantAsset(github) EDITOR or higher."""
-  registerGitHubTeam(input: RegisterGitHubTeamInput!): GitHubTeamAsset! @resolver
+  """Register a GitHub org. Requires TenantAsset(github) EDITOR or higher."""
+  registerGitHubOrg(input: RegisterGitHubOrgInput!): GitHubOrg! @resolver
 
-  """Create a policy granting a group access to a GitHub repo."""
-  createGitHubRepoPolicy(input: CreateGitHubRepoPolicyInput!): GitHubRepoPolicy! @resolver
+  """Create a membership granting a group membership in a GitHub team."""
+  createGitHubTeamMembership(input: CreateGitHubTeamMembershipInput!): GitHubTeamMembership! @resolver
 
-  """Delete a GitHub repo policy."""
-  deleteGitHubRepoPolicy(input: DeleteGitHubRepoPolicyInput!): Boolean! @resolver
+  """Delete a GitHub team membership."""
+  deleteGitHubTeamMembership(input: DeleteGitHubTeamMembershipInput!): Boolean! @resolver
 
-  """Create a policy granting a group membership in a GitHub team."""
-  createGitHubTeamPolicy(input: CreateGitHubTeamPolicyInput!): GitHubTeamPolicy! @resolver
+  """Create a membership granting a group membership in a GitHub org."""
+  createGitHubOrgMembership(input: CreateGitHubOrgMembershipInput!): GitHubOrgMembership! @resolver
 
-  """Delete a GitHub team policy."""
-  deleteGitHubTeamPolicy(input: DeleteGitHubTeamPolicyInput!): Boolean! @resolver
+  """Delete a GitHub org membership."""
+  deleteGitHubOrgMembership(input: DeleteGitHubOrgMembershipInput!): Boolean! @resolver
 
   """
   Register a single GitHub identity mapping on behalf of a user.
@@ -158,19 +178,33 @@ extend type Mutation @scope(to: ["github"]) {
   importProviderIdentities: IdentityImportSummary! @resolver
 
   """
-  Enqueue a dry-run preview for a GitHub asset.
+  Enqueue a dry-run preview for a GitHub external group.
   Poll syncJob(id) for the plan result once SUCCEEDED.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  previewAssetSync(assetId: ID!): SyncJob! @resolver
+  previewAssetSync(externalGroupId: ID!): SyncJob! @resolver
 
   """
   Seed Pulumi stack state from the live GitHub resource.
-  Must be run before the first reconciliation on a pre-existing asset.
+  Must be run before the first reconciliation on a pre-existing external group.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  importAsset(assetId: ID!): SyncJob! @resolver
+  importAsset(externalGroupId: ID!): SyncJob! @resolver
 
-  """Enqueue a reconciliation for a GitHub asset."""
-  syncAsset(assetId: ID!): SyncJob! @resolver
+  """Enqueue a reconciliation for a GitHub external group."""
+  syncAsset(externalGroupId: ID!): SyncJob! @resolver
+
+  """
+  Import all members of a GitHub team into a ViaAccess group.
+  Creates Person records and GitHub identity mappings for any new members.
+  Idempotent — safe to re-run. Requires TenantAsset(github) EDITOR or higher.
+  """
+  importGitHubTeam(input: ImportGitHubTeamInput!): TeamImportSummary! @resolver
+
+  """
+  Directly import a GitHub team as a ViaAccess group — no approval required.
+  Registers the external group, creates the ViaAccess group, and links them.
+  Requires TenantAsset(github) EDITOR or higher.
+  """
+  directImportTeam(input: DirectImportTeamInput!): Group! @resolver
 }

@@ -74,6 +74,13 @@ extend type Query @scope(to: ["admin"]) {
   allAssets: [AdminAssetView!]! @resolver
 }
 
+"""Token returned when an admin assumes another user's identity."""
+type ImpersonationToken @scope(to: ["admin"]) {
+  accessToken: String!
+  userId: String!
+  email: String
+}
+
 extend type Mutation @scope(to: ["admin"]) {
   """
   Link a provider user to an existing ViaAccess account.
@@ -86,4 +93,11 @@ extend type Mutation @scope(to: ["admin"]) {
   The new user receives an invitation email via Supabase Auth.
   """
   reconcileToNewUser(input: ReconcileToNewUserInput!): ProviderUserView! @resolver
+
+  """
+  Generate a session token for another user for testing/impersonation.
+  Requires platform admin. The returned token can be used in place of the
+  caller's token to act as that user.
+  """
+  impersonateUser(personId: ID! @idOf(type: "Person")): ImpersonationToken! @resolver
 }

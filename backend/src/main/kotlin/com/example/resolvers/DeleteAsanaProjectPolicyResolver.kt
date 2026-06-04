@@ -10,20 +10,20 @@ import viaduct.api.resolver.Resolver
 class DeleteAsanaProjectPolicyResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
-) : MutationResolvers.DeleteAsanaProjectPolicy() {
+) : MutationResolvers.DeleteAsanaProjectMembership() {
     override suspend fun resolve(ctx: Context): Boolean {
         ctx.requireTenantPermission(authService, "asana", TenantPermission.EDITOR)
 
-        val policyId = ctx.arguments.input.policyId.internalID
+        val membershipId = ctx.arguments.input.membershipId.internalID
 
-        // Look up asset before deletion so we can enqueue reconcile
-        val policy = ctx.authenticatedClient.getAsanaProjectPolicyById(policyId)
-        val result = viaAccessService.deleteAsanaProjectPolicy(ctx.authenticatedClient, policyId)
+        // Look up external group before deletion so we can enqueue reconcile
+        val membership = ctx.authenticatedClient.getAsanaProjectMembershipById(membershipId)
+        val result = viaAccessService.deleteAsanaProjectMembership(ctx.authenticatedClient, membershipId)
 
-        if (policy != null) {
-            val asset = ctx.authenticatedClient.getAssetById(policy.asset_id)
-            if (asset != null) {
-                ctx.authenticatedClient.createSyncJob(asset.id, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
+        if (membership != null) {
+            val eg = ctx.authenticatedClient.getExternalGroupById(membership.external_group_id)
+            if (eg != null) {
+                ctx.authenticatedClient.createSyncJob(eg.id, eg.group_type, eg.tenant_name, "RECONCILE_ASSET")
             }
         }
 

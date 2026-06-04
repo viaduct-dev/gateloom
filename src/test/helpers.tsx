@@ -26,7 +26,7 @@ export const mockSession = {
   access_token: "token-123",
 };
 
-export function makeMockSupabase(overrides: Record<string, any> = {}) {
+export function makeMockSupabase(overrides: Record<string, unknown> = {}) {
   return {
     auth: {
       getSession: vi.fn().mockResolvedValue({ data: { session: mockSession } }),

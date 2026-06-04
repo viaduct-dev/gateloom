@@ -16,7 +16,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 const mockGetSupabase = vi.mocked(supabaseClient.getSupabase);
 
 beforeEach(() => {
-  mockGetSupabase.mockReturnValue(makeMockSupabase() as any);
+  mockGetSupabase.mockReturnValue(makeMockSupabase() as ReturnType<typeof makeMockSupabase> as never);
 });
 
 describe("Auth page", () => {
@@ -32,10 +32,11 @@ describe("Auth page", () => {
     expect(screen.getByPlaceholderText("Password")).toBeInTheDocument();
   });
 
-  it("renders GitHub and Google OAuth buttons", () => {
+  it("renders GitHub, Google, and Discord OAuth buttons", () => {
     renderWithProviders(<Auth />);
     expect(screen.getByText("Continue with GitHub")).toBeInTheDocument();
     expect(screen.getByText("Continue with Google")).toBeInTheDocument();
+    expect(screen.getByText("Continue with Discord")).toBeInTheDocument();
   });
 
   it("toggles to sign up mode", async () => {
@@ -55,7 +56,7 @@ describe("Auth page", () => {
   it("calls signInWithPassword with email and password on submit", async () => {
     const user = userEvent.setup();
     const mockSupabase = makeMockSupabase();
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     renderWithProviders(<Auth />);
     await user.type(screen.getByPlaceholderText("Email"), "alice@example.com");
@@ -73,7 +74,7 @@ describe("Auth page", () => {
   it("calls signUp with email and password in sign up mode", async () => {
     const user = userEvent.setup();
     const mockSupabase = makeMockSupabase();
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     renderWithProviders(<Auth />);
     fireEvent.click(screen.getByText(/Don't have an account/));
@@ -90,7 +91,7 @@ describe("Auth page", () => {
 
   it("calls signInWithOAuth for GitHub", async () => {
     const mockSupabase = makeMockSupabase();
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     renderWithProviders(<Auth />);
     fireEvent.click(screen.getByText("Continue with GitHub"));
@@ -104,7 +105,7 @@ describe("Auth page", () => {
 
   it("calls signInWithOAuth for Google", async () => {
     const mockSupabase = makeMockSupabase();
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     renderWithProviders(<Auth />);
     fireEvent.click(screen.getByText("Continue with Google"));
@@ -116,11 +117,25 @@ describe("Auth page", () => {
     );
   });
 
+  it("calls signInWithOAuth for Discord", async () => {
+    const mockSupabase = makeMockSupabase();
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
+
+    renderWithProviders(<Auth />);
+    fireEvent.click(screen.getByText("Continue with Discord"));
+
+    await waitFor(() =>
+      expect(mockSupabase.auth.signInWithOAuth).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "discord" })
+      )
+    );
+  });
+
   it("shows loading state while submitting", async () => {
     const mockSupabase = makeMockSupabase({
       signInWithPassword: vi.fn(() => new Promise(() => {})), // never resolves
     });
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     const user = userEvent.setup();
     renderWithProviders(<Auth />);
@@ -137,7 +152,7 @@ describe("Auth page", () => {
     const mockSupabase = makeMockSupabase({
       signInWithPassword: vi.fn(() => new Promise(() => {})),
     });
-    mockGetSupabase.mockReturnValue(mockSupabase as any);
+    mockGetSupabase.mockReturnValue(mockSupabase as ReturnType<typeof makeMockSupabase> as never);
 
     const user = userEvent.setup();
     renderWithProviders(<Auth />);

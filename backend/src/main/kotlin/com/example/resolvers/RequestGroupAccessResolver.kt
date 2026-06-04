@@ -16,24 +16,34 @@ class RequestGroupAccessResolver(
         val assetId = input.assetId
         val groupId = input.groupId.internalID
 
-        val asset = ctx.authenticatedClient.getAssetById(assetId)
-            ?: error("Asset not found: $assetId")
+        val externalGroup = ctx.authenticatedClient.getExternalGroupById(assetId)
+            ?: error("External group not found: $assetId")
 
-        if (!asset.requestable) {
-            error("Asset is not available for self-service access requests")
+        if (!externalGroup.requestable) {
+            error("External group is not available for self-service access requests")
         }
 
-        // Require at least REQUESTER on this asset's tenant
-        ctx.requireTenantPermission(authService, asset.tenant_name, TenantPermission.REQUESTER)
+        // Require at least REQUESTER on this external group's tenant
+        ctx.requireTenantPermission(authService, externalGroup.tenant_name, TenantPermission.REQUESTER)
 
-        val available = availablePermissionsFor(asset.asset_type)
+        // Caller must be a member of the group they are requesting access for —
+        // prevents requesting elevated access on behalf of groups they don't belong to.
+        val callerPersons = ctx.authenticatedClient.getPersonsByAuthUserId(listOf(ctx.userId))
+        val callerPersonIds = callerPersons.map { it.id }.toSet()
+        val groupMembers = ctx.authenticatedClient.getGroupMembers(groupId)
+        val isGroupMember = groupMembers.any { it.person_id in callerPersonIds }
+        if (!isGroupMember) {
+            error("You must be a member of the group to request access on its behalf")
+        }
+
+        val available = availablePermissionsFor(externalGroup.group_type)
         if (input.requestedPermission !in available) {
-            error("Invalid permission '${input.requestedPermission}' for asset type ${asset.asset_type}. Valid: $available")
+            error("Invalid permission '${input.requestedPermission}' for group type ${externalGroup.group_type}. Valid: $available")
         }
 
         val entity = ctx.authenticatedClient.createAccessRequest(
-            tenantName = asset.tenant_name,
-            assetId = assetId,
+            tenantName = externalGroup.tenant_name,
+            externalGroupId = assetId,
             groupId = groupId,
             requestedPermission = input.requestedPermission,
             requestedBy = ctx.userId,

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,7 +24,7 @@ export default function Setup({ error: initError }: SetupProps = {}) {
   const graphqlEndpoint = import.meta.env.VITE_GRAPHQL_ENDPOINT || "http://localhost:8080/graphql";
   const backendUrl = graphqlEndpoint.replace("/graphql", "");
 
-  const checkBackendStatus = async () => {
+  const checkBackendStatus = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
@@ -40,11 +40,11 @@ export default function Setup({ error: initError }: SetupProps = {}) {
     } finally {
       setLoading(false);
     }
-  };
+  }, [backendUrl]);
 
   useEffect(() => {
     checkBackendStatus();
-  }, []);
+  }, [checkBackendStatus]);
 
   const frontendConfigured =
     import.meta.env.VITE_SUPABASE_URL &&

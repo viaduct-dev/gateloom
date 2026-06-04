@@ -3,9 +3,9 @@ package com.example.services
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class AssetEntity(
+data class ExternalGroupEntity(
     val id: String,
-    val asset_type: String,
+    val group_type: String,
     val tenant_name: String,
     val external_id: String,
     val name: String,
@@ -38,62 +38,70 @@ data class TenantAssetPolicyEntity(
 )
 
 @Serializable
-data class GitHubRepoAssetEntity(
-    val id: String,
-    val owner: String,
-    val repo: String
-)
-
-@Serializable
-data class GitHubTeamAssetEntity(
+data class GitHubTeamGroupEntity(
     val id: String,
     val org: String,
     val slug: String
 )
 
 @Serializable
-data class GitHubRepoPolicyEntity(
+data class GitHubOrgGroupEntity(
     val id: String,
-    val asset_id: String,
+    val org: String
+)
+
+@Serializable
+data class GitHubTeamMembershipEntity(
+    val id: String,
+    val external_group_id: String,
     val group_id: String,
     val permission: String,
     val sync_status: String
 )
 
 @Serializable
-data class GitHubTeamPolicyEntity(
-    val id: String,
-    val asset_id: String,
-    val group_id: String,
-    val permission: String,
-    val sync_status: String
-)
-
-@Serializable
-data class AsanaProjectAssetEntity(
+data class AsanaProjectGroupEntity(
     val id: String,
     val gid: String
 )
 
 @Serializable
-data class AsanaPortfolioAssetEntity(
+data class AsanaProjectMembershipEntity(
     val id: String,
-    val gid: String
-)
-
-@Serializable
-data class AsanaProjectPolicyEntity(
-    val id: String,
-    val asset_id: String,
+    val external_group_id: String,
     val group_id: String,
     val permission: String,
     val sync_status: String
 )
 
 @Serializable
-data class AsanaPortfolioPolicyEntity(
+data class DiscordOrgGroupEntity(val id: String, val guild_id: String, val guild_name: String)
+
+@Serializable
+data class GoogleOrgGroupEntity(val id: String, val domain: String)
+
+@Serializable
+data class DiscordOrgMembershipEntity(
     val id: String,
-    val asset_id: String,
+    val external_group_id: String,
+    val group_id: String,
+    val permission: String,
+    val sync_status: String
+)
+
+@Serializable
+data class GoogleOrgMembershipEntity(
+    val id: String,
+    val external_group_id: String,
+    val group_id: String,
+    val permission: String,
+    val sync_status: String
+)
+
+@Serializable
+data class GitHubOrgMembershipEntity(
+    val id: String,
+    val external_group_id: String,
     val group_id: String,
     val permission: String,
     val sync_status: String
@@ -102,8 +110,8 @@ data class AsanaPortfolioPolicyEntity(
 @Serializable
 data class SyncJobEntity(
     val id: String,
-    val asset_id: String,
-    val asset_type: String,
+    val external_group_id: String,
+    val group_type: String,
     val tenant_name: String,
     val action: String,
     val status: String,
@@ -138,7 +146,7 @@ data class ExternalIdentityEntity(
 data class AccessRequestEntity(
     val id: String,
     val tenant_name: String,
-    val asset_id: String,
+    val external_group_id: String,
     val group_id: String,
     val requested_permission: String,
     val status: String,
@@ -149,11 +157,32 @@ data class AccessRequestEntity(
     val reviewer_note: String? = null
 )
 
+@Serializable
+data class ImportRequestEntity(
+    val id: String,
+    val tenant_name: String,
+    val team_slug: String,
+    val team_name: String,
+    val org: String,
+    val group_name: String,
+    val status: String,
+    val requested_by: String,
+    val reviewed_by: String? = null,
+    val requested_at: String,
+    val reviewed_at: String? = null,
+    val reviewer_note: String? = null,
+    val result_group_id: String? = null,
+    val result_imported: Int? = null,
+    val result_already_member: Int? = null,
+)
+
 // Join entity for cross-tenant policy summary queries
 @Serializable
 data class PolicySummaryRow(
-    val asset_type: String,
-    val asset_name: String,
+    val id: String,
+    val external_group_id: String,
+    val group_type: String,
+    val group_name: String,
     val external_id: String,
     val permission: String,
     val sync_status: String

@@ -1,12 +1,14 @@
 """
 A self-service request for a group to gain access to an asset.
 Created by a REQUESTER. Approved or rejected by a tenant EDITOR/OWNER.
-Approval atomically creates the live policy and enqueues RECONCILE_ASSET.
+Approval uses CAS (PENDING → APPROVED) followed by idempotent side-effects
+(policy upsert, sync enqueue, audit log). If side-effects fail after the
+status transition commits, re-calling approveAccessRequest replays them.
 """
 type AccessRequest implements Node @scope(to: ["default"]) {
   id: ID!
   tenantName: String!
-  assetId: String!
+  externalGroupId: String!
   groupId: String!
   requestedPermission: String!
   status: AccessRequestStatus!
@@ -18,13 +20,13 @@ type AccessRequest implements Node @scope(to: ["default"]) {
 }
 
 """
-A discoverable asset that a REQUESTER can ask for access to.
-Deliberately does not expose policy state, group grants, or sync health.
+A discoverable external group that a REQUESTER can ask for access to.
+Deliberately does not expose membership state, group grants, or sync health.
 """
 type RequestableAsset @scope(to: ["default"]) {
   id: ID!
   tenantName: String!
-  assetType: String!
+  groupType: String!
   name: String!
   externalId: String!
   availablePermissions: [String!]!
@@ -42,6 +44,7 @@ input RequestGroupAccessInput @scope(to: ["default"]) {
   groupId: ID! @idOf(type: "Group")
   requestedPermission: String!
 }
+
 
 extend type Query @scope(to: ["default"]) {
   """

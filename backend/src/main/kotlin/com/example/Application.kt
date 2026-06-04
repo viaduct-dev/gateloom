@@ -11,6 +11,9 @@ import com.example.plugins.isIntrospection
 import com.example.plugins.requestContext
 import com.example.services.AuthService
 import io.ktor.client.*
+import io.ktor.client.call.*
+import io.ktor.client.request.*
+import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.serialization.jackson.*
 import io.ktor.server.application.*
@@ -19,6 +22,7 @@ import io.ktor.server.plugins.contentnegotiation.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.server.http.content.*
 import io.ktor.server.plugins.cors.routing.CORS
 import org.koin.core.Koin
 import org.slf4j.event.Level
@@ -158,7 +162,7 @@ fun Application.configureApplication(
                 ?.split(",")
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
-                ?: listOf("http://localhost:5173", "http://127.0.0.1:5173")
+                ?: listOf("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174")
 
             allowedOrigins.forEach { origin ->
                 try {
@@ -212,10 +216,12 @@ fun Application.configureApplication(
 
     // Each (schemaName, scopeSet) pair corresponds to one GraphQL endpoint.
     val TENANT_SCHEMAS = listOf(
-        Triple("default", "/graphql",        SchemaId.Scoped("default", setOf("default", "public"))),
-        Triple("github",  "/graphql/github",  SchemaId.Scoped("github",  setOf("default", "github", "public"))),
-        Triple("asana",   "/graphql/asana",   SchemaId.Scoped("asana",   setOf("default", "asana",  "public"))),
-        Triple("admin",   "/graphql/admin",   SchemaId.Scoped("admin",   setOf("default", "github", "asana", "admin", "public")))
+        Triple("default", "/graphql",          SchemaId.Scoped("default",  setOf("default", "public"))),
+        Triple("github",  "/graphql/github",   SchemaId.Scoped("github",   setOf("default", "github",  "public"))),
+        Triple("asana",   "/graphql/asana",    SchemaId.Scoped("asana",    setOf("default", "asana",   "public"))),
+        Triple("discord", "/graphql/discord",  SchemaId.Scoped("discord",  setOf("default", "discord", "public"))),
+        Triple("google",  "/graphql/google",   SchemaId.Scoped("google",   setOf("default", "google",  "public"))),
+        Triple("admin",   "/graphql/admin",    SchemaId.Scoped("admin",    setOf("default", "github", "asana", "discord", "google", "admin", "public")))
     )
 
     suspend fun executeGraphQL(call: io.ktor.server.application.ApplicationCall, fixedSchemaId: SchemaId?) {
@@ -237,7 +243,7 @@ fun Application.configureApplication(
             else -> {
                 val requestContextWrapper = call.requestContext
                 schemaId = fixedSchemaId ?: when (authService.getSchemaId(requestContextWrapper.graphQLContext)) {
-                    "admin" -> SchemaId.Scoped("admin", setOf("default", "github", "asana", "admin", "public"))
+                    "admin" -> SchemaId.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
                     else    -> SchemaId.Scoped("default", setOf("default", "public"))
                 }
                 requestContext = requestContextWrapper
@@ -250,7 +256,14 @@ fun Application.configureApplication(
             requestContext = requestContext
         )
         val result = viaduct.execute(executionInput, schemaId)
-        call.respond(HttpStatusCode.OK, result.toSpecification())
+        val spec = result.toSpecification()
+        @Suppress("UNCHECKED_CAST")
+        val errs = (spec["errors"] as? List<*>)
+        if (!errs.isNullOrEmpty()) {
+            val op = request.operationName ?: request.query.take(80).replace('\n', ' ')
+            logger.error("GraphQL errors in [{}]: {}", op, errs)
+        }
+        call.respond(HttpStatusCode.OK, spec)
     }
 
     routing {
@@ -264,8 +277,14 @@ fun Application.configureApplication(
         post("/graphql/asana") {
             executeGraphQL(call, SchemaId.Scoped("asana", setOf("default", "asana", "public")))
         }
+        post("/graphql/discord") {
+            executeGraphQL(call, SchemaId.Scoped("discord", setOf("default", "discord", "public")))
+        }
+        post("/graphql/google") {
+            executeGraphQL(call, SchemaId.Scoped("google", setOf("default", "google", "public")))
+        }
         post("/graphql/admin") {
-            executeGraphQL(call, SchemaId.Scoped("admin", setOf("default", "github", "asana", "admin", "public")))
+            executeGraphQL(call, SchemaId.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")))
         }
 
         // Returns the schemas the calling user has access to, for the GraphiQL dropdown.
@@ -284,9 +303,11 @@ fun Application.configureApplication(
                 val userTenants = client.getUserTenantNames(graphQLContext.userId)
                 val schemas = buildList {
                     add(mapOf("name" to "default", "url" to "/graphql",        "label" to "Default"))
-                    if ("github" in userTenants)  add(mapOf("name" to "github", "url" to "/graphql/github", "label" to "GitHub"))
-                    if ("asana"  in userTenants)  add(mapOf("name" to "asana",  "url" to "/graphql/asana",  "label" to "Asana"))
-                    if (graphQLContext.isAdmin)    add(mapOf("name" to "admin",  "url" to "/graphql/admin",  "label" to "Admin"))
+                    if ("github"  in userTenants) add(mapOf("name" to "github",  "url" to "/graphql/github",   "label" to "GitHub"))
+                    if ("asana"   in userTenants) add(mapOf("name" to "asana",   "url" to "/graphql/asana",   "label" to "Asana"))
+                    if ("discord" in userTenants) add(mapOf("name" to "discord", "url" to "/graphql/discord", "label" to "Discord"))
+                    if ("google"  in userTenants) add(mapOf("name" to "google",  "url" to "/graphql/google",  "label" to "Google"))
+                    if (graphQLContext.isAdmin)    add(mapOf("name" to "admin",   "url" to "/graphql/admin",   "label" to "Admin"))
                 }
                 call.respond(HttpStatusCode.OK, schemas)
             } catch (e: Exception) {
@@ -334,6 +355,60 @@ fun Application.configureApplication(
 
         get("/health") {
             call.respondText("OK")
+        }
+
+        // Serve React frontend from /static classpath resources (populated by buildFrontend task).
+        // All non-API routes fall through to index.html for client-side routing.
+        staticResources("/", "static") {
+            default("index.html")
+        }
+
+        // Transparent proxy for Supabase auth — forwards /auth/v1/* to the local Supabase instance.
+        // This allows a single ngrok tunnel (pointing at this backend) to handle both API calls
+        // and OAuth callbacks, without exposing Supabase directly.
+        route("/auth/{path...}") {
+            handle {
+                val path = call.request.uri
+                val targetUrl = "$supabaseUrl$path"
+                val method = call.request.httpMethod
+                val requestBytes = call.receive<ByteArray>()
+                val requestHeaders = call.request.headers
+                val skipRequest = setOf("host", "content-length", "transfer-encoding",
+                    "content-encoding", "accept-encoding")
+                val skipResponse = setOf("transfer-encoding", "content-length", "connection")
+
+                // Use a dedicated client that does NOT follow redirects — the browser must
+                // follow them (e.g. Supabase redirects to Discord, then back to our callback)
+                val proxyClient = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO) {
+                    install(io.ktor.client.plugins.HttpTimeout) {
+                        requestTimeoutMillis = 30_000
+                    }
+                    followRedirects = false
+                }
+
+                val proxyResponse: HttpResponse = proxyClient.use { c ->
+                    c.request(targetUrl) {
+                        this.method = method
+                        requestHeaders.forEach { name, values ->
+                            if (name.lowercase() !in skipRequest) values.forEach { v -> header(name, v) }
+                        }
+                        header("apikey", supabaseKey)
+                        header("Accept-Encoding", "identity")
+                        if (requestBytes.isNotEmpty()) setBody(requestBytes)
+                    }
+                }
+
+                val responseBytes = proxyResponse.body<ByteArray>()
+                val status = proxyResponse.status
+
+                proxyResponse.headers.forEach { name, values ->
+                    if (name.lowercase() !in skipResponse) {
+                        values.forEach { v -> call.response.headers.append(name, v, safeOnly = false) }
+                    }
+                }
+
+                call.respondBytes(responseBytes, status = status)
+            }
         }
 
         // Setup status endpoint - shows configuration status

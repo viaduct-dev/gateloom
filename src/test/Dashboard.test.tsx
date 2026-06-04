@@ -18,8 +18,8 @@ const GROUPS = [
     status: "ACTIVE",
     members: [{ id: "m1" }, { id: "m2" }],
     accessSummary: [
-      { assetType: "GitHubRepo", assetName: "api-server", externalId: "org/api", permission: "WRITE", syncStatus: "HEALTHY" },
-      { assetType: "GitHubRepo", assetName: "frontend", externalId: "org/fe", permission: "READ", syncStatus: "PENDING" },
+      { id: "ms-1", groupType: "GITHUB_TEAM", groupName: "eng-team", externalId: "org/eng-team", permission: "MEMBER", syncStatus: "HEALTHY" },
+      { id: "ms-2", groupType: "ASANA_PROJECT", groupName: "design-project", externalId: "1234567890", permission: "MEMBER", syncStatus: "HEALTHY" },
     ],
   },
   {
@@ -31,18 +31,10 @@ const GROUPS = [
   },
 ];
 
-const TENANT_ASSETS = [
-  { id: "ta-1", tenantName: "github", createdAt: "2024-01-01", policies: [] },
-  { id: "ta-2", tenantName: "asana", createdAt: "2024-01-01", policies: [] },
-];
-
 beforeEach(() => {
   mockExecuteGraphQL.mockImplementation((query: string) => {
     if (query.includes("GetGroupsWithSummary")) {
       return Promise.resolve({ groups: GROUPS });
-    }
-    if (query.includes("GetTenantAssets")) {
-      return Promise.resolve({ tenantAssets: TENANT_ASSETS });
     }
     return Promise.resolve({});
   });
@@ -57,9 +49,8 @@ describe("Dashboard", () => {
     });
 
     expect(screen.getByText("Total Members")).toBeInTheDocument();
-    expect(screen.getByText("Connected Tenants")).toBeInTheDocument();
-    expect(screen.getByText("Sync Health")).toBeInTheDocument();
-    expect(screen.getByText("Active policy groups")).toBeInTheDocument();
+    expect(screen.getByText("Connected Providers")).toBeInTheDocument();
+    expect(screen.getByText("Active groups")).toBeInTheDocument();
   });
 
   it("computes total member count across groups", async () => {
@@ -67,33 +58,11 @@ describe("Dashboard", () => {
     await waitFor(() => expect(screen.getByText("3")).toBeInTheDocument()); // 2 + 1
   });
 
-  it("shows connected tenant names", async () => {
+  it("shows connected provider names", async () => {
     renderWithProviders(<Dashboard />);
     await waitFor(() =>
       expect(screen.getByText(/github.*asana/i)).toBeInTheDocument()
     );
-  });
-
-  it("computes sync health percentage: 1 healthy out of 2 = 50%", async () => {
-    renderWithProviders(<Dashboard />);
-    await waitFor(() => expect(screen.getByText("50%")).toBeInTheDocument());
-  });
-
-  it("renders 100% sync health when no policies exist", async () => {
-    mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetGroupsWithSummary")) {
-        return Promise.resolve({
-          groups: [{ ...GROUPS[1], accessSummary: [] }],
-        });
-      }
-      if (query.includes("GetTenantAssets")) {
-        return Promise.resolve({ tenantAssets: [] });
-      }
-      return Promise.resolve({});
-    });
-
-    renderWithProviders(<Dashboard />);
-    await waitFor(() => expect(screen.getByText("100%")).toBeInTheDocument());
   });
 
   it("shows active group cards when groups are loaded", async () => {
@@ -104,10 +73,9 @@ describe("Dashboard", () => {
     expect(screen.getByText("Design")).toBeInTheDocument();
   });
 
-  it("shows placeholder subtitle when no tenants configured", async () => {
+  it("shows placeholder subtitle when no providers configured", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
       if (query.includes("GetGroupsWithSummary")) return Promise.resolve({ groups: [] });
-      if (query.includes("GetTenantAssets")) return Promise.resolve({ tenantAssets: [] });
       return Promise.resolve({});
     });
 

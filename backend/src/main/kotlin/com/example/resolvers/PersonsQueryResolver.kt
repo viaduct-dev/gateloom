@@ -2,17 +2,13 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.PersonEntity
-import com.example.services.TenantPermission
-import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Person
 
 @Resolver
-class PersonsQueryResolver(
-    private val authService: ViaAccessAuthorizationService,
-) : QueryResolvers.Persons() {
+class PersonsQueryResolver : QueryResolvers.Persons() {
     override suspend fun resolve(ctx: Context): List<Person> {
-        ctx.requireTenantPermission(authService, "default", TenantPermission.EDITOR)
+        require(ctx.isAdmin) { "Admin required" }
         val persons = ctx.authenticatedClient.getAllPersons()
         return persons.map { it.toGrt(ctx) }
     }

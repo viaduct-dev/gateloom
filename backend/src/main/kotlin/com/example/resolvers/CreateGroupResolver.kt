@@ -2,18 +2,14 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
-import com.example.services.TenantPermission
-import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Group
 
 @Resolver
 class CreateGroupResolver(
-    private val groupService: GroupService,
-    private val authService: ViaAccessAuthorizationService,
-) : MutationResolvers.CreateGroup() {
+    private val groupService: GroupService) : MutationResolvers.CreateGroup() {
     override suspend fun resolve(ctx: Context): Group {
-        ctx.requireTenantPermission(authService, "default", TenantPermission.EDITOR)
+        require(ctx.isAdmin) { "Admin required" }
         val input = ctx.arguments.input
         val userId = ctx.userId
 

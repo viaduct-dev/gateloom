@@ -19,27 +19,20 @@ class SyncAssetResolver(
 ) : MutationResolvers.SyncAsset() {
     override suspend fun resolve(ctx: Context): SyncJob {
         ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
-        val assetId = ctx.arguments.assetId
+        val externalGroupId = ctx.arguments.externalGroupId
 
-        val repoPair = viaAccessService.getGitHubRepoAssetById(ctx.authenticatedClient, assetId)
-        if (repoPair != null) {
-            val (asset, repoAsset) = repoPair
-            val job = viaAccessService.createSyncJob(ctx.authenticatedClient, assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
+        val teamPair = viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient).firstOrNull { it.first.id == externalGroupId }
+        if (teamPair != null) {
+            val (group, team) = teamPair
+            val job = viaAccessService.createSyncJob(ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "RECONCILE_ASSET")
             if (githubSyncExecutor != null) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    githubSyncExecutor.executeRepoSync(ctx.authenticatedClient, job, repoAsset.owner, repoAsset.repo)
+                    githubSyncExecutor.executeTeamSync(ctx.authenticatedClient, job, team.slug)
                 }
             }
             return job.toGrt(ctx)
         }
 
-        val teamPair = viaAccessService.getGitHubTeamAssets(ctx.authenticatedClient).firstOrNull { it.first.id == assetId }
-        if (teamPair != null) {
-            val (asset, _) = teamPair
-            val job = viaAccessService.createSyncJob(ctx.authenticatedClient, assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
-            return job.toGrt(ctx)
-        }
-
-        error("Asset not found: $assetId")
+        error("External group not found: $externalGroupId")
     }
 }

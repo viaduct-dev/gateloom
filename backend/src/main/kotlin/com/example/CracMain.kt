@@ -4,6 +4,10 @@ import com.typesafe.config.ConfigFactory
 import com.example.checkers.GroupMembershipCheckerExecutorFactory
 import com.example.checkers.TenantAccessCheckerExecutorFactory
 import com.example.services.ViaAccessService
+import com.example.sync.DiscordSyncExecutor
+import com.example.sync.GitHubSyncExecutor
+import com.example.sync.GoogleSyncExecutor
+import com.example.sync.startSyncWorker
 import viaduct.engine.api.ViaductSchema
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CheckerExecutorFactory
@@ -86,16 +90,34 @@ fun main() {
     // Wire the delegating injector to the live Koin instance
     cracInjector.delegate = KoinTenantCodeInjector(koin)
 
+    val httpClient = koin.get<HttpClient>()
+    val discordSyncExecutor = com.example.sync.DiscordClient.fromEnv(httpClient)
+        ?.let { com.example.sync.DiscordSyncExecutor(it) }
+    val googleSyncExecutor = com.example.sync.GoogleWorkspaceClient.fromEnv(httpClient)
+        .takeIf { it.isNotEmpty() }
+        ?.let { com.example.sync.GoogleSyncExecutor(it) }
+
+    // Start the background sync worker that drains PENDING sync_jobs
+    startSyncWorker(
+        supabaseService = koin.get<SupabaseService>(),
+        httpClient = httpClient,
+        githubSyncExecutor = koin.getOrNull<GitHubSyncExecutor>(),
+        discordSyncExecutor = discordSyncExecutor,
+        googleSyncExecutor = googleSyncExecutor,
+    )
+
     logger.info("Koin container initialized")
 
     logger.info("Pre-initializing Viaduct schema...")
 
     val scopes = listOf(
-        SchemaScopeInfo("public",  setOf("public")),
-        SchemaScopeInfo("default", setOf("default", "public")),
-        SchemaScopeInfo("github",  setOf("default", "github", "public")),
-        SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "admin", "public"))
+        SchemaScopeInfo("public",   setOf("public")),
+        SchemaScopeInfo("default",  setOf("default", "public")),
+        SchemaScopeInfo("github",   setOf("default", "github",  "public")),
+        SchemaScopeInfo("asana",    setOf("default", "asana",   "public")),
+        SchemaScopeInfo("discord",  setOf("default", "discord", "public")),
+        SchemaScopeInfo("google",   setOf("default", "google",  "public")),
+        SchemaScopeInfo("admin",    setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
     val viaAccessService = koin.get<ViaAccessService>()

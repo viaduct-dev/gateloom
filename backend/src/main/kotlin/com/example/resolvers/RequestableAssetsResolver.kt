@@ -10,16 +10,16 @@ class RequestableAssetsResolver : QueryResolvers.RequestableAssets() {
         val tenantName = ctx.arguments.tenantName
         val query = ctx.arguments.query
 
-        val assets = ctx.authenticatedClient.getRequestableAssets(tenantName, query)
+        val groups = ctx.authenticatedClient.getRequestableExternalGroups(tenantName, query)
 
-        return assets.map { asset ->
-            val available = availablePermissionsFor(asset.asset_type)
+        return groups.map { group ->
+            val available = availablePermissionsFor(group.group_type)
             RequestableAsset.Builder(ctx)
-                .id(asset.id)
-                .tenantName(asset.tenant_name)
-                .assetType(asset.asset_type)
-                .name(asset.name)
-                .externalId(asset.external_id)
+                .id(group.id)
+                .tenantName(group.tenant_name)
+                .groupType(group.group_type)
+                .name(group.name)
+                .externalId(group.external_id)
                 .availablePermissions(available)
                 .build()
         }

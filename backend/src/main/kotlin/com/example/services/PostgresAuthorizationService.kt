@@ -18,8 +18,8 @@ class PostgresAuthorizationService : ViaAccessAuthorizationService {
         }
     }
 
-    override suspend fun getAssetsAffectedByGroup(
+    override suspend fun getExternalGroupsAffectedByGroup(
         client: AuthenticatedSupabaseClient,
         groupId: String,
-    ): List<AffectedAsset> = client.getAssetsAffectedByGroup(groupId)
+    ): List<AffectedAsset> = client.getExternalGroupsAffectedByGroup(groupId)
 }

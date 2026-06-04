@@ -1,27 +1,27 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.services.AssetEntity
-import com.example.services.GitHubTeamAssetEntity
+import com.example.services.ExternalGroupEntity
+import com.example.services.GitHubTeamGroupEntity
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.GitHubTeamAsset
+import viaduct.api.grts.GitHubTeam
 
 @Resolver
 class GitHubTeamAssetsQueryResolver(
     private val viaAccessService: ViaAccessService
-) : QueryResolvers.GithubTeamAssets() {
-    override suspend fun resolve(ctx: Context): List<GitHubTeamAsset> {
-        return viaAccessService.getGitHubTeamAssets(ctx.authenticatedClient)
-            .map { (asset, team) -> team.toGrt(ctx, asset) }
+) : QueryResolvers.GithubTeams() {
+    override suspend fun resolve(ctx: Context): List<GitHubTeam> {
+        return viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient)
+            .map { (group, team) -> team.toGrt(ctx, group) }
     }
 }
 
-internal fun GitHubTeamAssetEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, asset: AssetEntity): GitHubTeamAsset =
-    GitHubTeamAsset.Builder(ctx)
-        .id(ctx.globalIDFor(GitHubTeamAsset.Reflection, asset.id))
-        .name(asset.name)
+internal fun GitHubTeamGroupEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, group: ExternalGroupEntity): GitHubTeam =
+    GitHubTeam.Builder(ctx)
+        .id(ctx.globalIDFor(GitHubTeam.Reflection, group.id))
+        .name(group.name)
         .org(org)
         .slug(slug)
-        .createdAt(asset.created_at)
+        .createdAt(group.created_at)
         .build()

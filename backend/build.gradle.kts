@@ -111,3 +111,26 @@ tasks.withType<JavaExec> {
         "--add-opens", "java.base/java.lang=ALL-UNNAMED"
     )
 }
+
+// Build the React frontend and copy the output into backend resources so
+// `./gradlew run` serves the full app from a single port.
+// Only runs if the frontend source exists (skips in CI environments without Node).
+val buildFrontend by tasks.registering(Exec::class) {
+    val frontendDir = rootProject.projectDir.parentFile // project root
+    val distDir = file("src/main/resources/static")
+    onlyIf { file("$frontendDir/package.json").exists() }
+    workingDir = frontendDir
+    commandLine("npm", "run", "build", "--", "--outDir",
+        distDir.absolutePath, "--emptyOutDir")
+    isIgnoreExitValue = false
+}
+
+// Make processResources depend on buildFrontend so the static files are
+// included in the jar when building, but only if the task is explicitly
+// triggered (not on every compile).
+// To build with frontend: ./gradlew run -PincludeFrontend
+if (project.hasProperty("includeFrontend")) {
+    tasks.named("processResources") {
+        dependsOn(buildFrontend)
+    }
+}

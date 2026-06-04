@@ -34,11 +34,11 @@ export const AdminPanel = () => {
       });
 
       setUserId("");
-    } catch (error: any) {
+    } catch (error: unknown) {
       toast({
         variant: "destructive",
         title: "Error",
-        description: error.message || "Failed to update admin status",
+        description: (error as Error).message || "Failed to update admin status",
       });
     } finally {
       setLoading(false);

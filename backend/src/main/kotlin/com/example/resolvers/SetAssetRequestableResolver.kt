@@ -13,11 +13,11 @@ class SetAssetRequestableResolver(
         val assetId = ctx.arguments.assetId
         val requestable = ctx.arguments.requestable
 
-        val asset = ctx.authenticatedClient.getAssetById(assetId)
-            ?: error("Asset not found: $assetId")
+        val group = ctx.authenticatedClient.getExternalGroupById(assetId)
+            ?: error("External group not found: $assetId")
 
-        ctx.requireTenantPermission(authService, asset.tenant_name, TenantPermission.EDITOR)
-        ctx.authenticatedClient.setAssetRequestable(assetId, requestable)
+        ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
+        ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
         return requestable
     }
 }

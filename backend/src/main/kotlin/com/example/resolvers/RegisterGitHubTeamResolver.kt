@@ -4,21 +4,26 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
+import com.example.sync.GitHubOrgClient
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.GitHubTeamAsset
+import viaduct.api.grts.GitHubTeam
 
 @Resolver
 class RegisterGitHubTeamResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
+    private val githubOrgClient: GitHubOrgClient?,
 ) : MutationResolvers.RegisterGitHubTeam() {
-    override suspend fun resolve(ctx: Context): GitHubTeamAsset {
+    override suspend fun resolve(ctx: Context): GitHubTeam {
         ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
 
+        val org = githubOrgClient?.org
+            ?: error("GitHub org is not configured (GITHUB_ORG env var missing)")
+
         val input = ctx.arguments.input
-        val (asset, team) = viaAccessService.createGitHubTeamAsset(
-            ctx.authenticatedClient, input.org, input.slug, input.name
+        val (group, team) = viaAccessService.createGitHubTeamGroup(
+            ctx.authenticatedClient, org, input.slug, input.name
         )
-        return team.toGrt(ctx, asset)
+        return team.toGrt(ctx, group)
     }
 }

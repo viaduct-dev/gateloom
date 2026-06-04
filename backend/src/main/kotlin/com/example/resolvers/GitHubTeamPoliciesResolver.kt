@@ -1,29 +1,29 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.GitHubTeamAssetResolvers
-import com.example.services.GitHubTeamPolicyEntity
+import com.example.resolvers.resolverbases.GitHubTeamResolvers
+import com.example.services.GitHubTeamMembershipEntity
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.GitHubTeamPolicy
+import viaduct.api.grts.GitHubTeamMembership
 import viaduct.api.grts.GitHubTeamPermission
 import viaduct.api.grts.PolicySyncStatus
 
-@Resolver(objectValueFragment = "fragment _ on GitHubTeamAsset { id }")
+@Resolver(objectValueFragment = "fragment _ on GitHubTeam { id }")
 class GitHubTeamPoliciesResolver(
     private val viaAccessService: ViaAccessService
-) : GitHubTeamAssetResolvers.Policies() {
-    override suspend fun resolve(ctx: Context): List<GitHubTeamPolicy> {
-        val assetId = ctx.getObjectValue().getId().internalID
-        return viaAccessService.getGitHubTeamPoliciesByAsset(ctx.authenticatedClient, assetId)
+) : GitHubTeamResolvers.Memberships() {
+    override suspend fun resolve(ctx: Context): List<GitHubTeamMembership> {
+        val externalGroupId = ctx.getObjectValue().getId().internalID
+        return viaAccessService.getGitHubTeamMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
             .map { it.toGrt(ctx) }
     }
 }
 
-internal fun GitHubTeamPolicyEntity.toGrt(ctx: viaduct.api.context.ExecutionContext): GitHubTeamPolicy =
-    GitHubTeamPolicy.Builder(ctx)
-        .id(ctx.globalIDFor(GitHubTeamPolicy.Reflection, id))
+internal fun GitHubTeamMembershipEntity.toGrt(ctx: viaduct.api.context.ExecutionContext): GitHubTeamMembership =
+    GitHubTeamMembership.Builder(ctx)
+        .id(ctx.globalIDFor(GitHubTeamMembership.Reflection, id))
         .groupId(group_id)
-        .assetId(asset_id)
+        .externalGroupId(external_group_id)
         .permission(GitHubTeamPermission.valueOf(permission))
         .syncStatus(PolicySyncStatus.valueOf(sync_status))
         .build()

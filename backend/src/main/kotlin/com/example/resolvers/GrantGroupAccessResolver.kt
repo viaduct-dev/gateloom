@@ -24,27 +24,19 @@ class GrantGroupAccessResolver(
             val assetId = grant.assetId
             val permission = grant.permission
 
-            val asset = client.getAssetById(assetId)
-                ?: error("Asset not found: $assetId")
+            val externalGroup = client.getExternalGroupById(assetId)
+                ?: error("External group not found: $assetId")
 
-            val jobEntity = when (asset.asset_type) {
-                "GITHUB_REPO" -> {
-                    viaAccessService.createGitHubRepoPolicy(client, assetId, groupId, permission)
-                    client.createSyncJob(assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
-                }
+            val jobEntity = when (externalGroup.group_type) {
                 "GITHUB_TEAM" -> {
-                    viaAccessService.createGitHubTeamPolicy(client, assetId, groupId, permission)
-                    client.createSyncJob(assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
+                    viaAccessService.createGitHubTeamMembership(client, assetId, groupId, permission)
+                    client.createSyncJob(assetId, externalGroup.group_type, externalGroup.tenant_name, "RECONCILE_ASSET")
                 }
                 "ASANA_PROJECT" -> {
-                    viaAccessService.createAsanaProjectPolicy(client, assetId, groupId, permission)
-                    client.createSyncJob(assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
+                    viaAccessService.createAsanaProjectMembership(client, assetId, groupId, permission)
+                    client.createSyncJob(assetId, externalGroup.group_type, externalGroup.tenant_name, "RECONCILE_ASSET")
                 }
-                "ASANA_PORTFOLIO" -> {
-                    viaAccessService.createAsanaPortfolioPolicy(client, assetId, groupId, permission)
-                    client.createSyncJob(assetId, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
-                }
-                else -> error("Unsupported asset type: ${asset.asset_type}")
+                else -> error("Unsupported group type: ${externalGroup.group_type}")
             }
             syncJobs.add(jobEntity.toGrt(ctx))
         }

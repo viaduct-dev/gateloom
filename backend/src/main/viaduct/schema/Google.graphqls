@@ -1,0 +1,52 @@
+"""A Google Workspace domain managed by ViaAccess."""
+type GoogleWorkspace implements Node @scope(to: ["google"]) {
+  id: ID!
+  name: String!
+  domain: String!
+  memberships: [GoogleWorkspaceMembership!]! @resolver
+  createdAt: String!
+}
+
+"""Grants a ViaAccess group membership in a Google Workspace."""
+type GoogleWorkspaceMembership implements Node @scope(to: ["google"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  syncStatus: PolicySyncStatus!
+}
+
+input RegisterGoogleWorkspaceInput @scope(to: ["google"]) {
+  domain: String!
+  name: String!
+}
+
+input CreateGoogleWorkspaceMembershipInput @scope(to: ["google"]) {
+  externalGroupId: ID! @idOf(type: "GoogleWorkspace")
+  groupId: ID! @idOf(type: "Group")
+}
+
+input DeleteGoogleWorkspaceMembershipInput @scope(to: ["google"]) {
+  membershipId: ID! @idOf(type: "GoogleWorkspaceMembership")
+}
+
+extend type Query @scope(to: ["google"]) {
+  """List all registered Google Workspace domains."""
+  googleWorkspaces: [GoogleWorkspace!]! @resolver
+
+  """List all configured Google domains."""
+  googleDomains: [GoogleWorkspace!]! @resolver
+}
+
+extend type Mutation @scope(to: ["google"]) {
+  """Register a Google Workspace domain."""
+  registerGoogleWorkspace(input: RegisterGoogleWorkspaceInput!): GoogleWorkspace! @resolver
+
+  """Grant a ViaAccess group membership in a Google Workspace."""
+  createGoogleWorkspaceMembership(input: CreateGoogleWorkspaceMembershipInput!): GoogleWorkspaceMembership! @resolver
+
+  """Remove a ViaAccess group from a Google Workspace."""
+  deleteGoogleWorkspaceMembership(input: DeleteGoogleWorkspaceMembershipInput!): Boolean! @resolver
+
+  """Enqueue a sync for a Google Workspace."""
+  syncGoogleWorkspace(externalGroupId: ID! @idOf(type: "GoogleWorkspace")): SyncJob! @resolver
+}

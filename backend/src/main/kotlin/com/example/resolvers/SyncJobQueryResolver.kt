@@ -21,8 +21,8 @@ class SyncJobQueryResolver(
 internal fun com.example.services.SyncJobEntity.toGrt(ctx: viaduct.api.context.ExecutionContext): SyncJob =
     SyncJob.Builder(ctx)
         .id(ctx.globalIDFor(SyncJob.Reflection, id))
-        .assetId(asset_id)
-        .assetType(asset_type)
+        .externalGroupId(external_group_id)
+        .groupType(group_type)
         .action(SyncJobAction.valueOf(action))
         .status(SyncJobStatus.valueOf(status))
         .planSummary(plan_summary)

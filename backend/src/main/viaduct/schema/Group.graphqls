@@ -10,9 +10,9 @@ type Group implements Node @scope(to: ["default"]) {
   """Audit metadata only — carries no permission weight."""
   createdBy: String!
   status: GroupStatus!
-  members: [GroupMember!]! @resolver
+  members: [GroupMember!]!
   """Cross-tenant view of all external service access this group has."""
-  accessSummary: [PolicySummaryEntry!]! @resolver
+  accessSummary: [PolicySummaryEntry!]!
   createdAt: String!
   updatedAt: String!
 }
@@ -24,18 +24,20 @@ enum GroupStatus @scope(to: ["default"]) {
 }
 
 """
-A unified cross-tenant summary of one policy entry for a group.
+A unified cross-tenant summary of one membership entry for a group.
 Returned by Group.accessSummary — spans GitHub, Asana, and any other tenant.
 """
 type PolicySummaryEntry @scope(to: ["default"]) {
-  assetType: String!
-  assetName: String!
+  id: String!
+  externalGroupId: String!
+  groupType: String!
+  groupName: String!
   externalId: String!
   permission: String!
   syncStatus: PolicySyncStatus!
 }
 
-enum PolicySyncStatus @scope(to: ["default", "github", "asana", "admin"]) {
+enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
   HEALTHY
   PENDING
   DEGRADED
@@ -44,8 +46,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "admin"]) {
 
 type GroupMember @scope(to: ["default"]) {
   id: ID!
-  groupId: String!
-  personId: String!
+  person: Person!
   joinedAt: String!
 }
 
@@ -54,14 +55,20 @@ input CreateGroupInput @scope(to: ["default"]) {
   description: String
 }
 
+input UpdateGroupInput @scope(to: ["default"]) {
+  groupId: ID! @idOf(type: "Group")
+  name: String!
+  description: String
+}
+
 input AddGroupMemberInput @scope(to: ["default"]) {
   groupId: ID! @idOf(type: "Group")
-  personId: String!
+  personId: ID! @idOf(type: "Person")
 }
 
 input RemoveGroupMemberInput @scope(to: ["default"]) {
   groupId: ID! @idOf(type: "Group")
-  personId: String!
+  personId: ID! @idOf(type: "Person")
 }
 
 input ArchiveGroupInput @scope(to: ["default"]) {
@@ -80,6 +87,9 @@ extend type Mutation @scope(to: ["default"]) {
   """Create a new group. The creator automatically becomes a member."""
   createGroup(input: CreateGroupInput!): Group! @resolver
 
+  """Update a group's name and description. Requires admin. Cannot rename the Admins group."""
+  updateGroup(input: UpdateGroupInput!): Group! @resolver
+
   """Add a member to a group. Requires TenantAsset(default) EDITOR or higher."""
   addGroupMember(input: AddGroupMemberInput!): GroupMember! @resolver
 
@@ -87,9 +97,19 @@ extend type Mutation @scope(to: ["default"]) {
   removeGroupMember(input: RemoveGroupMemberInput!): Boolean! @resolver
 
   """
-  Archive a group. Sets status to DELETING, enqueues RECONCILE_ASSET for all
-  affected assets so external services converge, then marks ARCHIVED synchronously.
+  Archive a group. Sets status to DELETING and enqueues RECONCILE_ASSET jobs for
+  all affected assets. Once all reconcile jobs complete successfully, the background
+  sync worker transitions the group to ARCHIVED. The returned group will have status
+  DELETING; poll or watch for the final ARCHIVED transition.
   Requires TenantAsset(default) EDITOR.
   """
   archiveGroup(input: ArchiveGroupInput!): Group! @resolver
+
+  """
+  Remove all ViaAccess-provisioned memberships from every external group linked to this group,
+  without removing the group, its external group links, or its member list.
+  This is a bootstrap reset — it allows wiping and regenerating all external provisioning from scratch.
+  Requires admin.
+  """
+  clearGroup(groupId: ID! @idOf(type: "Group")): Boolean! @resolver
 }

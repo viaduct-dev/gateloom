@@ -18,7 +18,7 @@ port = 54323
 
 [auth]
 enabled = true
-site_url = "http://localhost:5173"
+site_url = "https://veneering-unbitten-hemstitch.ngrok-free.dev"
 additional_redirect_urls = ["http://localhost:5173", "https://veneering-unbitten-hemstitch.ngrok-free.dev"]
 jwt_expiry = 3600
 enable_signup = true
@@ -32,6 +32,12 @@ enable_confirmations = false  # Disable for local dev (no SMTP)
 enabled = true
 client_id = "Ov23liwFPuO95YlqL368"
 secret = "env(GITHUB_OAUTH_SECRET)"
+redirect_uri = "https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback"
+
+[auth.external.discord]
+enabled = true
+client_id = "env(DISCORD_CLIENT_ID)"
+secret = "env(DISCORD_CLIENT_SECRET)"
 redirect_uri = "https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback"
 
 [analytics]

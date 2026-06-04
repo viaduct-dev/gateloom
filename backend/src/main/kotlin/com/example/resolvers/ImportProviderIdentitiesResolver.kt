@@ -36,7 +36,7 @@ class ImportProviderIdentitiesResolver(
             // If they later sign in via OAuth the trigger links their auth account to this person.
             val person = viaAccessService.getOrCreatePerson(
                 ctx.authenticatedClient,
-                displayName = member.login,
+                displayName = member.name ?: member.login,
                 email = member.email,
             )
             viaAccessService.upsertExternalIdentity(

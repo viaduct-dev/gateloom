@@ -2,27 +2,23 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
-import com.example.services.TenantPermission
-import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
 
 @Resolver
 class RemoveGroupMemberResolver(
-    private val groupService: GroupService,
-    private val authService: ViaAccessAuthorizationService,
-) : MutationResolvers.RemoveGroupMember() {
+    private val groupService: GroupService) : MutationResolvers.RemoveGroupMember() {
     override suspend fun resolve(ctx: Context): Boolean {
-        ctx.requireTenantPermission(authService, "default", TenantPermission.EDITOR)
+        require(ctx.isAdmin) { "Admin required" }
 
         val input = ctx.arguments.input
         val groupId = input.groupId.internalID
 
-        val affectedAssets = authService.getAssetsAffectedByGroup(ctx.authenticatedClient, groupId)
+        val affectedAssets = ctx.authenticatedClient.getExternalGroupsAffectedByGroup(groupId)
 
         val result = groupService.removeGroupMember(
             authenticatedClient = ctx.authenticatedClient,
             groupId = groupId,
-            personId = input.personId
+            personId = input.personId.internalID
         )
 
         for (asset in affectedAssets) {

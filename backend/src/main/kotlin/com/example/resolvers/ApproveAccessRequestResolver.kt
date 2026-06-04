@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import org.slf4j.LoggerFactory
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequest
 
@@ -10,6 +11,8 @@ import viaduct.api.grts.AccessRequest
 class ApproveAccessRequestResolver(
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.ApproveAccessRequest() {
+    private val log = LoggerFactory.getLogger(ApproveAccessRequestResolver::class.java)
+
     override suspend fun resolve(ctx: Context): AccessRequest {
         val requestId = ctx.arguments.id.internalID
         val note = ctx.arguments.note
@@ -20,15 +23,15 @@ class ApproveAccessRequestResolver(
         ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
 
         // Allow replaying an already-APPROVED request so that a partial failure
-        // (policy write or sync enqueue threw after the CAS committed) can be
+        // (membership write or sync enqueue threw after the CAS committed) can be
         // retried without reverting the status.  Any other terminal status is a
         // hard error.
         if (request.status != "PENDING" && request.status != "APPROVED") {
             error("Access request is not approvable (current status: ${request.status})")
         }
 
-        val asset = ctx.authenticatedClient.getAssetById(request.asset_id)
-            ?: error("Asset not found: ${request.asset_id}")
+        val externalGroup = ctx.authenticatedClient.getExternalGroupById(request.external_group_id)
+            ?: error("External group not found: ${request.external_group_id}")
 
         // CAS: atomically move PENDING → APPROVED. Returns null if another reviewer
         // already won the race (or we are replaying an APPROVED request).
@@ -43,24 +46,30 @@ class ApproveAccessRequestResolver(
             request  // replay: CAS already committed, re-run idempotent steps below
         }
 
-        // These three steps are all idempotent — safe to re-run on retry.
-        when (asset.asset_type) {
-            "GITHUB_REPO"     -> ctx.authenticatedClient.upsertGitHubRepoPolicy(request.asset_id, request.group_id, request.requested_permission)
-            "GITHUB_TEAM"     -> ctx.authenticatedClient.upsertGitHubTeamPolicy(request.asset_id, request.group_id, request.requested_permission)
-            "ASANA_PROJECT"   -> ctx.authenticatedClient.upsertAsanaProjectPolicy(request.asset_id, request.group_id, request.requested_permission)
-            "ASANA_PORTFOLIO" -> ctx.authenticatedClient.upsertAsanaPortfolioPolicy(request.asset_id, request.group_id, request.requested_permission)
-            else -> error("Unsupported asset type: ${asset.asset_type}")
+        // These steps are all idempotent — safe to re-run if a previous attempt
+        // completed the CAS but then failed mid-way.
+        try {
+            when (externalGroup.group_type) {
+                "GITHUB_TEAM"   -> ctx.authenticatedClient.upsertGitHubTeamMembership(request.external_group_id, request.group_id, request.requested_permission)
+                "ASANA_PROJECT" -> ctx.authenticatedClient.upsertAsanaProjectMembership(request.external_group_id, request.group_id, request.requested_permission)
+                else -> error("Unsupported group type: ${externalGroup.group_type}")
+            }
+
+            ctx.authenticatedClient.createSyncJob(request.external_group_id, externalGroup.group_type, externalGroup.tenant_name, "RECONCILE_ASSET")
+
+            ctx.authenticatedClient.insertAuditEvent(
+                actorId = ctx.userId,
+                eventType = "ACCESS_REQUEST_APPROVED",
+                targetType = "AccessRequest",
+                targetId = requestId,
+                after = """{"status":"APPROVED","reviewer_note":${if (note != null) "\"$note\"" else "null"}}""",
+            )
+        } catch (e: Exception) {
+            log.error(
+                "Access request $requestId was APPROVED but side effects failed — re-call approveAccessRequest to retry. Error: ${e.message}"
+            )
+            throw e
         }
-
-        ctx.authenticatedClient.createSyncJob(request.asset_id, asset.asset_type, asset.tenant_name, "RECONCILE_ASSET")
-
-        ctx.authenticatedClient.insertAuditEvent(
-            actorId = ctx.userId,
-            eventType = "ACCESS_REQUEST_APPROVED",
-            targetType = "AccessRequest",
-            targetId = requestId,
-            after = """{"status":"APPROVED","reviewer_note":${if (note != null) "\"$note\"" else "null"}}""",
-        )
 
         return updated.toGrt(ctx)
     }

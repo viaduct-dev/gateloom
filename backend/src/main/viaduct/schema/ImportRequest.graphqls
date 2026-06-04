@@ -1,0 +1,65 @@
+"""
+A request to import a GitHub team as a ViaAccess group.
+Submitted by an EDITOR; approved or rejected by another EDITOR.
+Approval executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
+"""
+type ImportRequest implements Node @scope(to: ["default"]) {
+  id: ID!
+  tenantName: String!
+  teamSlug: String!
+  teamName: String!
+  org: String!
+  groupName: String!
+  status: ImportRequestStatus!
+  requestedBy: String!
+  reviewedBy: String
+  requestedAt: String!
+  reviewedAt: String
+  reviewerNote: String
+  resultGroupId: String
+  resultImported: Int
+  resultAlreadyMember: Int
+}
+
+enum ImportRequestStatus @scope(to: ["default"]) {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+input SubmitImportRequestInput @scope(to: ["default"]) {
+  tenantName: String!
+  teamSlug: String!
+  teamName: String!
+  org: String!
+  groupName: String!
+}
+
+extend type Query @scope(to: ["default"]) {
+  """
+  List pending import requests for a tenant.
+  Requires EDITOR on that tenant.
+  """
+  pendingImportRequests(tenantName: String!): [ImportRequest!]! @resolver
+}
+
+extend type Mutation @scope(to: ["default"]) {
+  """
+  Submit a request to import a GitHub team as a ViaAccess group.
+  Requires EDITOR on the tenant.
+  """
+  submitImportRequest(input: SubmitImportRequestInput!): ImportRequest! @resolver
+
+  """
+  Approve a pending import request.
+  Executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
+  Requires EDITOR on the tenant.
+  """
+  approveImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequest! @resolver
+
+  """
+  Reject a pending import request.
+  Requires EDITOR on the tenant.
+  """
+  rejectImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequest! @resolver
+}

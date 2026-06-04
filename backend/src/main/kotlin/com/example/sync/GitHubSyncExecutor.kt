@@ -2,6 +2,7 @@ package com.example.sync
 
 import com.pulumi.automation.ConfigValue
 import com.pulumi.automation.LocalWorkspace
+import com.pulumi.automation.LocalWorkspaceOptions
 import com.pulumi.automation.PreviewOptions
 import com.pulumi.automation.RefreshOptions
 import com.pulumi.automation.UpOptions
@@ -19,42 +20,42 @@ class GitHubSyncExecutor(
 ) {
     private val log = LoggerFactory.getLogger(GitHubSyncExecutor::class.java)
 
-    suspend fun executeRepoSync(
+    suspend fun executeTeamSync(
         client: AuthenticatedSupabaseClient,
         job: SyncJobEntity,
-        owner: String,
-        repo: String,
+        teamSlug: String,
         preview: Boolean = false,
     ) {
         val newAttempt = job.attempt_count + 1
         client.updateSyncJob(job.id, "RUNNING", attemptCount = newAttempt)
         try {
-            val db = SupabaseStackDb(client)
+            val db: StackDb = if (job.action == "CLEAR_ASSET") EmptyStackDb else SupabaseStackDb(client, groupType = "GITHUB_TEAM")
 
-            // Check that all group members with policies on this asset have verified GitHub identities.
-            val policies = db.loadPoliciesForAsset(job.asset_id)
-            val missingIdentities = mutableListOf<String>()
-            for (policy in policies) {
-                for (member in db.loadMembersForGroup(policy.groupId)) {
-                    if (db.loadExternalIdentity(member.personId, "github") == null) {
-                        missingIdentities += member.personId
+            if (job.action != "CLEAR_ASSET") {
+                val policies = db.loadPoliciesForAsset(job.external_group_id)
+                val missingIdentities = mutableListOf<String>()
+                for (policy in policies) {
+                    for (member in db.loadMembersForGroup(policy.groupId)) {
+                        if (db.loadExternalIdentity(member.personId, "github") == null) {
+                            missingIdentities += member.personId
+                        }
                     }
                 }
-            }
-            if (missingIdentities.isNotEmpty()) {
-                val msg = "Missing or unverified GitHub identities for user(s): ${missingIdentities.distinct().joinToString()}"
-                log.warn("Sync job ${job.id} BLOCKED: $msg")
-                client.updateSyncJob(job.id, "BLOCKED", lastError = msg)
-                return
+                if (missingIdentities.isNotEmpty()) {
+                    val msg = "Missing or unverified GitHub identities for user(s): ${missingIdentities.distinct().joinToString()}"
+                    log.warn("Sync job ${job.id} BLOCKED: $msg")
+                    client.updateSyncJob(job.id, "BLOCKED", lastError = msg)
+                    return
+                }
             }
 
-            val stackName = "viaaccess-repo-${job.asset_id}"
-            val ownerRepo = "$owner/$repo"
+            val stackName = "viaaccess-team-${job.external_group_id}"
 
             val stack = LocalWorkspace.createOrSelectStack(
                 "viaaccess-github",
                 stackName,
-                githubRepoStackProgram(ownerRepo, job.asset_id, db)
+                githubTeamStackProgram(teamSlug, job.external_group_id, db),
+                localWorkspaceOptions()
             )
 
             stack.setConfig("github:token", ConfigValue(githubToken, true))
@@ -62,7 +63,6 @@ class GitHubSyncExecutor(
 
             when {
                 job.action == "IMPORT_ASSET" -> {
-                    // Seed Pulumi state from live external resources via stack refresh.
                     val result = stack.refresh(RefreshOptions.builder()
                         .onStandardOutput { log.info("[import] $it") }
                         .build())
@@ -71,7 +71,101 @@ class GitHubSyncExecutor(
                         else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
                     log.info("Import job ${job.id} succeeded: $summary")
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
-                    client.updatePolicySyncStatus(job.asset_id, "HEALTHY")
+                    client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                }
+                job.action == "CLEAR_ASSET" || preview -> {
+                    if (job.action == "CLEAR_ASSET") {
+                        val result = stack.up(UpOptions.builder()
+                            .onStandardOutput { log.info("[clear] $it") }
+                            .build())
+                        val changes = result.summary()?.resourceChanges()
+                        val summary = if (changes.isNullOrEmpty()) "no changes"
+                            else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+                        log.info("Clear job ${job.id} succeeded: $summary")
+                        client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
+                        client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                    } else {
+                        val result = stack.preview(PreviewOptions.builder()
+                            .onStandardOutput { log.info("[preview] $it") }
+                            .build())
+                        val changes = result.changeSummary()
+                        val summary = if (changes.isNullOrEmpty()) "no changes"
+                            else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+                        client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
+                    }
+                }
+                else -> {
+                    val result = stack.up(UpOptions.builder()
+                        .onStandardOutput { log.info("[up] $it") }
+                        .build())
+                    val changes = result.summary()?.resourceChanges()
+                    val summary = if (changes.isNullOrEmpty()) "no changes"
+                        else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+                    log.info("Sync job ${job.id} succeeded: $summary")
+                    client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
+                    client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                    maybeArchiveDeletingGroups(client, job.external_group_id)
+                }
+            }
+        } catch (e: Exception) {
+            log.error("Sync job ${job.id} failed (attempt $newAttempt)", e)
+            if (newAttempt >= MAX_ATTEMPTS) {
+                log.warn("Sync job ${job.id} EXHAUSTED after $newAttempt attempts")
+                client.updateSyncJob(job.id, "EXHAUSTED", lastError = e.message?.take(2000), attemptCount = newAttempt)
+                client.updateMembershipSyncStatus(job.external_group_id, "FAILED")
+                maybeArchiveDeletingGroups(client, job.external_group_id)
+            } else {
+                val retryAt = Instant.now().plus((newAttempt * 5).toLong(), ChronoUnit.MINUTES).toString()
+                client.updateSyncJob(job.id, "FAILED", lastError = e.message?.take(2000), attemptCount = newAttempt, nextRetryAt = retryAt)
+                client.updateMembershipSyncStatus(job.external_group_id, "DEGRADED")
+            }
+        }
+    }
+
+    suspend fun executeOrgSync(
+        client: AuthenticatedSupabaseClient,
+        job: SyncJobEntity,
+        org: String,
+        preview: Boolean = false,
+    ) {
+        val newAttempt = job.attempt_count + 1
+        client.updateSyncJob(job.id, "RUNNING", attemptCount = newAttempt)
+        try {
+            val db: StackDb = if (job.action == "CLEAR_ASSET") EmptyStackDb else SupabaseStackDb(client, groupType = "GITHUB_ORG")
+
+            val stackName = "viaaccess-org-${job.external_group_id}"
+
+            val stack = LocalWorkspace.createOrSelectStack(
+                "viaaccess-github",
+                stackName,
+                githubOrgStackProgram(org, job.external_group_id, db),
+                localWorkspaceOptions()
+            )
+
+            stack.setConfig("github:token", ConfigValue(githubToken, true))
+            stack.setConfig("github:owner", ConfigValue(githubOrg))
+
+            when {
+                job.action == "IMPORT_ASSET" -> {
+                    val result = stack.refresh(RefreshOptions.builder()
+                        .onStandardOutput { log.info("[import] $it") }
+                        .build())
+                    val changes = result.summary()?.resourceChanges()
+                    val summary = if (changes.isNullOrEmpty()) "no changes"
+                        else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+                    client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
+                    client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                }
+                job.action == "CLEAR_ASSET" -> {
+                    val result = stack.up(UpOptions.builder()
+                        .onStandardOutput { log.info("[clear] $it") }
+                        .build())
+                    val changes = result.summary()?.resourceChanges()
+                    val summary = if (changes.isNullOrEmpty()) "no changes"
+                        else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
+                    log.info("Clear job ${job.id} succeeded: $summary")
+                    client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
+                    client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
                 }
                 preview -> {
                     val result = stack.preview(PreviewOptions.builder()
@@ -89,21 +183,40 @@ class GitHubSyncExecutor(
                     val changes = result.summary()?.resourceChanges()
                     val summary = if (changes.isNullOrEmpty()) "no changes"
                         else changes.entries.joinToString(", ") { "${it.key}: ${it.value}" }
-                    log.info("Sync job ${job.id} succeeded: $summary")
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
-                    client.updatePolicySyncStatus(job.asset_id, "HEALTHY")
+                    client.updateMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                    maybeArchiveDeletingGroups(client, job.external_group_id)
                 }
             }
         } catch (e: Exception) {
             log.error("Sync job ${job.id} failed (attempt $newAttempt)", e)
             if (newAttempt >= MAX_ATTEMPTS) {
-                log.warn("Sync job ${job.id} EXHAUSTED after $newAttempt attempts")
                 client.updateSyncJob(job.id, "EXHAUSTED", lastError = e.message?.take(2000), attemptCount = newAttempt)
-                client.updatePolicySyncStatus(job.asset_id, "FAILED")
+                client.updateMembershipSyncStatus(job.external_group_id, "FAILED")
+                maybeArchiveDeletingGroups(client, job.external_group_id)
             } else {
                 val retryAt = Instant.now().plus((newAttempt * 5).toLong(), ChronoUnit.MINUTES).toString()
                 client.updateSyncJob(job.id, "FAILED", lastError = e.message?.take(2000), attemptCount = newAttempt, nextRetryAt = retryAt)
-                client.updatePolicySyncStatus(job.asset_id, "DEGRADED")
+                client.updateMembershipSyncStatus(job.external_group_id, "DEGRADED")
+            }
+        }
+    }
+
+    private suspend fun maybeArchiveDeletingGroups(
+        client: AuthenticatedSupabaseClient,
+        assetId: String,
+    ) {
+        // For each DELETING group with a policy on this asset, check if all assets
+        // affected by that group have finished reconciling. If so, mark ARCHIVED.
+        val groupIds = client.getGroupIdsWithMembershipsOnExternalGroup(assetId)
+        for (groupId in groupIds) {
+            val group = client.getGroupById(groupId) ?: continue
+            if (group.status != "DELETING") continue
+            val allAffected = client.getExternalGroupsAffectedByGroup(groupId)
+            val hasPending = allAffected.any { client.hasPendingReconcileJobsForExternalGroup(it.assetId) }
+            if (!hasPending) {
+                log.info("Group $groupId DELETING → ARCHIVED (all reconcile jobs complete)")
+                client.updateGroupStatus(groupId, "ARCHIVED")
             }
         }
     }
@@ -111,8 +224,28 @@ class GitHubSyncExecutor(
     companion object {
         fun fromEnv(): GitHubSyncExecutor? {
             val token = System.getenv("GITHUB_TOKEN") ?: return null
-            val org = System.getenv("GITHUB_ORG") ?: return null
+            // Support GITHUB_ORGS (comma-separated) with fallback to GITHUB_ORG
+            val orgsEnv = System.getenv("GITHUB_ORGS")
+            val org = if (!orgsEnv.isNullOrBlank()) {
+                orgsEnv.split(",").map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+            } else {
+                System.getenv("GITHUB_ORG") ?: return null
+            }
             return GitHubSyncExecutor(token, org)
         }
+
+        /**
+         * Env vars that configure Pulumi to use local filesystem state.
+         * PULUMI_BACKEND_URL=file://~ uses ~/.pulumi/stacks.
+         * PULUMI_CONFIG_PASSPHRASE="" disables the secrets encryption prompt.
+         * Can be overridden via env vars for production (e.g. Supabase Storage backend).
+         */
+        fun localWorkspaceOptions(): LocalWorkspaceOptions =
+            LocalWorkspaceOptions.builder()
+                .environmentVariables(mapOf(
+                    "PULUMI_BACKEND_URL" to (System.getenv("PULUMI_BACKEND_URL") ?: "file://~"),
+                    "PULUMI_CONFIG_PASSPHRASE" to (System.getenv("PULUMI_CONFIG_PASSPHRASE") ?: ""),
+                ))
+                .build()
     }
 }

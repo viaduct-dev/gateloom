@@ -1,0 +1,53 @@
+"""A Discord server (guild) managed by ViaAccess."""
+type DiscordServer implements Node @scope(to: ["discord"]) {
+  id: ID!
+  name: String!
+  guildId: String!
+  memberships: [DiscordServerMembership!]! @resolver
+  createdAt: String!
+}
+
+"""Grants a ViaAccess group membership in a Discord server."""
+type DiscordServerMembership implements Node @scope(to: ["discord"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  syncStatus: PolicySyncStatus!
+}
+
+input RegisterDiscordServerInput @scope(to: ["discord"]) {
+  guildId: String!
+  name: String!
+}
+
+input CreateDiscordServerMembershipInput @scope(to: ["discord"]) {
+  externalGroupId: ID! @idOf(type: "DiscordServer")
+  groupId: ID! @idOf(type: "Group")
+}
+
+input DeleteDiscordServerMembershipInput @scope(to: ["discord"]) {
+  membershipId: ID! @idOf(type: "DiscordServerMembership")
+}
+
+extend type Query @scope(to: ["discord"]) {
+  """List all registered Discord servers."""
+  discordServers: [DiscordServer!]! @resolver
+
+  """List all guilds the bot is a member of."""
+  discordGuilds: [DiscordServer!]! @resolver
+}
+
+extend type Mutation @scope(to: ["discord"]) {
+  """Register a Discord server."""
+  registerDiscordServer(input: RegisterDiscordServerInput!): DiscordServer! @resolver
+
+  """Grant a ViaAccess group membership in a Discord server."""
+  createDiscordServerMembership(input: CreateDiscordServerMembershipInput!): DiscordServerMembership! @resolver
+
+  """Remove a ViaAccess group from a Discord server."""
+  deleteDiscordServerMembership(input: DeleteDiscordServerMembershipInput!): Boolean! @resolver
+
+  """Enqueue a sync for a Discord server. (Use /graphql/discord endpoint)"""
+  syncDiscordServer(externalGroupId: ID! @idOf(type: "DiscordServer")): SyncJob! @resolver
+
+}

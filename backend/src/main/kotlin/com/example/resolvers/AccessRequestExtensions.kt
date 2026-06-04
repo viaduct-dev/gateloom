@@ -8,7 +8,7 @@ internal fun AccessRequestEntity.toGrt(ctx: viaduct.api.context.ExecutionContext
     AccessRequest.Builder(ctx)
         .id(ctx.globalIDFor(AccessRequest.Reflection, id))
         .tenantName(tenant_name)
-        .assetId(asset_id)
+        .externalGroupId(external_group_id)
         .groupId(group_id)
         .requestedPermission(requested_permission)
         .status(AccessRequestStatus.valueOf(status))
@@ -19,10 +19,9 @@ internal fun AccessRequestEntity.toGrt(ctx: viaduct.api.context.ExecutionContext
         .reviewerNote(reviewer_note)
         .build()
 
-internal fun availablePermissionsFor(assetType: String): List<String> = when (assetType) {
-    "GITHUB_REPO"     -> listOf("READ", "WRITE", "ADMIN")
-    "GITHUB_TEAM"     -> listOf("MEMBER", "MAINTAINER")
-    "ASANA_PROJECT"   -> listOf("MEMBER", "EDITOR", "COMMENTER")
-    "ASANA_PORTFOLIO" -> listOf("MEMBER", "EDITOR")
-    else              -> listOf("VIEWER", "EDITOR", "OWNER")
+internal fun availablePermissionsFor(groupType: String): List<String> = when (groupType) {
+    "GITHUB_TEAM"   -> listOf("MEMBER", "MAINTAINER")
+    "GITHUB_ORG"    -> listOf("MEMBER")
+    "ASANA_PROJECT" -> listOf("COMMENTER", "EDITOR", "MANAGER")
+    else            -> listOf("MEMBER")
 }

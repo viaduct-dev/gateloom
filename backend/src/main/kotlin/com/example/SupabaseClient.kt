@@ -105,7 +105,8 @@ open class SupabaseService(
     val supabaseUrl: String,
     val supabaseKey: String,
     private val httpClient: HttpClient,
-    val serviceRoleKey: String = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey
+    val serviceRoleKey: String = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey,
+    val publicSupabaseUrl: String = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
 ) {
     // Admin client for token verification only
     // Uses the shared HttpClient injected from Koin for connection pooling
@@ -139,6 +140,25 @@ open class SupabaseService(
      * Create an authenticated Supabase client for a specific user
      * This client will use the user's JWT token, enabling RLS policies
      */
+    /**
+     * Create a service-role client for background workers that need to bypass RLS.
+     * Returns null if SUPABASE_SERVICE_ROLE_KEY is not set.
+     */
+    fun createServiceClient(sharedHttpClient: HttpClient): AuthenticatedSupabaseClient? {
+        if (serviceRoleKey == supabaseKey) return null  // SUPABASE_SERVICE_ROLE_KEY not set or equals anon key
+        // Use service role key for BOTH Authorization Bearer AND apikey header so PostgREST bypasses RLS
+        return AuthenticatedSupabaseClient(
+            client = createSupabaseClient(supabaseUrl = supabaseUrl, supabaseKey = serviceRoleKey) {
+                accessToken = { serviceRoleKey }
+                install(io.github.jan.supabase.postgrest.Postgrest) { defaultSchema = "public" }
+            },
+            httpClient = sharedHttpClient,
+            accessToken = serviceRoleKey,
+            supabaseUrl = supabaseUrl,
+            supabaseKey = serviceRoleKey  // service role key used as apikey — bypasses RLS
+        )
+    }
+
     fun createAuthenticatedClient(userAccessToken: String, sharedHttpClient: HttpClient): AuthenticatedSupabaseClient {
         // Create a client with the anon key for apikey header
         // Use accessToken parameter to set Authorization header for all Postgrest requests
@@ -483,6 +503,59 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
     }
 
+    suspend fun createPerson(displayName: String, email: String?): com.example.services.PersonEntity {
+        val body = buildString {
+            append("{\"display_name\":${json.encodeToString(displayName)}")
+            if (email != null) append(",\"email\":${json.encodeToString(email)}")
+            append("}")
+        }
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun updatePerson(personId: String, displayName: String, email: String?): com.example.services.PersonEntity {
+        val body = buildString {
+            append("{\"display_name\":${json.encodeToString(displayName)}")
+            if (email != null) append(",\"email\":${json.encodeToString(email)}")
+            else append(",\"email\":null")
+            append("}")
+        }
+        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            parameter("id", "eq.$personId")
+            parameter("select", "*")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun deletePerson(personId: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$personId")
+        }
+        return true
+    }
+
+    suspend fun removeExternalIdentity(identityId: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/external_identities") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$identityId")
+        }
+        return true
+    }
+
     suspend fun getAllPersons(): List<com.example.services.PersonEntity> {
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
@@ -543,12 +616,31 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
     }
 
+    suspend fun updateGroup(groupId: String, name: String, description: String?): com.example.services.CheckboxGroupEntity {
+        val body = buildString {
+            append("{\"name\":${json.encodeToString(name)}")
+            if (description != null) append(",\"description\":${json.encodeToString(description)}")
+            else append(",\"description\":null")
+            append("}")
+        }
+        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            parameter("id", "eq.$groupId")
+            parameter("select", "*")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
+    }
+
     // -------------------------------------------------------------------------
-    // ViaAccess: Assets
+    // ViaAccess: ExternalGroups (formerly "assets")
     // -------------------------------------------------------------------------
 
-    suspend fun getAssets(tenantName: String? = null): List<com.example.services.AssetEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/assets") {
+    suspend fun getExternalGroups(tenantName: String? = null): List<com.example.services.ExternalGroupEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
@@ -558,34 +650,34 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun getAssetById(id: String): com.example.services.AssetEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/assets") {
+    suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
             parameter("id", "eq.$id")
         }
-        return json.decodeFromString<List<com.example.services.AssetEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
 
-    suspend fun createAsset(
-        assetType: String,
+    suspend fun createExternalGroup(
+        groupType: String,
         tenantName: String,
         externalId: String,
         name: String
-    ): com.example.services.AssetEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/assets") {
+    ): com.example.services.ExternalGroupEntity {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"asset_type":"$assetType","tenant_name":"$tenantName","external_id":"$externalId","name":"$name"}""")
+            setBody("""{"group_type":"$groupType","tenant_name":"$tenantName","external_id":"$externalId","name":"$name"}""")
         }
-        return json.decodeFromString<List<com.example.services.AssetEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun setAssetRequestable(id: String, requestable: Boolean): com.example.services.AssetEntity {
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/assets") {
+    suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
+        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
@@ -593,7 +685,7 @@ class AuthenticatedSupabaseClient(
             contentType(ContentType.Application.Json)
             setBody("""{"requestable":$requestable}""")
         }
-        return json.decodeFromString<List<com.example.services.AssetEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
     }
 
     suspend fun insertAuditEvent(actorId: String, eventType: String, targetType: String, targetId: String, after: String? = null) {
@@ -708,154 +800,75 @@ class AuthenticatedSupabaseClient(
     }
 
     // -------------------------------------------------------------------------
-    // ViaAccess: GitHub assets and policies
+    // ViaAccess: GitHub team groups and memberships
     // -------------------------------------------------------------------------
 
-    suspend fun getGitHubRepoAssets(): List<Pair<com.example.services.AssetEntity, com.example.services.GitHubRepoAssetEntity>> {
-        val assets = getAssets("github").filter { it.asset_type == "GITHUB_REPO" }
-        return assets.mapNotNull { asset ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_assets") {
+    suspend fun getGitHubTeamGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubTeamGroupEntity>> {
+        val groups = getExternalGroups("github").filter { it.group_type == "GITHUB_TEAM" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_groups") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 parameter("select", "*")
-                parameter("id", "eq.${asset.id}")
+                parameter("id", "eq.${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.GitHubRepoAssetEntity>>(response.bodyAsText()).firstOrNull()
-            detail?.let { asset to it }
+            val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
         }
     }
 
-    suspend fun getGitHubRepoAssetById(id: String): Pair<com.example.services.AssetEntity, com.example.services.GitHubRepoAssetEntity>? {
-        val asset = getAssetById(id) ?: return null
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
-        }
-        val detail = json.decodeFromString<List<com.example.services.GitHubRepoAssetEntity>>(response.bodyAsText()).firstOrNull()
-            ?: return null
-        return asset to detail
-    }
-
-    suspend fun createGitHubRepoAsset(owner: String, repo: String, name: String): Pair<com.example.services.AssetEntity, com.example.services.GitHubRepoAssetEntity> {
-        val externalId = "$owner/$repo"
-        val asset = createAsset("GITHUB_REPO", "github", externalId, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_repo_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${asset.id}","owner":"$owner","repo":"$repo"}""")
-        }
-        val detail = json.decodeFromString<List<com.example.services.GitHubRepoAssetEntity>>(response.bodyAsText()).first()
-        return asset to detail
-    }
-
-    suspend fun getGitHubTeamAssets(): List<Pair<com.example.services.AssetEntity, com.example.services.GitHubTeamAssetEntity>> {
-        val assets = getAssets("github").filter { it.asset_type == "GITHUB_TEAM" }
-        return assets.mapNotNull { asset ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_assets") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${asset.id}")
-            }
-            val detail = json.decodeFromString<List<com.example.services.GitHubTeamAssetEntity>>(response.bodyAsText()).firstOrNull()
-            detail?.let { asset to it }
-        }
-    }
-
-    suspend fun createGitHubTeamAsset(org: String, slug: String, name: String): Pair<com.example.services.AssetEntity, com.example.services.GitHubTeamAssetEntity> {
+    suspend fun createGitHubTeamGroup(org: String, slug: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubTeamGroupEntity> {
         val externalId = "$org/$slug"
-        val asset = createAsset("GITHUB_TEAM", "github", externalId, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_assets") {
+        val group = createExternalGroup("GITHUB_TEAM", "github", externalId, name)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"${asset.id}","org":"$org","slug":"$slug"}""")
+            setBody("""{"id":"${group.id}","org":"$org","slug":"$slug"}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.GitHubTeamAssetEntity>>(response.bodyAsText()).first()
-        return asset to detail
+        val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
     }
 
-    suspend fun getGitHubRepoPoliciesByAsset(assetId: String): List<com.example.services.GitHubRepoPolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("asset_id", "eq.$assetId")
-        }
-        return json.decodeFromString(response.bodyAsText())
-    }
-
-    suspend fun createGitHubRepoPolicy(assetId: String, groupId: String, permission: String): com.example.services.GitHubRepoPolicyEntity {
-        // Insert parent policies row first
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GITHUB_REPO","group_id":"$groupId"}""")
-        }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
-
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_repo_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","asset_id":"$assetId","group_id":"$groupId","permission":"$permission"}""")
-        }
-        return json.decodeFromString<List<com.example.services.GitHubRepoPolicyEntity>>(response.bodyAsText()).first()
-    }
-
-    // Upsert variant: updates permission on the existing policy row if it already exists.
-    // Used by approval flow where the group may already have a policy at a different level.
-    suspend fun upsertGitHubRepoPolicy(assetId: String, groupId: String, permission: String): com.example.services.GitHubRepoPolicyEntity {
-        // Check for existing policy first; if present, update permission in-place.
-        val existing = getGitHubRepoPoliciesByAsset(assetId).firstOrNull { it.group_id == groupId }
-        if (existing != null) {
-            val body = httpClient.patch("$supabaseUrl/rest/v1/github_repo_policies") {
+    suspend fun getGitHubOrgGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubOrgGroupEntity>> {
+        val groups = getExternalGroups("github").filter { it.group_type == "GITHUB_ORG" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_groups") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                parameter("id", "eq.${existing.id}")
-                contentType(ContentType.Application.Json)
-                setBody("""{"permission":"$permission"}""")
-            }.bodyAsText()
-            // PATCH with return=representation may return empty array when RLS blocks the
-            // SELECT on the updated row (e.g. group membership check fails for service tokens).
-            // Fall back to an explicit re-fetch in that case.
-            return json.decodeFromString<List<com.example.services.GitHubRepoPolicyEntity>>(body)
-                .firstOrNull()
-                ?: getGitHubRepoPoliciesByAsset(assetId).first { it.group_id == groupId }
+                parameter("select", "*")
+                parameter("id", "eq.${group.id}")
+            }
+            val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
         }
-        return createGitHubRepoPolicy(assetId, groupId, permission)
     }
 
-    suspend fun deleteGitHubRepoPolicy(id: String): Boolean {
-        // Deleting the parent policies row cascades to github_repo_policies
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+    suspend fun createGitHubOrgGroup(org: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubOrgGroupEntity> {
+        val group = createExternalGroup("GITHUB_ORG", "github", org, name)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_org_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"${group.id}","org":${json.encodeToString(org)}}""")
         }
-        return true
+        val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
     }
 
-    suspend fun getGitHubTeamPoliciesByAsset(assetId: String): List<com.example.services.GitHubTeamPolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_policies") {
+    suspend fun getGitHubTeamMembershipsByGroup(externalGroupId: String): List<com.example.services.GitHubTeamMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("asset_id", "eq.$assetId")
+            parameter("external_group_id", "eq.$externalGroupId")
         }
         return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun createGitHubTeamPolicy(assetId: String, groupId: String, permission: String): com.example.services.GitHubTeamPolicyEntity {
+    suspend fun createGitHubTeamMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubTeamMembershipEntity {
         val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -865,33 +878,36 @@ class AuthenticatedSupabaseClient(
         }
         val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_policies") {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","asset_id":"$assetId","group_id":"$groupId","permission":"$permission"}""")
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.GitHubTeamPolicyEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun upsertGitHubTeamPolicy(assetId: String, groupId: String, permission: String): com.example.services.GitHubTeamPolicyEntity {
-        val existing = getGitHubTeamPoliciesByAsset(assetId).firstOrNull { it.group_id == groupId }
+    suspend fun upsertGitHubTeamMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubTeamMembershipEntity {
+        val existing = getGitHubTeamMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
-            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/github_team_policies") {
+            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/github_team_memberships") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 header("Prefer", "return=representation")
                 parameter("id", "eq.${existing.id}")
+                parameter("select", "*")
                 contentType(ContentType.Application.Json)
                 setBody("""{"permission":"$permission"}""")
             }
-            return json.decodeFromString<List<com.example.services.GitHubTeamPolicyEntity>>(response.bodyAsText()).first()
+            val body = response.bodyAsText()
+            val rows = json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(body)
+            return rows.firstOrNull() ?: existing.copy(permission = permission)
         }
-        return createGitHubTeamPolicy(assetId, groupId, permission)
+        return createGitHubTeamMembership(externalGroupId, groupId, permission)
     }
 
-    suspend fun deleteGitHubTeamPolicy(id: String): Boolean {
+    suspend fun deleteGitHubTeamMembership(id: String): Boolean {
         httpClient.delete("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -901,87 +917,60 @@ class AuthenticatedSupabaseClient(
     }
 
     // -------------------------------------------------------------------------
-    // ViaAccess: Asana assets and policies
+    // ViaAccess: Asana project groups and memberships
     // -------------------------------------------------------------------------
 
-    suspend fun getAsanaProjectAssets(): List<Pair<com.example.services.AssetEntity, com.example.services.AsanaProjectAssetEntity>> {
-        val assets = getAssets("asana").filter { it.asset_type == "ASANA_PROJECT" }
-        return assets.mapNotNull { asset ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_assets") {
+    suspend fun getAsanaProjectGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity>> {
+        val groups = getExternalGroups("asana").filter { it.group_type == "ASANA_PROJECT" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_groups") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 parameter("select", "*")
-                parameter("id", "eq.${asset.id}")
+                parameter("id", "eq.${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.AsanaProjectAssetEntity>>(response.bodyAsText()).firstOrNull()
-            detail?.let { asset to it }
+            val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
         }
     }
 
-    suspend fun getAsanaProjectAssetById(id: String): Pair<com.example.services.AssetEntity, com.example.services.AsanaProjectAssetEntity>? {
-        val asset = getAssetById(id) ?: return null
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_assets") {
+    suspend fun getAsanaProjectGroupById(id: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity>? {
+        val group = getExternalGroupById(id) ?: return null
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
             parameter("id", "eq.$id")
         }
-        val detail = json.decodeFromString<List<com.example.services.AsanaProjectAssetEntity>>(response.bodyAsText()).firstOrNull()
+        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).firstOrNull()
             ?: return null
-        return asset to detail
+        return group to detail
     }
 
-    suspend fun createAsanaProjectAsset(gid: String, name: String): Pair<com.example.services.AssetEntity, com.example.services.AsanaProjectAssetEntity> {
-        val asset = createAsset("ASANA_PROJECT", "asana", gid, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_assets") {
+    suspend fun createAsanaProjectGroup(gid: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity> {
+        val group = createExternalGroup("ASANA_PROJECT", "asana", gid, name)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"${asset.id}","gid":"$gid"}""")
+            setBody("""{"id":"${group.id}","gid":"$gid"}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.AsanaProjectAssetEntity>>(response.bodyAsText()).first()
-        return asset to detail
+        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
     }
 
-    suspend fun getAsanaPortfolioAssets(): List<Pair<com.example.services.AssetEntity, com.example.services.AsanaPortfolioAssetEntity>> {
-        val assets = getAssets("asana").filter { it.asset_type == "ASANA_PORTFOLIO" }
-        return assets.mapNotNull { asset ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_portfolio_assets") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${asset.id}")
-            }
-            val detail = json.decodeFromString<List<com.example.services.AsanaPortfolioAssetEntity>>(response.bodyAsText()).firstOrNull()
-            detail?.let { asset to it }
-        }
-    }
-
-    suspend fun createAsanaPortfolioAsset(gid: String, name: String): Pair<com.example.services.AssetEntity, com.example.services.AsanaPortfolioAssetEntity> {
-        val asset = createAsset("ASANA_PORTFOLIO", "asana", gid, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_portfolio_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${asset.id}","gid":"$gid"}""")
-        }
-        val detail = json.decodeFromString<List<com.example.services.AsanaPortfolioAssetEntity>>(response.bodyAsText()).first()
-        return asset to detail
-    }
-
-    suspend fun getAsanaProjectPoliciesByAsset(assetId: String): List<com.example.services.AsanaProjectPolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_policies") {
+    suspend fun getAsanaProjectMembershipsByGroup(externalGroupId: String): List<com.example.services.AsanaProjectMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("asset_id", "eq.$assetId")
+            parameter("external_group_id", "eq.$externalGroupId")
         }
         return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun createAsanaProjectPolicy(assetId: String, groupId: String, permission: String): com.example.services.AsanaProjectPolicyEntity {
+    suspend fun createAsanaProjectMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.AsanaProjectMembershipEntity {
         val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -991,20 +980,20 @@ class AuthenticatedSupabaseClient(
         }
         val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_policies") {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","asset_id":"$assetId","group_id":"$groupId","permission":"$permission"}""")
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.AsanaProjectPolicyEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun upsertAsanaProjectPolicy(assetId: String, groupId: String, permission: String): com.example.services.AsanaProjectPolicyEntity {
-        val existing = getAsanaProjectPoliciesByAsset(assetId).firstOrNull { it.group_id == groupId }
+    suspend fun upsertAsanaProjectMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.AsanaProjectMembershipEntity {
+        val existing = getAsanaProjectMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
-            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/asana_project_policies") {
+            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/asana_project_memberships") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 header("Prefer", "return=representation")
@@ -1012,12 +1001,12 @@ class AuthenticatedSupabaseClient(
                 contentType(ContentType.Application.Json)
                 setBody("""{"permission":"$permission"}""")
             }
-            return json.decodeFromString<List<com.example.services.AsanaProjectPolicyEntity>>(response.bodyAsText()).first()
+            return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).first()
         }
-        return createAsanaProjectPolicy(assetId, groupId, permission)
+        return createAsanaProjectMembership(externalGroupId, groupId, permission)
     }
 
-    suspend fun deleteAsanaProjectPolicy(id: String): Boolean {
+    suspend fun deleteAsanaProjectMembership(id: String): Boolean {
         httpClient.delete("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -1026,53 +1015,74 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
-    suspend fun getAsanaPortfolioPoliciesByAsset(assetId: String): List<com.example.services.AsanaPortfolioPolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_portfolio_policies") {
+    // -------------------------------------------------------------------------
+    // ViaAccess: Discord server groups and memberships
+    // -------------------------------------------------------------------------
+
+    suspend fun getDiscordOrgGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordOrgGroupEntity>> {
+        val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_ORG" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "*")
+                parameter("id", "eq.${group.id}")
+            }
+            val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
+        }
+    }
+
+    suspend fun createDiscordOrgGroup(guildId: String, guildName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordOrgGroupEntity> {
+        val group = createExternalGroup("DISCORD_ORG", "discord", guildId, guildName)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_org_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"${group.id}","guild_id":${json.encodeToString(guildId)},"guild_name":${json.encodeToString(guildName)}}""")
+        }
+        val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
+    }
+
+    suspend fun getDiscordOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.DiscordOrgMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("asset_id", "eq.$assetId")
+            parameter("external_group_id", "eq.$externalGroupId")
         }
         return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun createAsanaPortfolioPolicy(assetId: String, groupId: String, permission: String): com.example.services.AsanaPortfolioPolicyEntity {
+    suspend fun createDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
         val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"ASANA_PORTFOLIO","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"DISCORD_ORG","group_id":"$groupId"}""")
         }
         val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_portfolio_policies") {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","asset_id":"$assetId","group_id":"$groupId","permission":"$permission"}""")
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.AsanaPortfolioPolicyEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun upsertAsanaPortfolioPolicy(assetId: String, groupId: String, permission: String): com.example.services.AsanaPortfolioPolicyEntity {
-        val existing = getAsanaPortfolioPoliciesByAsset(assetId).firstOrNull { it.group_id == groupId }
-        if (existing != null) {
-            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/asana_portfolio_policies") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                parameter("id", "eq.${existing.id}")
-                contentType(ContentType.Application.Json)
-                setBody("""{"permission":"$permission"}""")
-            }
-            return json.decodeFromString<List<com.example.services.AsanaPortfolioPolicyEntity>>(response.bodyAsText()).first()
-        }
-        return createAsanaPortfolioPolicy(assetId, groupId, permission)
+    suspend fun upsertDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
+        val existing = getDiscordOrgMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
+        if (existing != null) return existing
+        return createDiscordOrgMembership(externalGroupId, groupId, permission)
     }
 
-    suspend fun deleteAsanaPortfolioPolicy(id: String): Boolean {
+    suspend fun deleteDiscordOrgMembership(id: String): Boolean {
         httpClient.delete("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -1081,9 +1091,168 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
+    suspend fun getDiscordOrgMembershipById(id: String): com.example.services.DiscordOrgMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun updateDiscordMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/discord_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("external_group_id", "eq.$externalGroupId")
+            contentType(ContentType.Application.Json)
+            setBody("""{"sync_status":"$syncStatus"}""")
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // ViaAccess: Google Workspace org groups and memberships
+    // -------------------------------------------------------------------------
+
+    suspend fun getGoogleOrgGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GoogleOrgGroupEntity>> {
+        val groups = getExternalGroups("google").filter { it.group_type == "GOOGLE_ORG" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "*")
+                parameter("id", "eq.${group.id}")
+            }
+            val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
+        }
+    }
+
+    suspend fun createGoogleOrgGroup(domain: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GoogleOrgGroupEntity> {
+        val group = createExternalGroup("GOOGLE_ORG", "google", domain, name)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/google_org_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"${group.id}","domain":${json.encodeToString(domain)}}""")
+        }
+        val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
+    }
+
+    suspend fun getGoogleOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.GoogleOrgMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("external_group_id", "eq.$externalGroupId")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun createGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"policy_type":"GOOGLE_ORG","group_id":"$groupId"}""")
+        }
+        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/google_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        }
+        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun upsertGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity {
+        val existing = getGoogleOrgMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
+        if (existing != null) return existing
+        return createGoogleOrgMembership(externalGroupId, groupId, permission)
+    }
+
+    suspend fun deleteGoogleOrgMembership(id: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
+        return true
+    }
+
+    suspend fun getGoogleOrgMembershipById(id: String): com.example.services.GoogleOrgMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+        }
+        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun updateGoogleMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/google_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("external_group_id", "eq.$externalGroupId")
+            contentType(ContentType.Application.Json)
+            setBody("""{"sync_status":"$syncStatus"}""")
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ViaAccess: Sync jobs
     // -------------------------------------------------------------------------
+
+    /**
+     * Atomically claim the next runnable sync job by issuing a conditional PATCH that
+     * transitions status → RUNNING and returns the updated row.
+     *
+     * "Runnable" means:
+     *   - status = PENDING (never started, or reset from a terminal state), OR
+     *   - status = FAILED and next_retry_at is null or in the past (retry-eligible)
+     *
+     * The PATCH uses PostgREST's row-filter to act as a compare-and-swap: it will only
+     * update a row whose status still matches the filter at the moment the DB processes
+     * the request. If two workers race, only one PATCH will find a matching row; the
+     * other gets an empty 200 and returns null, safely skipping the job.
+     */
+    suspend fun claimNextSyncJob(): com.example.services.SyncJobEntity? {
+        val now = java.time.Instant.now().toString()
+
+        // Step 1: find the oldest runnable job id (read-only, no race here — claim happens next).
+        val selectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id")
+            parameter("status", "in.(PENDING,FAILED)")
+            parameter("or", "(next_retry_at.is.null,next_retry_at.lte.$now)")
+            parameter("order", "created_at.asc")
+            parameter("limit", "1")
+        }
+        val candidateId = json.decodeFromString<List<Map<String, String>>>(selectResponse.bodyAsText())
+            .firstOrNull()?.get("id") ?: return null
+
+        // Step 2: atomically claim by patching status=RUNNING where id=<id> AND status IN (PENDING,FAILED).
+        // If another worker already claimed it the status won't match and we get an empty result.
+        val claimResponse: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/sync_jobs") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            parameter("id", "eq.$candidateId")
+            parameter("status", "in.(PENDING,FAILED)")
+            contentType(ContentType.Application.Json)
+            setBody("""{"status":"RUNNING","next_retry_at":null}""")
+        }
+        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(claimResponse.bodyAsText()).firstOrNull()
+    }
 
     suspend fun getSyncJobById(id: String): com.example.services.SyncJobEntity? {
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
@@ -1095,9 +1264,41 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).firstOrNull()
     }
 
+    suspend fun getGroupIdsWithMembershipsOnExternalGroup(externalGroupId: String): List<String> {
+        val groupIds = mutableSetOf<String>()
+        for (table in listOf("github_team_memberships", "asana_project_memberships", "discord_org_memberships", "google_org_memberships")) {
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/$table") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "group_id")
+                parameter("external_group_id", "eq.$externalGroupId")
+            }
+            json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+                .mapNotNull { it["group_id"] }
+                .forEach { groupIds.add(it) }
+        }
+        return groupIds.toList()
+    }
+
+    suspend fun hasPendingReconcileJobsForExternalGroup(externalGroupId: String): Boolean {
+        // FAILED jobs that have a future next_retry_at are still "live" — they will be
+        // retried by the worker. Include them so maybeArchiveDeletingGroups doesn't fire
+        // while a sync is scheduled to retry.
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id")
+            parameter("external_group_id", "eq.$externalGroupId")
+            parameter("action", "eq.RECONCILE_ASSET")
+            parameter("status", "in.(PENDING,RUNNING,FAILED)")
+            parameter("limit", "1")
+        }
+        return json.decodeFromString<List<Map<String, String>>>(response.bodyAsText()).isNotEmpty()
+    }
+
     suspend fun createSyncJob(
-        assetId: String,
-        assetType: String,
+        externalGroupId: String,
+        groupType: String,
         tenantName: String,
         action: String
     ): com.example.services.SyncJobEntity {
@@ -1106,13 +1307,13 @@ class AuthenticatedSupabaseClient(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"asset_id":"$assetId","asset_type":"$assetType","tenant_name":"$tenantName","action":"$action"}""")
+            setBody("""{"external_group_id":"$externalGroupId","group_type":"$groupType","tenant_name":"$tenantName","action":"$action"}""")
         }
         val status = response.status.value
         if (status == 201) {
             return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).first()
         }
-        // 409 = partial unique index fired (active RECONCILE_ASSET already exists for this asset).
+        // 409 = partial unique index fired (active RECONCILE_ASSET already exists for this external group).
         // Return the existing job rather than treating it as an error.
         // Any other non-2xx is a real failure — surface it instead of masking it.
         check(status == 409) {
@@ -1122,7 +1323,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("asset_id", "eq.$assetId")
+            parameter("external_group_id", "eq.$externalGroupId")
             parameter("action", "eq.$action")
             parameter("status", "in.(PENDING,RUNNING)")
             parameter("order", "created_at.desc")
@@ -1130,7 +1331,7 @@ class AuthenticatedSupabaseClient(
         }
         return json.decodeFromString<List<com.example.services.SyncJobEntity>>(existing.bodyAsText())
             .firstOrNull()
-            ?: error("createSyncJob: 409 conflict but no active RECONCILE_ASSET job found for assetId=$assetId")
+            ?: error("createSyncJob: 409 conflict but no active RECONCILE_ASSET job found for externalGroupId=$externalGroupId")
     }
 
     suspend fun updateSyncJob(
@@ -1218,69 +1419,153 @@ class AuthenticatedSupabaseClient(
     }
 
     // -------------------------------------------------------------------------
-    // ViaAccess: Cross-tenant policy summary (for Group.accessSummary)
+    // ViaAccess: Cross-tenant membership summary (for Group.accessSummary)
     // -------------------------------------------------------------------------
+
+    suspend fun getPolicySummaryForGroups(groupIds: List<String>): Map<String, List<com.example.services.PolicySummaryRow>> {
+        if (groupIds.isEmpty()) return emptyMap()
+        val result = groupIds.associateWith { mutableListOf<com.example.services.PolicySummaryRow>() }
+
+        @Serializable
+        data class MembershipWithGroup(
+            val id: String,
+            val group_id: String,
+            val external_group_id: String,
+            val permission: String,
+            val sync_status: String,
+            val external_groups: com.example.services.ExternalGroupEntity? = null,
+        )
+
+        val idList = groupIds.joinToString(",")
+
+        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(teamResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "GITHUB_TEAM", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
+        val asanaResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(asanaResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "ASANA_PROJECT", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
+        val discordResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_ORG", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
+        val googleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(googleResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
+        return result
+    }
 
     suspend fun getPolicySummaryForGroup(groupId: String): List<com.example.services.PolicySummaryRow> {
         val rows = mutableListOf<com.example.services.PolicySummaryRow>()
 
-        // GitHub repo policies
-        val repoResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_policies") {
+        @Serializable
+        data class MembershipWithGroup(
+            val id: String,
+            val external_group_id: String,
+            val permission: String,
+            val sync_status: String,
+            val external_groups: com.example.services.ExternalGroupEntity? = null,
+        )
+
+        // GitHub team memberships — join external_groups in one query
+        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id,permission,sync_status")
+            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.GitHubRepoPolicyEntity>>(repoResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(teamResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
             rows.add(com.example.services.PolicySummaryRow(
-                asset_type = "GITHUB_REPO", asset_name = asset.name,
-                external_id = asset.external_id, permission = p.permission, sync_status = p.sync_status
+                id = p.id, external_group_id = p.external_group_id, group_type = "GITHUB_TEAM", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
         }
 
-        // GitHub team policies
-        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_policies") {
+        // Asana project memberships — join external_groups in one query
+        val asanaResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id,permission,sync_status")
+            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.GitHubTeamPolicyEntity>>(teamResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(asanaResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
             rows.add(com.example.services.PolicySummaryRow(
-                asset_type = "GITHUB_TEAM", asset_name = asset.name,
-                external_id = asset.external_id, permission = p.permission, sync_status = p.sync_status
+                id = p.id, external_group_id = p.external_group_id, group_type = "ASANA_PROJECT", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
         }
 
-        // Asana project policies
-        val asanaProjectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_policies") {
+        // Discord org memberships
+        val discordResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id,permission,sync_status")
+            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.AsanaProjectPolicyEntity>>(asanaProjectResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
             rows.add(com.example.services.PolicySummaryRow(
-                asset_type = "ASANA_PROJECT", asset_name = asset.name,
-                external_id = asset.external_id, permission = p.permission, sync_status = p.sync_status
+                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_ORG", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
         }
 
-        // Asana portfolio policies
-        val asanaPortfolioResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_portfolio_policies") {
+        // Google org memberships
+        val googleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id,permission,sync_status")
+            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.AsanaPortfolioPolicyEntity>>(asanaPortfolioResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(googleResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
             rows.add(com.example.services.PolicySummaryRow(
-                asset_type = "ASANA_PORTFOLIO", asset_name = asset.name,
-                external_id = asset.external_id, permission = p.permission, sync_status = p.sync_status
+                id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
         }
 
@@ -1307,136 +1592,171 @@ class AuthenticatedSupabaseClient(
 
     /**
      * Checks whether the given user has at least the required permission on the named tenant.
-     * Calls the `has_tenant_permission` Postgres RPC function.
+     * Calls `check_tenant_permission_for_user` which accepts a user_id parameter so the
+     * backend can call it via service role without needing auth.uid() session context.
      */
     suspend fun userHasTenantPermission(
         userId: String,
         tenantName: String,
         required: com.example.services.TenantPermission
     ): Boolean {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/has_tenant_permission") {
+        val body = """{"p_user_id":"$userId","p_tenant":"$tenantName","p_required_permission":"${required.name}"}"""
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/check_tenant_permission_for_user") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             contentType(ContentType.Application.Json)
-            setBody("""{"tenant":"$tenantName","required_permission":"${required.name}"}""")
+            setBody(body)
         }
-        return json.decodeFromString<Boolean>(response.bodyAsText())
+        val responseBody = response.bodyAsText()
+        if (!response.status.isSuccess()) return false
+        return json.decodeFromString<Boolean>(responseBody)
     }
 
     /**
-     * Returns all assets that have a policy referencing the given group.
-     * Queries github_repo_policies, github_team_policies, asana_project_policies,
-     * and asana_portfolio_policies for the group, then resolves each asset.
+     * Returns all external groups that have a membership referencing the given ViaAccess group.
+     * Queries github_team_memberships and asana_project_memberships for the group,
+     * then resolves each external group.
      */
-    suspend fun getAssetsAffectedByGroup(groupId: String): List<com.example.services.AffectedAsset> {
+    suspend fun getExternalGroupsAffectedByGroup(groupId: String): List<com.example.services.AffectedAsset> {
         val affected = mutableListOf<com.example.services.AffectedAsset>()
 
-        // GitHub repo policies
-        val repoResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_policies") {
+        @Serializable data class MembershipRow(val external_group_id: String)
+
+        // GitHub team memberships
+        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id")
+            parameter("select", "external_group_id")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.GitHubRepoPolicyEntity>>(repoResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = asset.id, assetType = asset.asset_type, tenantName = asset.tenant_name))
+        for (p in json.decodeFromString<List<MembershipRow>>(teamResponse.bodyAsText())) {
+            val eg = getExternalGroupById(p.external_group_id) ?: continue
+            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
-        // GitHub team policies
-        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_policies") {
+        // Asana project memberships
+        val asanaProjectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id")
+            parameter("select", "external_group_id")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.GitHubTeamPolicyEntity>>(teamResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = asset.id, assetType = asset.asset_type, tenantName = asset.tenant_name))
+        for (p in json.decodeFromString<List<MembershipRow>>(asanaProjectResponse.bodyAsText())) {
+            val eg = getExternalGroupById(p.external_group_id) ?: continue
+            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
-        // Asana project policies
-        val asanaProjectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_policies") {
+        // Discord org memberships
+        val discordResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id")
+            parameter("select", "external_group_id")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.AsanaProjectPolicyEntity>>(asanaProjectResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = asset.id, assetType = asset.asset_type, tenantName = asset.tenant_name))
+        for (p in json.decodeFromString<List<MembershipRow>>(discordResponse.bodyAsText())) {
+            val eg = getExternalGroupById(p.external_group_id) ?: continue
+            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
-        // Asana portfolio policies
-        val asanaPortfolioResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_portfolio_policies") {
+        // Google org memberships
+        val googleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "asset_id")
+            parameter("select", "external_group_id")
             parameter("group_id", "eq.$groupId")
         }
-        for (p in json.decodeFromString<List<com.example.services.AsanaPortfolioPolicyEntity>>(asanaPortfolioResponse.bodyAsText())) {
-            val asset = getAssetById(p.asset_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = asset.id, assetType = asset.asset_type, tenantName = asset.tenant_name))
+        for (p in json.decodeFromString<List<MembershipRow>>(googleResponse.bodyAsText())) {
+            val eg = getExternalGroupById(p.external_group_id) ?: continue
+            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
         return affected
     }
 
     // -------------------------------------------------------------------------
-    // ViaAccess: Single-policy lookups (used before deletion for reconcile)
+    // ViaAccess: Single-membership lookups (used before deletion for reconcile)
     // -------------------------------------------------------------------------
 
-    suspend fun getGitHubRepoPolicyById(id: String): com.example.services.GitHubRepoPolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_repo_policies") {
+    suspend fun getGitHubTeamMembershipById(id: String): com.example.services.GitHubTeamMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
             parameter("id", "eq.$id")
         }
-        return json.decodeFromString<List<com.example.services.GitHubRepoPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText()).firstOrNull()
     }
 
-    suspend fun getGitHubTeamPolicyById(id: String): com.example.services.GitHubTeamPolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_policies") {
+    suspend fun getGitHubOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.GitHubOrgMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("external_group_id", "eq.$externalGroupId")
         }
-        return json.decodeFromString<List<com.example.services.GitHubTeamPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun getAsanaProjectPolicyById(id: String): com.example.services.AsanaProjectPolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_policies") {
+    suspend fun createGitHubOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubOrgMembershipEntity {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"policy_type":"GITHUB_ORG","group_id":"$groupId"}""")
         }
-        return json.decodeFromString<List<com.example.services.AsanaProjectPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_org_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        }
+        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun getAsanaPortfolioPolicyById(id: String): com.example.services.AsanaPortfolioPolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_portfolio_policies") {
+    suspend fun deleteGitHubOrgMembership(id: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
+        return true
+    }
+
+    suspend fun getGitHubOrgMembershipById(id: String): com.example.services.GitHubOrgMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
             parameter("id", "eq.$id")
         }
-        return json.decodeFromString<List<com.example.services.AsanaPortfolioPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun getAsanaProjectMembershipById(id: String): com.example.services.AsanaProjectMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+        }
+        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).firstOrNull()
     }
 
     /**
-     * Update sync_status on all policy rows for a given asset across all policy tables.
+     * Update sync_status on all membership rows for a given external group.
      * Called by the sync executor after a job SUCCEEDS or FAILS.
      */
-    suspend fun updatePolicySyncStatus(assetId: String, syncStatus: String) {
+    suspend fun updateMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
         val body = """{"sync_status":"$syncStatus"}"""
-        for (table in listOf("github_repo_policies", "github_team_policies", "asana_project_policies", "asana_portfolio_policies")) {
+        for (table in listOf("github_team_memberships", "asana_project_memberships")) {
             httpClient.patch("$supabaseUrl/rest/v1/$table") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
-                parameter("asset_id", "eq.$assetId")
+                parameter("external_group_id", "eq.$externalGroupId")
                 contentType(ContentType.Application.Json)
                 setBody(body)
             }
@@ -1447,8 +1767,8 @@ class AuthenticatedSupabaseClient(
     // ViaAccess Phase 4: Access requests
     // -------------------------------------------------------------------------
 
-    suspend fun getRequestableAssets(tenantName: String?, query: String?): List<com.example.services.AssetEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/assets") {
+    suspend fun getRequestableExternalGroups(tenantName: String?, query: String?): List<com.example.services.ExternalGroupEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
@@ -1461,12 +1781,12 @@ class AuthenticatedSupabaseClient(
 
     suspend fun createAccessRequest(
         tenantName: String,
-        assetId: String,
+        externalGroupId: String,
         groupId: String,
         requestedPermission: String,
         requestedBy: String,
     ): com.example.services.AccessRequestEntity {
-        val body = """{"tenant_name":"$tenantName","asset_id":"$assetId","group_id":"$groupId","requested_permission":"$requestedPermission","requested_by":"$requestedBy"}"""
+        val body = """{"tenant_name":"$tenantName","external_group_id":"$externalGroupId","group_id":"$groupId","requested_permission":"$requestedPermission","requested_by":"$requestedBy"}"""
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/access_requests") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -1522,11 +1842,111 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
     }
 
+    // -------------------------------------------------------------------------
+    // ViaAccess: import requests
+    // -------------------------------------------------------------------------
+
+    suspend fun createImportRequest(
+        tenantName: String,
+        teamSlug: String,
+        teamName: String,
+        org: String,
+        groupName: String,
+        requestedBy: String,
+    ): com.example.services.ImportRequestEntity {
+        val body = """{"tenant_name":"$tenantName","team_slug":"$teamSlug","team_name":"${teamName.replace("\"","\\\"")}","org":"$org","group_name":"${groupName.replace("\"","\\\"")}","requested_by":"$requestedBy"}"""
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/import_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun getPendingImportRequests(tenantName: String): List<com.example.services.ImportRequestEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/import_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("tenant_name", "eq.$tenantName")
+            parameter("status", "eq.PENDING")
+            parameter("order", "requested_at.desc")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun updateImportRequest(
+        id: String,
+        status: String,
+        reviewedBy: String? = null,
+        reviewerNote: String? = null,
+        resultGroupId: String? = null,
+        resultImported: Int? = null,
+        resultAlreadyMember: Int? = null,
+    ): com.example.services.ImportRequestEntity? {
+        val reviewedByJson = if (reviewedBy != null) "\"$reviewedBy\"" else "null"
+        val noteJson = if (reviewerNote != null) "\"${reviewerNote.replace("\"", "\\\"")}\"" else "null"
+        val groupIdJson = if (resultGroupId != null) "\"$resultGroupId\"" else "null"
+        val importedJson = resultImported?.toString() ?: "null"
+        val alreadyMemberJson = resultAlreadyMember?.toString() ?: "null"
+        val body = """{"status":"$status","reviewed_by":$reviewedByJson,"reviewer_note":$noteJson,"reviewed_at":"now()","result_group_id":$groupIdJson,"result_imported":$importedJson,"result_already_member":$alreadyMemberJson}"""
+        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/import_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            parameter("id", "eq.$id")
+            parameter("status", "eq.PENDING")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
     /**
      * Invite a new user by email via Supabase Admin API (service role required).
      * Creates a Supabase Auth account and sends an invite email.
      * Returns the new user's ID.
      */
+    /**
+     * Generate a real session token for a user by their auth UUID.
+     * Uses generate_link + verify flow via Supabase Admin API.
+     * Returns Pair(accessToken, email).
+     */
+    suspend fun generateImpersonationToken(authUserId: String, serviceRoleKey: String, anonKey: String): Pair<String, String?> {
+        // Step 1: fetch the user's email
+        val userResp: HttpResponse = httpClient.get("$supabaseUrl/auth/v1/admin/users/$authUserId") {
+            header("Authorization", "Bearer $serviceRoleKey")
+            header("apikey", serviceRoleKey)
+        }
+        val userObj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(userResp.bodyAsText())
+        val email = (userObj["email"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?: error("User $authUserId has no email — cannot impersonate")
+
+        // Step 2: generate a magic link token
+        val linkResp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/generate_link") {
+            header("Authorization", "Bearer $serviceRoleKey")
+            header("apikey", serviceRoleKey)
+            contentType(ContentType.Application.Json)
+            setBody("""{"type":"magiclink","email":"$email"}""")
+        }
+        val linkObj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(linkResp.bodyAsText())
+        val tokenHash = (linkObj["hashed_token"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?: error("Failed to generate magic link: ${linkResp.bodyAsText()}")
+
+        // Step 3: verify the token hash to get a real session
+        val verifyResp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/verify") {
+            header("apikey", anonKey)
+            contentType(ContentType.Application.Json)
+            setBody("""{"type":"magiclink","token_hash":"$tokenHash"}""")
+        }
+        val verifyObj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(verifyResp.bodyAsText())
+        val accessToken = (verifyObj["access_token"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+            ?: error("Failed to verify token: ${verifyResp.bodyAsText()}")
+
+        return Pair(accessToken, email)
+    }
+
     suspend fun inviteUserByEmail(email: String, serviceRoleKey: String): String {
         val response: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/users") {
             header("Authorization", "Bearer $serviceRoleKey")

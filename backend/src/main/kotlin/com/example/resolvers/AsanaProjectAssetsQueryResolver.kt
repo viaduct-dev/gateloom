@@ -1,26 +1,26 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.services.AsanaProjectAssetEntity
-import com.example.services.AssetEntity
+import com.example.services.AsanaProjectGroupEntity
+import com.example.services.ExternalGroupEntity
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.AsanaProjectAsset
+import viaduct.api.grts.AsanaProject
 
 @Resolver
 class AsanaProjectAssetsQueryResolver(
     private val viaAccessService: ViaAccessService
-) : QueryResolvers.AsanaProjectAssets() {
-    override suspend fun resolve(ctx: Context): List<AsanaProjectAsset> {
-        return viaAccessService.getAsanaProjectAssets(ctx.authenticatedClient)
-            .map { (asset, project) -> project.toGrt(ctx, asset) }
+) : QueryResolvers.AsanaProjects() {
+    override suspend fun resolve(ctx: Context): List<AsanaProject> {
+        return viaAccessService.getAsanaProjectGroups(ctx.authenticatedClient)
+            .map { (group, project) -> project.toGrt(ctx, group) }
     }
 }
 
-internal fun AsanaProjectAssetEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, asset: AssetEntity): AsanaProjectAsset =
-    AsanaProjectAsset.Builder(ctx)
-        .id(ctx.globalIDFor(AsanaProjectAsset.Reflection, asset.id))
-        .name(asset.name)
+internal fun AsanaProjectGroupEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, group: ExternalGroupEntity): AsanaProject =
+    AsanaProject.Builder(ctx)
+        .id(ctx.globalIDFor(AsanaProject.Reflection, group.id))
+        .name(group.name)
         .gid(gid)
-        .createdAt(asset.created_at)
+        .createdAt(group.created_at)
         .build()

@@ -12,12 +12,12 @@ import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CheckerExecutorFactory
 
 private val GITHUB_TYPES = setOf(
-    "GitHubRepoAsset", "GitHubTeamAsset", "GitHubRepoPolicy", "GitHubTeamPolicy",
+    "GitHubTeam", "GitHubOrg", "GitHubTeamMembership", "GitHubOrgMembership",
     "ProviderUser", "IdentityImportSummary",
 )
 
 private val ASANA_TYPES = setOf(
-    "AsanaProjectAsset", "AsanaPortfolioAsset", "AsanaProjectPolicy", "AsanaPortfolioPolicy",
+    "AsanaProject", "AsanaProjectMembership",
     "AsanaProviderUser", "AsanaIdentityImportSummary",
 )
 

@@ -13,40 +13,22 @@ class AllAssetsQueryResolver(
         val client = ctx.authenticatedClient
         val results = mutableListOf<AdminAssetView>()
 
-        viaAccessService.getGitHubRepoAssets(client).forEach { (asset, _) ->
+        viaAccessService.getGitHubTeamGroups(client).forEach { (group, _) ->
             results += AdminAssetView.Builder(ctx)
-                .id(asset.id)
-                .assetType(asset.asset_type)
-                .externalId(asset.external_id)
-                .tenantName(asset.tenant_name)
-                .name(asset.name)
+                .id(group.id)
+                .assetType(group.group_type)
+                .externalId(group.external_id)
+                .tenantName(group.tenant_name)
+                .name(group.name)
                 .build()
         }
-        viaAccessService.getGitHubTeamAssets(client).forEach { (asset, _) ->
+        viaAccessService.getAsanaProjectGroups(client).forEach { (group, _) ->
             results += AdminAssetView.Builder(ctx)
-                .id(asset.id)
-                .assetType(asset.asset_type)
-                .externalId(asset.external_id)
-                .tenantName(asset.tenant_name)
-                .name(asset.name)
-                .build()
-        }
-        viaAccessService.getAsanaProjectAssets(client).forEach { (asset, _) ->
-            results += AdminAssetView.Builder(ctx)
-                .id(asset.id)
-                .assetType(asset.asset_type)
-                .externalId(asset.external_id)
-                .tenantName(asset.tenant_name)
-                .name(asset.name)
-                .build()
-        }
-        viaAccessService.getAsanaPortfolioAssets(client).forEach { (asset, _) ->
-            results += AdminAssetView.Builder(ctx)
-                .id(asset.id)
-                .assetType(asset.asset_type)
-                .externalId(asset.external_id)
-                .tenantName(asset.tenant_name)
-                .name(asset.name)
+                .id(group.id)
+                .assetType(group.group_type)
+                .externalId(group.external_id)
+                .tenantName(group.tenant_name)
+                .name(group.name)
                 .build()
         }
         return results

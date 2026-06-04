@@ -14,13 +14,11 @@ class PreviewAsanaAssetSyncResolver(
 ) : MutationResolvers.PreviewAsanaAssetSync() {
     override suspend fun resolve(ctx: Context): SyncJob {
         ctx.requireTenantPermission(authService, "asana", TenantPermission.EDITOR)
-        val assetId = ctx.arguments.assetId
-        val asset = viaAccessService.getAsanaProjectAssetById(ctx.authenticatedClient, assetId)?.first
-            ?: viaAccessService.getAsanaPortfolioAssets(ctx.authenticatedClient)
-                .firstOrNull { it.first.id == assetId }?.first
-            ?: error("Asset not found: $assetId")
+        val externalGroupId = ctx.arguments.externalGroupId
+        val group = viaAccessService.getAsanaProjectGroupById(ctx.authenticatedClient, externalGroupId)?.first
+            ?: error("External group not found: $externalGroupId")
         val entity = viaAccessService.createSyncJob(
-            ctx.authenticatedClient, assetId, asset.asset_type, asset.tenant_name, "PREVIEW_ASSET"
+            ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "PREVIEW_ASSET"
         )
         return entity.toGrt(ctx)
     }

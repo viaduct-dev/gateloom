@@ -7,17 +7,29 @@ import {
   CREATE_GROUP_VIAACCESS,
   ADD_GROUP_MEMBER_VIAACCESS,
   REMOVE_GROUP_MEMBER_VIAACCESS,
+  GET_GITHUB_TEAMS,
+  GET_ASANA_PROJECTS,
+  CREATE_GITHUB_TEAM_MEMBERSHIP,
+  DELETE_GITHUB_TEAM_MEMBERSHIP,
+  CREATE_ASANA_PROJECT_MEMBERSHIP,
+  DELETE_ASANA_PROJECT_MEMBERSHIP,
+  CLEAR_GROUP,
+  SYNC_EXTERNAL_GROUP,
+  UPDATE_GROUP,
 } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
-  personId: string;
+  person: Person;
   joinedAt: string;
 }
 
-interface PolicySummaryEntry {
-  assetType: string;
-  assetName: string;
+interface AccessSummaryEntry {
+  id: string;
+  externalGroupId: string;
+  groupType: string;
+  groupName: string;
+  externalId: string;
   permission: string;
   syncStatus: string;
 }
@@ -29,7 +41,7 @@ interface Group {
   status: string;
   createdAt: string;
   members: GroupMember[];
-  accessSummary: PolicySummaryEntry[];
+  accessSummary: AccessSummaryEntry[];
 }
 
 interface Person {
@@ -39,12 +51,27 @@ interface Person {
   authUserId?: string;
 }
 
-const SYNC_STATUS_COLOR: Record<string, string> = {
-  HEALTHY: "text-emerald-400 bg-emerald-500/10",
-  PENDING: "text-yellow-400 bg-yellow-500/10",
-  DEGRADED: "text-orange-400 bg-orange-500/10",
-  FAILED: "text-red-400 bg-red-500/10",
-};
+interface GitHubTeam {
+  id: string;
+  name: string;
+  org: string;
+  slug: string;
+  createdAt: string;
+}
+
+interface AsanaProject {
+  id: string;
+  name: string;
+  gid: string;
+  createdAt: string;
+}
+
+interface UpdateGroupResult {
+  updateGroup: {
+    name: string;
+    description?: string;
+  };
+}
 
 export default function Groups() {
   const queryClient = useQueryClient();
@@ -54,6 +81,17 @@ export default function Groups() {
   const [newGroupDesc, setNewGroupDesc] = useState("");
   const [addPersonId, setAddPersonId] = useState("");
 
+  // Add-link form state
+  const [showAddLink, setShowAddLink] = useState(false);
+  const [addLinkProvider, setAddLinkProvider] = useState<"github" | "asana">("github");
+  const [addLinkExternalId, setAddLinkExternalId] = useState("");
+
+  // Confirmation dialog state
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editDesc, setEditDesc] = useState("");
+
   const { data: groupsData, isLoading } = useQuery({
     queryKey: ["groups"],
     queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
@@ -62,6 +100,18 @@ export default function Groups() {
   const { data: personsData } = useQuery({
     queryKey: ["persons"],
     queryFn: () => executeGraphQL<{ persons: Person[] }>(GET_PERSONS),
+  });
+
+  const { data: githubTeamsData } = useQuery({
+    queryKey: ["githubTeams"],
+    queryFn: () => executeGraphQL<{ githubTeams: GitHubTeam[] }>(GET_GITHUB_TEAMS),
+    enabled: !!selectedGroup,
+  });
+
+  const { data: asanaProjectsData } = useQuery({
+    queryKey: ["asanaProjects"],
+    queryFn: () => executeGraphQL<{ asanaProjectAssets: AsanaProject[] }>(GET_ASANA_PROJECTS),
+    enabled: false, // Asana disabled
   });
 
   const createGroup = useMutation({
@@ -78,23 +128,171 @@ export default function Groups() {
   const addMember = useMutation({
     mutationFn: (vars: { groupId: string; personId: string }) =>
       executeGraphQL(ADD_GROUP_MEMBER_VIAACCESS, vars),
-    onSuccess: () => {
+    onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ["groups"] });
       setAddPersonId("");
+      // Add member to modal immediately and mark external groups as sync pending
+      if (selectedGroup && selectedGroup.id === vars.groupId) {
+        const personObj = persons.find((p) => p.id === vars.personId) ?? { id: vars.personId };
+        const newMember = {
+          id: `tmp-${vars.personId}`,
+          person: personObj as Person,
+          joinedAt: new Date().toISOString(),
+        };
+        setSelectedGroup({
+          ...selectedGroup,
+          members: [...selectedGroup.members, newMember],
+          accessSummary: selectedGroup.accessSummary.map((e) => ({
+            ...e,
+            syncStatus: "PENDING",
+          })),
+        });
+      }
     },
   });
 
   const removeMember = useMutation({
     mutationFn: (vars: { groupId: string; personId: string }) =>
       executeGraphQL(REMOVE_GROUP_MEMBER_VIAACCESS, vars),
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      // Remove member from modal immediately and mark external groups as sync pending
+      if (selectedGroup && selectedGroup.id === vars.groupId) {
+        setSelectedGroup({
+          ...selectedGroup,
+          members: selectedGroup.members.filter((m) => m.person.id !== vars.personId),
+          // Mark all linked external groups as pending — a sync job was enqueued
+          accessSummary: selectedGroup.accessSummary.map((e) => ({
+            ...e,
+            syncStatus: "PENDING",
+          })),
+        });
+      }
+    },
+  });
+
+  const createGitHubMembership = useMutation({
+    mutationFn: (vars: { input: { groupId: string; externalGroupId: string; permission: string } }) =>
+      executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, vars),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setShowAddLink(false);
+      setAddLinkExternalId("");
+    },
+  });
+
+  const deleteGitHubMembership = useMutation({
+    mutationFn: (vars: { input: { id: string } }) =>
+      executeGraphQL(DELETE_GITHUB_TEAM_MEMBERSHIP, vars),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
+  });
+
+  const createAsanaMembership = useMutation({
+    mutationFn: (vars: { input: { groupId: string; externalGroupId: string; permission: string } }) =>
+      executeGraphQL(CREATE_ASANA_PROJECT_MEMBERSHIP, vars),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setShowAddLink(false);
+      setAddLinkExternalId("");
+    },
+  });
+
+  const deleteAsanaMembership = useMutation({
+    mutationFn: (vars: { input: { id: string } }) =>
+      executeGraphQL(DELETE_ASANA_PROJECT_MEMBERSHIP, vars),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
+  });
+
+  const clearGroup = useMutation({
+    mutationFn: (vars: { groupId: string }) =>
+      executeGraphQL(CLEAR_GROUP, vars),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setShowClearConfirm(false);
+    },
+  });
+
+  const syncExternalGroup = useMutation({
+    mutationFn: (vars: { externalGroupId: string }) =>
+      executeGraphQL(SYNC_EXTERNAL_GROUP, vars),
+    onSuccess: () => {
+      // Poll for sync status update — the job runs async and takes a few seconds
+      const poll = (remaining: number) => {
+        queryClient.invalidateQueries({ queryKey: ["groups"] });
+        if (remaining > 0) setTimeout(() => poll(remaining - 1), 3000);
+      };
+      poll(5);
+    },
+  });
+
+  const updateGroup = useMutation({
+    mutationFn: (vars: { groupId: string; name: string; description?: string }) =>
+      executeGraphQL<UpdateGroupResult>(UPDATE_GROUP, { input: vars }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setEditingName(false);
+      // Update the open modal to reflect the new name immediately
+      if (selectedGroup) {
+        setSelectedGroup({ ...selectedGroup, name: data.updateGroup.name, description: data.updateGroup.description });
+      }
+    },
+    onError: (err) => console.error("updateGroup error:", err),
   });
 
   const groups = groupsData?.groups ?? [];
   const persons = personsData?.persons ?? [];
+  const githubTeams = githubTeamsData?.githubTeams ?? [];
+  const asanaProjects = asanaProjectsData?.asanaProjects ?? [];
 
-  const personById = (id: string) => persons.find((p) => p.id === id);
-  const personLabel = (p: Person) => p.displayName ?? p.email ?? p.id.slice(0, 8);
+  const personLabel = (p: Person) => p.displayName ?? p.email ?? "Unknown";
+
+  // Linked external group IDs for the selected group
+  const linkedGitHubIds = new Set(
+    (selectedGroup?.accessSummary ?? [])
+      .filter((e) => e.groupType === "GITHUB_TEAM")
+      .map((e) => e.externalGroupId)
+  );
+  const linkedAsanaIds = new Set(
+    (selectedGroup?.accessSummary ?? [])
+      .filter((e) => e.groupType === "ASANA_PROJECT")
+      .map((e) => e.externalGroupId)
+  );
+
+  const availableForAdd =
+    addLinkProvider === "github"
+      ? githubTeams.filter((t) => !linkedGitHubIds.has(t.id))
+      : asanaProjects.filter((p) => !linkedAsanaIds.has(p.id));
+
+  const defaultExternalGroupRole = addLinkProvider === "github" ? "MEMBER" : "COMMENTER";
+
+  function handleUnlink(entry: AccessSummaryEntry) {
+    if (entry.groupType === "GITHUB_TEAM") {
+      deleteGitHubMembership.mutate({ input: { id: entry.id } });
+    } else if (entry.groupType === "ASANA_PROJECT") {
+      deleteAsanaMembership.mutate({ input: { id: entry.id } });
+    }
+  }
+
+  function handleAddLink() {
+    if (!selectedGroup || !addLinkExternalId) return;
+    if (addLinkProvider === "github") {
+      createGitHubMembership.mutate({
+        input: {
+          groupId: selectedGroup.id,
+          externalGroupId: addLinkExternalId,
+          permission: defaultExternalGroupRole,
+        },
+      });
+    } else {
+      createAsanaMembership.mutate({
+        input: {
+          groupId: selectedGroup.id,
+          externalGroupId: addLinkExternalId,
+          permission: defaultExternalGroupRole,
+        },
+      });
+    }
+  }
 
   return (
     <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
@@ -102,7 +300,7 @@ export default function Groups() {
         <div>
           <h2 className="text-3xl font-bold">Group Management</h2>
           <p className="mt-2 text-slate-400">
-            Manage permission mappings and synchronization rules.
+            Manage groups and their external group memberships.
           </p>
         </div>
         <button
@@ -126,12 +324,16 @@ export default function Groups() {
             <div className="mb-4 flex items-start justify-between">
               <div>
                 <h3 className="font-semibold">{group.name}</h3>
-                <p className="text-sm text-slate-400">
-                  {group.description ?? "Identity synchronization policy"}
-                </p>
+                {group.description && (
+                  <p className="text-sm text-slate-400">{group.description}</p>
+                )}
               </div>
               <button
-                onClick={() => setSelectedGroup(group)}
+                onClick={() => {
+                  setSelectedGroup(group);
+                  setShowAddLink(false);
+                  setShowClearConfirm(false);
+                }}
                 className="rounded-lg bg-slate-800 px-3 py-1 text-sm text-white transition hover:bg-slate-700"
               >
                 Manage
@@ -139,35 +341,26 @@ export default function Groups() {
             </div>
 
             <div className="space-y-2">
-              {group.accessSummary.length === 0 ? (
-                <p className="text-sm text-slate-600">No assets assigned</p>
+              {(group.accessSummary ?? []).length === 0 ? (
+                <p className="text-sm text-slate-600">No access grants</p>
               ) : (
-                group.accessSummary.slice(0, 3).map((entry, i) => (
+                (group.accessSummary ?? []).slice(0, 3).map((entry, i) => (
                   <div
                     key={i}
                     className="flex items-center justify-between rounded-lg bg-slate-900 px-3 py-2"
                   >
-                    <span className="text-sm text-slate-300">
-                      {entry.assetName}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium text-blue-400">
-                        {entry.permission}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="rounded bg-slate-700 px-1.5 py-0.5 text-xs text-slate-400 shrink-0">
+                        {entry.groupType === "GITHUB_TEAM" ? "GitHub Team" : entry.groupType === "GITHUB_ORG" ? "GitHub Org" : "Asana"}
                       </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                          SYNC_STATUS_COLOR[entry.syncStatus] ?? "text-slate-400 bg-slate-700"
-                        }`}
-                      >
-                        {entry.syncStatus}
-                      </span>
+                      <span className="text-sm text-slate-300 truncate">{entry.groupName}</span>
                     </div>
                   </div>
                 ))
               )}
-              {group.accessSummary.length > 3 && (
+              {(group.accessSummary ?? []).length > 3 && (
                 <p className="text-xs text-slate-500">
-                  +{group.accessSummary.length - 3} more
+                  +{(group.accessSummary ?? []).length - 3} more
                 </p>
               )}
             </div>
@@ -186,7 +379,7 @@ export default function Groups() {
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-xl font-semibold">Create Group</h3>
               <button onClick={() => setShowCreate(false)} className="text-sm text-slate-400 hover:text-white">
-                ✕
+                &#x2715;
               </button>
             </div>
             <div className="space-y-3">
@@ -229,90 +422,298 @@ export default function Groups() {
         </div>
       )}
 
-      {/* Manage Members Modal */}
+      {/* Manage Group Modal */}
       {selectedGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-[600px] rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-xl font-semibold">{selectedGroup.name} Members</h3>
+          <div className="w-[640px] max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
+            <div className="mb-6 flex items-center justify-between">
+              {editingName ? (
+                <div className="flex flex-1 items-center gap-2 mr-3">
+                  <input
+                    className="flex-1 rounded-lg border border-slate-600 bg-slate-900 px-3 py-1.5 text-lg font-semibold text-white focus:border-blue-500 focus:outline-none"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && editName.trim()) {
+                        updateGroup.mutate({ groupId: selectedGroup.id, name: editName.trim(), description: editDesc.trim() || undefined });
+                      }
+                      if (e.key === "Escape") setEditingName(false);
+                    }}
+                    autoFocus
+                  />
+                  <button
+                    onClick={() => { if (editName.trim()) updateGroup.mutate({ groupId: selectedGroup.id, name: editName.trim(), description: editDesc.trim() || undefined }); }}
+                    disabled={!editName.trim() || updateGroup.isPending}
+                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
+                  >
+                    Save
+                  </button>
+                  <button onClick={() => setEditingName(false)} className="text-sm text-slate-400 hover:text-white">Cancel</button>
+                  {updateGroup.isError && <span className="text-xs text-red-400">Save failed</span>}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xl font-semibold">{selectedGroup.name}</h3>
+                  {selectedGroup.name !== "Admins" && (
+                    <button
+                      onClick={() => { setEditName(selectedGroup.name); setEditDesc(selectedGroup.description ?? ""); setEditingName(true); }}
+                      className="text-xs text-slate-500 hover:text-slate-300"
+                      title="Rename group"
+                    >
+                      ✎
+                    </button>
+                  )}
+                </div>
+              )}
               <button
-                onClick={() => setSelectedGroup(null)}
+                onClick={() => { setSelectedGroup(null); setEditingName(false); }}
                 className="text-sm text-slate-400 hover:text-white"
               >
-                ✕
+                &#x2715;
               </button>
             </div>
 
-            <div className="max-h-60 space-y-2 overflow-y-auto">
-              {selectedGroup.members.length === 0 && (
-                <p className="text-sm text-slate-500">No members yet.</p>
-              )}
-              {selectedGroup.members.map((m) => {
-                const person = personById(m.personId);
-                return (
-                  <div
-                    key={m.id}
-                    className="flex items-center justify-between rounded-lg bg-slate-900 p-3"
-                  >
-                    <div>
-                      <div className="font-medium">
-                        {person ? personLabel(person) : m.personId.slice(0, 8)}
-                      </div>
-                      {person?.email && person.email !== personLabel(person) && (
-                        <div className="text-sm text-slate-400">{person.email}</div>
-                      )}
-                    </div>
-                    <button
-                      onClick={() =>
-                        removeMember.mutate({
-                          groupId: selectedGroup.id,
-                          personId: m.personId,
-                        })
-                      }
-                      className="text-sm text-red-400 transition hover:text-red-300"
+            {/* Members section */}
+            <div className="mb-6">
+              <h4 className="mb-3 text-sm font-semibold uppercase tracking-wider text-slate-400">
+                Members
+              </h4>
+              <div className="space-y-2">
+                {selectedGroup.members.length === 0 && (
+                  <p className="text-sm text-slate-500">No members yet.</p>
+                )}
+                {selectedGroup.members.map((m) => {
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between rounded-lg bg-slate-900 p-3"
                     >
-                      Remove
+                      <div>
+                        <div className="font-medium">{personLabel(m.person)}</div>
+                        {m.person.email && m.person.email !== personLabel(m.person) && (
+                          <div className="text-sm text-slate-400">{m.person.email}</div>
+                        )}
+                      </div>
+                      <button
+                        onClick={() =>
+                          removeMember.mutate({
+                            groupId: selectedGroup.id,
+                            personId: m.person.id,
+                          })
+                        }
+                        className="text-sm text-red-400 transition hover:text-red-300"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <select
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  value={addPersonId}
+                  onChange={(e) => setAddPersonId(e.target.value)}
+                >
+                  <option value="">Select person to add…</option>
+                  {persons
+                    .filter(
+                      (p) => !selectedGroup.members.some((m) => m.person.id === p.id)
+                    )
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {personLabel(p)}
+                      </option>
+                    ))}
+                </select>
+                <button
+                  onClick={() => {
+                    if (addPersonId) {
+                      addMember.mutate({
+                        groupId: selectedGroup.id,
+                        personId: addPersonId,
+                      });
+                    }
+                  }}
+                  disabled={!addPersonId || addMember.isPending}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
+                >
+                  Add
+                </button>
+              </div>
+            </div>
+
+            {/* External Groups section */}
+            <div className="mb-6">
+              <div className="mb-3 flex items-center justify-between">
+                <h4 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                  External Groups
+                </h4>
+                {!showAddLink && (
+                  <button
+                    onClick={() => {
+                      setShowAddLink(true);
+                      setAddLinkExternalId("");
+                    }}
+                    className="rounded-lg bg-slate-700 px-3 py-1 text-xs text-white hover:bg-slate-600"
+                  >
+                    + Add External Group
+                  </button>
+                )}
+              </div>
+
+              {(selectedGroup.accessSummary ?? []).length === 0 && !showAddLink && (
+                <p className="text-sm text-slate-500">
+                  No external groups linked. Add a GitHub team to provision this group there.
+                </p>
+              )}
+
+              <div className="space-y-2">
+                {(selectedGroup.accessSummary ?? []).map((entry) => (
+                  <div key={entry.id} className="rounded-lg bg-slate-900 p-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-medium">{entry.groupName}</span>
+                        <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 text-xs text-slate-400">
+                          {entry.groupType === "GITHUB_TEAM" ? "GitHub" : "Asana"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <SyncStatusBadge status={entry.syncStatus} />
+                        <button
+                          onClick={() => syncExternalGroup.mutate({ externalGroupId: entry.externalGroupId })}
+                          disabled={syncExternalGroup.isPending}
+                          className="text-xs text-blue-400 hover:text-blue-300 disabled:opacity-50"
+                          title="Force sync to external provider"
+                        >
+                          Sync
+                        </button>
+                        <button
+                          onClick={() => handleUnlink(entry)}
+                          className="text-xs text-red-400 hover:text-red-300"
+                        >
+                          Unlink
+                        </button>
+                      </div>
+                    </div>
+                    <div className="mt-0.5 text-xs text-slate-500">{entry.externalId}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Add external group form */}
+              {showAddLink && (
+                <div className="mt-3 rounded-xl border border-slate-700 bg-slate-900/60 p-4 space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">GitHub Team</label>
+                    <select
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                      value={addLinkExternalId}
+                      onChange={(e) => setAddLinkExternalId(e.target.value)}
+                    >
+                      <option value="">Select…</option>
+                      {availableForAdd.map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}
+                        </option>
+                      ))}
+                    </select>
+                    {availableForAdd.length === 0 && (
+                      <p className="mt-1 text-xs text-slate-500">
+                        All available GitHub teams are already linked.
+                      </p>
+                    )}
+                  </div>
+
+                  {(createGitHubMembership.isError || createAsanaMembership.isError) && (
+                    <p className="text-xs text-red-400">Failed to add external group. Please try again.</p>
+                  )}
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={handleAddLink}
+                      disabled={
+                        !addLinkExternalId ||
+                        createGitHubMembership.isPending ||
+                        createAsanaMembership.isPending
+                      }
+                      className="flex-1 rounded-lg bg-blue-600 py-2 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
+                    >
+                      {createGitHubMembership.isPending || createAsanaMembership.isPending
+                        ? "Adding…"
+                        : "Add External Group"}
+                    </button>
+                    <button
+                      onClick={() => setShowAddLink(false)}
+                      className="flex-1 rounded-lg border border-slate-700 py-2 text-sm text-slate-300 hover:bg-slate-900"
+                    >
+                      Cancel
                     </button>
                   </div>
-                );
-              })}
+                </div>
+              )}
             </div>
 
-            <div className="mt-4 flex gap-2">
-              <select
-                className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
-                value={addPersonId}
-                onChange={(e) => setAddPersonId(e.target.value)}
-              >
-                <option value="">Select person to add…</option>
-                {persons
-                  .filter(
-                    (p) => !selectedGroup.members.some((m) => m.personId === p.id)
-                  )
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {personLabel(p)}
-                    </option>
-                  ))}
-              </select>
-              <button
-                onClick={() => {
-                  if (addPersonId) {
-                    addMember.mutate({
-                      groupId: selectedGroup.id,
-                      personId: addPersonId,
-                    });
-                  }
-                }}
-                disabled={!addPersonId || addMember.isPending}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
-              >
-                Add
-              </button>
+            {/* Clear External Memberships */}
+            <div className="border-t border-slate-800 pt-4">
+              {!showClearConfirm ? (
+                <button
+                  onClick={() => setShowClearConfirm(true)}
+                  className="rounded-lg border border-red-900/60 bg-red-950/30 px-4 py-2 text-sm text-red-400 transition hover:bg-red-900/50 hover:text-red-300"
+                >
+                  Clear External Memberships
+                </button>
+              ) : (
+                <div className="rounded-xl border border-red-900/60 bg-red-950/20 p-4 space-y-3">
+                  <p className="text-sm text-red-300">
+                    This will remove all ViaAccess-managed memberships from all linked external
+                    groups. The group, its members, and external group links will remain. Continue?
+                  </p>
+                  {clearGroup.isError && (
+                    <p className="text-xs text-red-400">Operation failed. Please try again.</p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => clearGroup.mutate({ groupId: selectedGroup.id })}
+                      disabled={clearGroup.isPending}
+                      className="flex-1 rounded-lg bg-red-800 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-50"
+                    >
+                      {clearGroup.isPending ? "Clearing…" : "Yes, Clear"}
+                    </button>
+                    <button
+                      onClick={() => setShowClearConfirm(false)}
+                      className="flex-1 rounded-lg border border-slate-700 py-2 text-sm text-slate-300 hover:bg-slate-900"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+const SYNC_STATUS_LABELS: Record<string, string> = {
+  HEALTHY: "Synced",
+  PENDING: "Sync pending",
+  DEGRADED: "Sync degraded",
+  FAILED: "Sync failed",
+};
+
+function SyncStatusBadge({ status }: { status: string }) {
+  const colors: Record<string, string> = {
+    HEALTHY: "bg-emerald-500/10 text-emerald-400",
+    PENDING: "bg-yellow-500/10 text-yellow-400",
+    DEGRADED: "bg-orange-500/10 text-orange-400",
+    FAILED: "bg-red-500/10 text-red-400",
+  };
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${colors[status] ?? "bg-slate-700 text-slate-300"}`}>
+      {SYNC_STATUS_LABELS[status] ?? status}
+    </span>
   );
 }
