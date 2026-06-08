@@ -24,12 +24,14 @@ const GET_MY_ONBOARDING_REQUEST = `
 `;
 
 interface FormData {
+  notificationEmail: string;
   githubUsername: string;
   discordUsername: string;
   googleEmail: string;
 }
 
 const EMPTY: FormData = {
+  notificationEmail: "",
   githubUsername: "",
   discordUsername: "",
   googleEmail: "",
@@ -71,6 +73,7 @@ export default function Onboard() {
   const submit = useMutation({
     mutationFn: () => executeGraphQL(SUBMIT_ONBOARDING, {
       input: {
+        notificationEmail: form.notificationEmail.trim(),
         githubUsername: form.githubUsername.trim() || undefined,
         discordUsername: form.discordUsername.trim() || undefined,
         googleEmail: form.googleEmail.trim() || undefined,
@@ -82,7 +85,7 @@ export default function Onboard() {
     setForm((f) => ({ ...f, ...patch }));
   }
 
-  const hasAnyIdentity = identityProviders.some((p) => form[p.usernameField].trim());
+  const canSubmit = form.notificationEmail.trim() && identityProviders.some((p) => form[p.usernameField].trim());
 
   if (checkingExisting) {
     return (
@@ -147,6 +150,18 @@ export default function Onboard() {
         </div>
 
         <div className="space-y-6">
+          <div className="rounded-2xl border border-slate-700 bg-slate-950 p-5">
+            <p className="mb-1 font-medium">Notification email <span className="text-red-400">*</span></p>
+            <p className="mb-4 text-xs text-slate-500">Where we'll send your approval notification. This can be any email — it doesn't have to match your Google or login email.</p>
+            <input
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 transition focus:border-blue-500 focus:outline-none"
+              placeholder="you@example.com"
+              type="email"
+              value={form.notificationEmail}
+              onChange={(e) => update({ notificationEmail: e.target.value })}
+            />
+          </div>
+
           {identityProviders.map((provider) => (
             <div key={provider.key} className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
               <p className="mb-1 font-medium">{provider.label}</p>
@@ -171,13 +186,15 @@ export default function Onboard() {
 
         <button
           onClick={() => submit.mutate()}
-          disabled={submit.isPending || !hasAnyIdentity}
+          disabled={submit.isPending || !canSubmit}
           className="mt-6 w-full rounded-xl bg-blue-600 py-3 text-sm font-medium transition hover:bg-blue-500 disabled:opacity-50"
         >
           {submit.isPending ? "Submitting…" : "Submit for review"}
         </button>
-        {!hasAnyIdentity && (
-          <p className="mt-2 text-center text-xs text-slate-600">Fill in at least one field to submit.</p>
+        {!canSubmit && (
+          <p className="mt-2 text-center text-xs text-slate-600">
+            {!form.notificationEmail.trim() ? "A notification email is required." : "Fill in at least one identity field to submit."}
+          </p>
         )}
         <button
           onClick={signOut}

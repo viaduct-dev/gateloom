@@ -2175,12 +2175,11 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun sendMagicLinkInvite(email: String, redirectTo: String, serviceRoleKey: String, anonKey: String) {
-        val mailerApiUrl = System.getenv("MAILER_API_URL")
+        val smtpHost = System.getenv("SMTP_HOST")
 
-        if (mailerApiUrl != null) {
-            // Dev mode: Supabase's internal URLs aren't reachable externally, so we
-            // generate the link ourselves, rewrite the host to the public proxy URL,
-            // and send the email via the configured mailer (Mailpit in local dev).
+        if (smtpHost != null) {
+            // SMTP configured: generate link via admin API, rewrite internal URL to public proxy,
+            // then send via SMTP (Mailpit locally, Resend in prod — same code path).
             val resp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/generate_link") {
                 header("Authorization", "Bearer $serviceRoleKey")
                 header("apikey", serviceRoleKey)
@@ -2196,18 +2195,14 @@ class AuthenticatedSupabaseClient(
                 .replace("http://127.0.0.1:54321", publicUrl)
                 .replace("http://localhost:54321", publicUrl)
 
-            val fromEmail = System.getenv("SMTP_FROM") ?: "noreply@viaaccess.dev"
-            try {
-                httpClient.post(mailerApiUrl) {
-                    contentType(ContentType.Application.Json)
-                    setBody("""{"from":{"Email":"$fromEmail","Name":"ViaAccess"},"to":[{"Email":"$email"}],"subject":"Your ViaAccess Magic Link","text":"Click the link below to sign in to ViaAccess:\n\n$publicLink\n\nThis link expires in 1 hour."}""")
-                }
-            } catch (e: Exception) {
-                org.slf4j.LoggerFactory.getLogger("sendMagicLinkInvite")
-                    .warn("Failed to send magic link email to $email: ${e.message}")
-            }
+            SmtpMailer.send(
+                to = email,
+                subject = "Your ViaAccess Magic Link",
+                body = "Click the link below to sign in to ViaAccess:\n\n$publicLink\n\nThis link expires in 1 hour."
+            )
         } else {
-            // Production mode: Supabase handles email delivery with the correct URLs.
+            // No SMTP configured: delegate to Supabase's built-in email delivery (production
+            // hosted Supabase sends real emails with the correct URLs automatically).
             httpClient.post("$supabaseUrl/auth/v1/otp") {
                 header("apikey", anonKey)
                 contentType(ContentType.Application.Json)

@@ -158,6 +158,7 @@ type OnboardingRequest implements Node @scope(to: ["default"]) {
   discordUsername: String
   discordUserId: String
   googleEmail: String
+  notificationEmail: String
   submittedAt: String
   reviewedBy: String
   reviewedAt: String
@@ -177,6 +178,7 @@ input SubmitOnboardingInput @scope(to: ["default"]) {
   discordUsername: String
   discordUserId: String
   googleEmail: String
+  notificationEmail: String!
 }
 
 extend type Query @scope(to: ["default"]) {

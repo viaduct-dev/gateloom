@@ -14,6 +14,7 @@ internal fun OnboardingRequestEntity.toGrt(ctx: viaduct.api.context.ExecutionCon
         .discordUsername(discord_username)
         .discordUserId(discord_user_id)
         .googleEmail(google_email)
+        .notificationEmail(notification_email)
         .submittedAt(submitted_at)
         .reviewedBy(reviewed_by)
         .reviewedAt(reviewed_at)

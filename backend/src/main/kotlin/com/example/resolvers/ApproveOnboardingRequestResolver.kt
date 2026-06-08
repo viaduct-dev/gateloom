@@ -1,5 +1,6 @@
 package com.example.resolvers
 
+import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import io.ktor.client.HttpClient
@@ -37,6 +38,18 @@ class ApproveOnboardingRequestResolver(
         val noteJson = note?.let { ",\"reviewer_note\":\"${it.replace("\"", "\\\"")}\"" } ?: ""
         val body = """{"status":"APPROVED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
         val entity = svc.updateOnboardingRequest(id, body)
+
+        // Send approval notification to the notification email if provided
+        val notificationEmail = existing.notification_email
+        if (notificationEmail != null && System.getenv("SMTP_HOST") != null) {
+            val publicUrl = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseService.supabaseUrl
+            SmtpMailer.send(
+                to = notificationEmail,
+                subject = "Your ViaAccess account has been approved",
+                body = "Your ViaAccess account has been approved.\n\nSign in at: $publicUrl"
+            )
+        }
+
         return entity.toGrt(ctx)
     }
 }

@@ -17,6 +17,7 @@ class SubmitOnboardingIdentitiesResolver : MutationResolvers.SubmitOnboardingIde
         val fields = mapOf(
             "status" to "PENDING",
             "submitted_at" to java.time.Instant.now().toString(),
+            "notification_email" to input.notificationEmail,
             "github_username" to input.githubUsername,
             "github_user_id" to input.githubUserId,
             "discord_username" to input.discordUsername,

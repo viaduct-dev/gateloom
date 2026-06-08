@@ -20,6 +20,13 @@ SUPABASE_SERVICE_ROLE_KEY = "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 # NGROK_AUTHTOKEN must be set in your shell or .env.local (never commit it)
 NGROK_DOMAIN = "veneering-unbitten-hemstitch.ngrok-free.dev"
 
+# SMTP settings for local dev (Mailpit). In production, set these in Render env vars.
+SMTP_HOST = "127.0.0.1"
+SMTP_PORT = "1025"
+SMTP_FROM = "noreply@viaaccess.dev"
+# SMTP_USER and SMTP_PASS are not set for local Mailpit (no auth needed)
+# For production Resend: SMTP_HOST=smtp.resend.com SMTP_PORT=587 SMTP_USER=resend SMTP_PASS=<api-key>
+
 # Frontend environment (Vite/React)
 VITE_SUPABASE_URL = "http://127.0.0.1:54321"
 VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
@@ -41,9 +48,34 @@ fi
 """
 
 [tasks.supabase-start]
-description = "Start local Supabase"
+description = "Start local Supabase and expose Mailpit SMTP port to host"
 depends = ["podman-start"]
-run = "supabase start"
+run = """
+supabase start
+# Expose Mailpit's SMTP port (1025) to the host so the backend can send email via SMTP.
+# Supabase CLI doesn't support this via config.toml, so we handle it post-start.
+MAILPIT_CONTAINER="supabase_inbucket_viaaccess-main"
+if podman inspect "$MAILPIT_CONTAINER" >/dev/null 2>&1; then
+  # Check if port 1025 is already forwarded
+  if ! lsof -i :1025 >/dev/null 2>&1; then
+    echo "Exposing Mailpit SMTP port 1025 to host..."
+    # Get Mailpit container image and config
+    MAILPIT_IMAGE=$(podman inspect "$MAILPIT_CONTAINER" --format '{{.ImageName}}' 2>/dev/null)
+    MAILPIT_ENVS=$(podman inspect "$MAILPIT_CONTAINER" --format '{{range .Config.Env}}-e {{.}} {{end}}' 2>/dev/null)
+    # Stop and recreate with SMTP port exposed
+    podman stop "$MAILPIT_CONTAINER" 2>/dev/null || true
+    podman rm "$MAILPIT_CONTAINER" 2>/dev/null || true
+    podman run -d --name "$MAILPIT_CONTAINER" \
+      --network supabase_network_viaaccess-main \
+      -p 54324:8025 \
+      -p 1025:1025 \
+      $MAILPIT_ENVS \
+      "$MAILPIT_IMAGE" 2>/dev/null && echo "Mailpit SMTP now available at localhost:1025" || echo "Note: Could not expose SMTP port (may already be running)"
+  else
+    echo "Mailpit SMTP port already exposed on :1025"
+  fi
+fi
+"""
 
 [tasks.deps-start]
 description = "Start all dependencies (Podman + Supabase)"

@@ -199,6 +199,7 @@ data class OnboardingRequestEntity(
     val discord_username: String? = null,
     val discord_user_id: String? = null,
     val google_email: String? = null,
+    val notification_email: String? = null,
     val submitted_at: String? = null,
     val reviewed_by: String? = null,
     val reviewed_at: String? = null,
