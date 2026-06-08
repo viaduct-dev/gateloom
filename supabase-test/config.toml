@@ -1,0 +1,45 @@
+# Isolated Supabase instance for automated tests.
+# Explicit project_id ensures containers are named supabase_*_viaaccess-test.
+# Uses ports 55001-55004 to avoid conflicting with the dev instance (54321-54324).
+# Containers are named supabase_*_supabase-test (derived from directory name).
+# Start with: mise run test-supabase-start
+# Stop with:  mise run test-supabase-stop
+
+project_id = "viaaccess-test"
+
+[api]
+enabled = true
+port = 55001
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 55002
+major_version = 15
+
+[studio]
+enabled = false
+port = 55003
+
+[auth]
+enabled = true
+site_url = "http://localhost:10001"
+additional_redirect_urls = ["http://localhost:10001"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = false
+enable_confirmations = false
+max_frequency = "1s"
+
+[inbucket]
+enabled = true
+smtp_port = 55025
+pop3_port = 55110
+http_port = 55004
+
+[analytics]
+enabled = false

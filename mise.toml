@@ -48,10 +48,11 @@ fi
 """
 
 [tasks.supabase-start]
-description = "Start local Supabase and expose Mailpit SMTP port to host"
+description = "Start dev Supabase (supabase/ dir) and expose Mailpit SMTP port to host"
 depends = ["podman-start"]
 run = """
-supabase start
+# Always scoped to the dev project directory — never touches test instance
+supabase start --workdir "$(pwd)/supabase"
 # Expose Mailpit's SMTP port (1025) to the host so the backend can send email via SMTP.
 # Supabase CLI doesn't support this via config.toml, so we handle it post-start.
 MAILPIT_CONTAINER="supabase_inbucket_viaaccess-main"
@@ -135,10 +136,10 @@ echo "Development processes stopped"
 """
 
 [tasks.stop]
-description = "Stop all services"
+description = "Stop dev services (NEVER stops test Supabase — use test-supabase-stop for that)"
 run = """
-echo "Stopping Supabase..."
-supabase stop
+echo "Stopping Supabase dev instance..."
+supabase stop --workdir "$(pwd)/supabase"
 echo "Stopping Podman..."
 podman machine stop
 """
@@ -223,6 +224,36 @@ $NGROK_BIN http --domain=${NGROK_DOMAIN} 54321
 description = "Run backend tests (Gradle starts Supabase containers automatically)"
 dir = "backend"
 run = "./gradlew test"
+
+[tasks.test-supabase-start]
+description = "Start isolated Supabase instance for E2E tests (ports 55001-55004)"
+depends = ["podman-start"]
+run = """
+SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
+DOCKER_HOST="$(mise run get-docker-host 2>/dev/null || echo 'unix:///tmp/claude-501/podman/podman-machine-default-api.sock')"
+export DOCKER_HOST
+$SUPABASE_GO start --workdir "$(pwd)/supabase-test" --exclude vector,logflare
+"""
+
+[tasks.test-supabase-stop]
+description = "Stop ONLY the isolated E2E test Supabase instance (supabase-test/ dir, NOT dev)"
+run = """
+# SAFETY: This only stops the supabase-test instance, never the dev instance.
+# The --workdir flag scopes this to containers named supabase_*_supabase-test only.
+SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
+DOCKER_HOST="$(mise run get-docker-host 2>/dev/null || echo 'unix:///tmp/claude-501/podman/podman-machine-default-api.sock')"
+export DOCKER_HOST
+$SUPABASE_GO stop --workdir "$(pwd)/supabase-test" --no-backup
+"""
+
+[tasks.get-docker-host]
+description = "Print the current DOCKER_HOST value"
+run = "bash .mise/scripts/get-podman-socket.sh"
+
+[tasks.e2e-test]
+description = "Run E2E tests (starts/stops isolated Supabase automatically)"
+dir = "backend"
+run = "./gradlew e2eTest"
 
 [tasks.diagnose-podman]
 description = "Diagnose Podman socket configuration"

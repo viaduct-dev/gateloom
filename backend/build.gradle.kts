@@ -70,6 +70,9 @@ dependencies {
     // Jakarta Mail for SMTP email sending (Mailpit in dev, Resend in prod)
     implementation("org.eclipse.angus:angus-mail:2.0.3")
 
+    // Playwright for browser-based end-to-end tests
+    testImplementation("com.microsoft.playwright:playwright:1.52.0")
+
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
@@ -86,27 +89,54 @@ application {
     mainClass.set("com.example.CracMainKt")
 }
 
-// Start local Supabase (Docker containers) if not already running.
-// Migrations from supabase/migrations/ (symlink to schema/migrations/) are
-// applied automatically on first start.
+// ── Dev Supabase (shared, idempotent start) ──────────────────────────────────
 val startSupabase by tasks.registering(Exec::class) {
-    workingDir = rootProject.projectDir.parentFile // project root (parent of backend/)
-    commandLine("supabase", "start")
-    // supabase start is idempotent — returns quickly if already running
+    workingDir = rootProject.projectDir.parentFile
+    // Always scoped to the dev project directory — never affects the test instance
+    commandLine("supabase", "start", "--workdir",
+        rootProject.projectDir.parentFile.resolve("supabase").absolutePath)
     isIgnoreExitValue = true
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
     dependsOn(startSupabase)
-
-    // Exclude example tests (commented out code)
     exclude("**/examples/**")
-
-    // Pass Supabase credentials to tests via system properties
+    useJUnitPlatform()
+    // e2e.tests.enabled not set — E2E tests will skip themselves
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
     environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
+}
+
+// ── Isolated test Supabase (spun up/down around E2E tests) ───────────────────
+// ── E2E tests — shared Supabase, per-test data isolation ─────────────────────
+// Podman's gvproxy on Apple Silicon doesn't support multiple simultaneous Supabase
+// instances (host port forwarding can't be customized per-container). E2E tests use
+// the same Supabase instance as unit tests but create uniquely-timestamped data and
+// clean up in afterSpec, so they don't interfere with each other or with dev data.
+val e2eTest by tasks.registering(Test::class) {
+    description = "Run end-to-end Playwright tests (requires dev Supabase running)"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    systemProperty("e2e.tests.enabled", "true")
+    // Only include the E2E test class — Kotest uses class name for JUnit discovery
+    include("**/OnboardingFlowE2ETest.class", "**/e2e/*")
+    dependsOn(startSupabase, "testClasses")
+
+    environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
+    environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
+    environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
+    environment("SMTP_HOST", System.getenv("SMTP_HOST") ?: "127.0.0.1")
+    environment("SMTP_PORT", System.getenv("SMTP_PORT") ?: "1025")
+    environment("SUPABASE_PUBLIC_URL", System.getenv("SUPABASE_PUBLIC_URL") ?: "http://localhost:10001")
+    // URL of the running frontend app — set to ngrok URL when using built static app
+    environment("E2E_APP_URL", System.getenv("E2E_APP_URL") ?: "http://localhost:5173")
+    // GraphQL API calls from the test JVM go directly to the backend (bypasses ngrok)
+    environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10000/graphql")
+    environment("E2E_API_URL", System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql")
 }
 
 tasks.withType<JavaExec> {
