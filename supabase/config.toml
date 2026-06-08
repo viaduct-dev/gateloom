@@ -24,7 +24,7 @@ jwt_expiry = 3600
 enable_signup = true
 
 [auth.email]
-enable_signup = true
+enable_signup = false
 double_confirm_changes = true
 enable_confirmations = false  # Disable for local dev (no SMTP)
 max_frequency = "1s"  # Allow resending every 1 second in local dev
