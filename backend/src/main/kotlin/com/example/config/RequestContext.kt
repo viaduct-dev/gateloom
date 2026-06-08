@@ -2,6 +2,7 @@ package com.example.config
 
 import com.example.AuthenticatedSupabaseClient
 import com.example.GraphQLRequestContext
+import com.example.services.PersonEntity
 
 /**
  * Request-scoped context containing authentication and client information.
@@ -19,5 +20,11 @@ data class RequestContext(
     /**
      * The authenticated Supabase client configured for the current user.
      */
-    val authenticatedClient: AuthenticatedSupabaseClient
+    val authenticatedClient: AuthenticatedSupabaseClient,
+
+    /**
+     * Cached Person record for the current user. Populated lazily on first
+     * access via ctx.currentPerson() and reused for the lifetime of the request.
+     */
+    var cachedCurrentPerson: PersonEntity? = null,
 )

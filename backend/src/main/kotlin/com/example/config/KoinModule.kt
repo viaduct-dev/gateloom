@@ -69,6 +69,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     // Resolvers - Group Queries
     singleOf(::GroupsQueryResolver)
     singleOf(::GroupQueryResolver)
+    singleOf(::MyGroupsQueryResolver)
+    singleOf(::MyPersonQueryResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
@@ -77,6 +79,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::RemoveGroupMemberResolver)
     singleOf(::ArchiveGroupResolver)
     singleOf(::ClearGroupResolver)
+    singleOf(::DeleteGroupResolver)
 
     // Resolvers - TenantAsset (default tenant)
     singleOf(::TenantAssetsQueryResolver)
@@ -111,6 +114,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::CreateGitHubTeamPolicyResolver)
     singleOf(::DeleteGitHubTeamPolicyResolver)
     singleOf(::OrgTeamsQueryResolver)
+    singleOf(::AvailableGitHubOrgsQueryResolver)
     singleOf(::SetExternalIdentityResolver)
     singleOf(::ImportProviderIdentitiesResolver)
     singleOf(::ImportGitHubTeamResolver)
@@ -180,4 +184,12 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::AllAssetsQueryResolver)
     singleOf(::ReconcileToExistingUserResolver)
     singleOf(::ReconcileToNewUserResolver)
+
+    // Resolvers - Onboarding flow
+    singleOf(::InviteUserResolver)
+    singleOf(::SubmitOnboardingIdentitiesResolver)
+    singleOf(::PendingOnboardingRequestsResolver)
+    singleOf(::MyOnboardingRequestResolver)
+    singleOf(::ApproveOnboardingRequestResolver)
+    singleOf(::RejectOnboardingRequestResolver)
 }

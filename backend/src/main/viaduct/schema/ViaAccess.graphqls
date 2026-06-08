@@ -148,7 +148,41 @@ input UpdatePersonInput @scope(to: ["default"]) {
   email: String
 }
 
+
+type OnboardingRequest implements Node @scope(to: ["default"]) {
+  id: ID!
+  personId: String!
+  status: OnboardingRequestStatus!
+  githubUsername: String
+  githubUserId: String
+  discordUsername: String
+  discordUserId: String
+  googleEmail: String
+  submittedAt: String
+  reviewedBy: String
+  reviewedAt: String
+  reviewerNote: String
+  createdAt: String!
+}
+
+enum OnboardingRequestStatus @scope(to: ["default"]) {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+input SubmitOnboardingInput @scope(to: ["default"]) {
+  githubUsername: String
+  githubUserId: String
+  discordUsername: String
+  discordUserId: String
+  googleEmail: String
+}
+
 extend type Query @scope(to: ["default"]) {
+  """Get the Person record for the currently authenticated user."""
+  myPerson: Person @resolver
+
   """Get all tenant assets."""
   tenantAssets: [TenantAsset!]! @resolver
 
@@ -178,6 +212,12 @@ extend type Query @scope(to: ["default"]) {
   Returns false (not an error) if they don't — callers use this to gate UI.
   """
   hasTenantPermission(tenantName: String!, permission: TenantPermission!): Boolean! @resolver
+
+  """List pending onboarding requests. Admin only."""
+  pendingOnboardingRequests: [OnboardingRequest!]! @resolver
+
+  """Get the current user's own onboarding request, if any."""
+  myOnboardingRequest: OnboardingRequest @resolver
 }
 
 extend type Mutation @scope(to: ["default"]) {
@@ -228,4 +268,26 @@ extend type Mutation @scope(to: ["default"]) {
   Requires EDITOR on the default tenant.
   """
   mergePersons(targetPersonId: String!, sourcePersonId: String!): Boolean! @resolver
+
+  """
+  Invite a new user by email. Creates a Person record and sends a magic link
+  to /onboard. Admin only.
+  """
+  inviteUser(email: String!, displayName: String): Person! @resolver
+
+  """
+  Submit the current user's external identities for admin review.
+  Called from the /onboard page after clicking the magic link.
+  """
+  submitOnboardingIdentities(input: SubmitOnboardingInput!): OnboardingRequest! @resolver
+
+  """
+  Approve a pending onboarding request. Sets identities on the person. Admin only.
+  """
+  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequest! @resolver
+
+  """
+  Reject a pending onboarding request. Admin only.
+  """
+  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequest! @resolver
 }

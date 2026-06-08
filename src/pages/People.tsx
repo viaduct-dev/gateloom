@@ -2,15 +2,51 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   executeGraphQL,
+  PermissionError,
   GET_PERSONS,
   GET_PERSON_EXTERNAL_IDENTITIES,
   UPDATE_PERSON,
   DELETE_PERSON,
   REMOVE_EXTERNAL_IDENTITY,
   IMPERSONATE_USER,
+  INVITE_USER,
 } from "@/lib/graphql";
 import OnboardingModal from "@/components/OnboardingModal";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+
+const PENDING_ONBOARDING_REQUESTS = `
+  query PendingOnboardingRequests {
+    pendingOnboardingRequests {
+      id
+      personId
+      githubUsername
+      discordUsername
+      googleEmail
+      submittedAt
+    }
+  }
+`;
+
+const APPROVE_ONBOARDING = `
+  mutation ApproveOnboardingRequest($id: ID!, $note: String) {
+    approveOnboardingRequest(id: $id, note: $note) { id status }
+  }
+`;
+
+const REJECT_ONBOARDING = `
+  mutation RejectOnboardingRequest($id: ID!, $note: String) {
+    rejectOnboardingRequest(id: $id, note: $note) { id status }
+  }
+`;
+
+interface OnboardingRequest {
+  id: string;
+  personId: string;
+  githubUsername?: string;
+  discordUsername?: string;
+  googleEmail?: string;
+  submittedAt?: string;
+}
 
 const SET_IDENTITY = `
   mutation SetIdentity($input: SetIdentityInput!) {
@@ -45,9 +81,7 @@ interface EditFormState {
   displayName: string;
   email: string;
   githubUsername: string;
-  githubUserId: string;
   discordUsername: string;
-  discordUserId: string;
   googleEmail: string;
 }
 
@@ -69,12 +103,36 @@ export default function People() {
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<Person | null>(null);
 
-  const { data: personsData, isLoading } = useQuery({
+  const { isAdmin } = useImpersonation();
+
+  const { data: personsData, isLoading, isError } = useQuery({
     queryKey: ["persons"],
     queryFn: () => executeGraphQL<{ persons: Person[] }>(GET_PERSONS),
+    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+  });
+
+  const { data: onboardingData } = useQuery({
+    queryKey: ["pendingOnboardingRequests"],
+    queryFn: () => executeGraphQL<{ pendingOnboardingRequests: OnboardingRequest[] }>(PENDING_ONBOARDING_REQUESTS),
+    enabled: isAdmin,
+    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+  });
+
+  const approveOnboarding = useMutation({
+    mutationFn: ({ id }: { id: string }) => executeGraphQL(APPROVE_ONBOARDING, { id }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["pendingOnboardingRequests"] });
+      queryClient.invalidateQueries({ queryKey: ["persons"] });
+    },
+  });
+
+  const rejectOnboarding = useMutation({
+    mutationFn: ({ id }: { id: string }) => executeGraphQL(REJECT_ONBOARDING, { id }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pendingOnboardingRequests"] }),
   });
 
   const persons = personsData?.persons ?? [];
+  const pendingRequests = onboardingData?.pendingOnboardingRequests ?? [];
 
   const updatePerson = useMutation({
     mutationFn: (vars: { personId: string; displayName: string; email?: string }) =>
@@ -105,8 +163,8 @@ export default function People() {
     });
 
     const identitiesToSave = [
-      editForm.githubUsername.trim() && { provider: "github", externalUserId: editForm.githubUserId.trim() || editForm.githubUsername.trim(), externalUsername: editForm.githubUsername.trim() },
-      editForm.discordUsername.trim() && { provider: "discord", externalUserId: editForm.discordUserId.trim() || editForm.discordUsername.trim(), externalUsername: editForm.discordUsername.trim() },
+      editForm.githubUsername.trim() && { provider: "github", externalUserId: editForm.githubUsername.trim(), externalUsername: editForm.githubUsername.trim() },
+      editForm.discordUsername.trim() && { provider: "discord", externalUserId: editForm.discordUsername.trim(), externalUsername: editForm.discordUsername.trim() },
       editForm.googleEmail.trim() && { provider: "google", externalUserId: editForm.googleEmail.trim(), externalUsername: editForm.googleEmail.trim() },
     ].filter(Boolean) as { provider: string; externalUserId: string; externalUsername: string }[];
 
@@ -128,9 +186,7 @@ export default function People() {
       displayName: person.displayName ?? "",
       email: person.email ?? "",
       githubUsername: github?.externalUsername ?? "",
-      githubUserId: github?.externalUserId !== github?.externalUsername ? (github?.externalUserId ?? "") : "",
       discordUsername: discord?.externalUsername ?? "",
-      discordUserId: discord?.externalUserId !== discord?.externalUsername ? (discord?.externalUserId ?? "") : "",
       googleEmail: google?.externalUsername ?? "",
     });
   }
@@ -155,25 +211,75 @@ export default function People() {
         </div>
       </div>
 
+      {/* Pending onboarding requests — only show ones that have actually been submitted */}
+      {isAdmin && pendingRequests.filter((r) => r.submittedAt).length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-400">
+            Pending Onboarding Requests ({pendingRequests.filter((r) => r.submittedAt).length})
+          </p>
+          {pendingRequests.filter((r) => r.submittedAt).map((req) => (
+            <div key={req.id} className="rounded-2xl border border-amber-900/40 bg-amber-950/10 px-5 py-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1 text-sm">
+                  {req.githubUsername && <p><span className="text-slate-500">GitHub:</span> <span className="text-white">@{req.githubUsername}</span></p>}
+                  {req.discordUsername && <p><span className="text-slate-500">Discord:</span> <span className="text-white">@{req.discordUsername}</span></p>}
+                  {req.googleEmail && <p><span className="text-slate-500">Google:</span> <span className="text-white">{req.googleEmail}</span></p>}
+                  {req.submittedAt && <p className="text-xs text-slate-500">Submitted {new Date(req.submittedAt).toLocaleString()}</p>}
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <button
+                    onClick={() => approveOnboarding.mutate({ id: req.id })}
+                    disabled={approveOnboarding.isPending}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    Approve
+                  </button>
+                  <button
+                    onClick={() => rejectOnboarding.mutate({ id: req.id })}
+                    disabled={rejectOnboarding.isPending}
+                    className="rounded-lg border border-red-900/50 px-3 py-1.5 text-xs text-red-400 transition hover:bg-red-950/40 disabled:opacity-50"
+                  >
+                    Reject
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {isLoading && <p className="text-sm text-slate-400">Loading…</p>}
 
-      {!isLoading && persons.length === 0 && (
+      {isError && (
+        <div className="rounded-2xl border border-amber-900/50 bg-amber-950/20 p-6 text-sm text-amber-400">
+          You don't have permission to view people. This page requires admin access.
+        </div>
+      )}
+
+      {!isLoading && !isError && persons.length === 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-500">
           No people yet. Click "Onboard User" to add someone.
         </div>
       )}
 
       <div className="space-y-3">
-        {persons.map((person) => (
-          <PersonRow
-            key={person.id}
-            person={person}
-            providerLabels={PROVIDER_LABELS}
-            providerColors={PROVIDER_COLORS}
-            onEdit={openEdit}
-            onDelete={setDeleteConfirm}
-          />
-        ))}
+        {persons.map((person) => {
+          // Match person GlobalID → raw UUID to find their onboarding request
+          const personUuid = (() => { try { return atob(person.id).split(":").slice(1).join(":"); } catch { return person.id; } })();
+          const allRequests = [...pendingRequests, ...(onboardingData?.pendingOnboardingRequests ?? [])];
+          const onboardingReq = allRequests.find((r) => r.personId === personUuid);
+          return (
+            <PersonRow
+              key={person.id}
+              person={person}
+              providerLabels={PROVIDER_LABELS}
+              providerColors={PROVIDER_COLORS}
+              onEdit={openEdit}
+              onDelete={setDeleteConfirm}
+              onboardingStatus={onboardingReq ? (onboardingReq.submittedAt ? "awaiting-approval" : "invited") : undefined}
+            />
+          );
+        })}
       </div>
 
       {/* Onboarding wizard */}
@@ -205,20 +311,12 @@ export default function People() {
                   <input className={inputCls} placeholder="octocat" value={editForm.githubUsername}
                     onChange={(e) => setEditForm((p) => p && { ...p, githubUsername: e.target.value })} />
                 </Field>
-                <Field label="Numeric ID (optional)">
-                  <input className={inputCls} placeholder="12345678" value={editForm.githubUserId}
-                    onChange={(e) => setEditForm((p) => p && { ...p, githubUserId: e.target.value })} />
-                </Field>
               </Section>
 
               <Section title="Discord">
                 <Field label="Username">
-                  <input className={inputCls} placeholder="rusty or rusty#1234" value={editForm.discordUsername}
+                  <input className={inputCls} placeholder="username" value={editForm.discordUsername}
                     onChange={(e) => setEditForm((p) => p && { ...p, discordUsername: e.target.value })} />
-                </Field>
-                <Field label="User ID (optional)">
-                  <input className={inputCls} placeholder="123456789012345678" value={editForm.discordUserId}
-                    onChange={(e) => setEditForm((p) => p && { ...p, discordUserId: e.target.value })} />
                 </Field>
               </Section>
 
@@ -274,16 +372,25 @@ export default function People() {
 }
 
 function PersonRow({
-  person, providerLabels, providerColors, onEdit, onDelete,
+  person, providerLabels, providerColors, onEdit, onDelete, onboardingStatus,
 }: {
   person: Person;
   providerLabels: Record<string, string>;
   providerColors: Record<string, string>;
   onEdit: (person: Person, identities: ExternalIdentity[]) => void;
   onDelete: (person: Person) => void;
+  onboardingStatus?: "invited" | "awaiting-approval";
 }) {
   const queryClient = useQueryClient();
   const { startImpersonation } = useImpersonation();
+
+  const reinvite = useMutation({
+    mutationFn: () => executeGraphQL(INVITE_USER, {
+      email: person.email,
+      displayName: person.displayName,
+    }),
+    onSuccess: () => {/* link resent — no UI change needed, badge stays */},
+  });
 
   const impersonate = useMutation({
     mutationFn: () =>
@@ -323,7 +430,13 @@ function PersonRow({
             <span className="font-medium">
               {person.displayName ?? <span className="text-slate-500 italic">No name</span>}
             </span>
-            {person.authUserId && (
+            {onboardingStatus === "invited" && (
+              <span className="rounded-full bg-yellow-500/10 px-2 py-0.5 text-xs text-yellow-400">Invite sent</span>
+            )}
+            {onboardingStatus === "awaiting-approval" && (
+              <span className="rounded-full bg-blue-500/10 px-2 py-0.5 text-xs text-blue-400">Awaiting approval</span>
+            )}
+            {person.authUserId && !onboardingStatus && (
               <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-400">Linked</span>
             )}
           </div>
@@ -348,7 +461,17 @@ function PersonRow({
           )}
         </div>
         <div className="flex shrink-0 gap-2">
-          {person.authUserId && (
+          {onboardingStatus === "invited" && person.email && (
+            <button
+              onClick={() => reinvite.mutate()}
+              disabled={reinvite.isPending}
+              title="Resend the magic link invite email"
+              className="rounded-lg border border-yellow-700/50 px-3 py-1.5 text-sm text-yellow-400 transition hover:bg-yellow-950/40 disabled:opacity-50"
+            >
+              {reinvite.isPending ? "Sending…" : reinvite.isSuccess ? "Sent ✓" : "Reinvite"}
+            </button>
+          )}
+          {person.authUserId && !onboardingStatus && (
             <button
               onClick={() => impersonate.mutate()}
               disabled={impersonate.isPending}

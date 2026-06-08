@@ -42,9 +42,15 @@ class GitHubSyncExecutor(
                     }
                 }
                 if (missingIdentities.isNotEmpty()) {
-                    val msg = "Missing or unverified GitHub identities for user(s): ${missingIdentities.distinct().joinToString()}"
+                    val personIds = missingIdentities.distinct()
+                    val persons = client.getPersonsByIds(personIds).associateBy { it.id }
+                    val names = personIds.map { id ->
+                        persons[id]?.let { it.display_name ?: it.email ?: id } ?: id
+                    }
+                    val msg = "Missing or unverified GitHub identities for: ${names.joinToString()}"
                     log.warn("Sync job ${job.id} BLOCKED: $msg")
                     client.updateSyncJob(job.id, "BLOCKED", lastError = msg)
+                    client.updateMembershipSyncStatus(job.external_group_id, "DEGRADED")
                     return
                 }
             }

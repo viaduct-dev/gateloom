@@ -185,5 +185,23 @@ data class PolicySummaryRow(
     val group_name: String,
     val external_id: String,
     val permission: String,
-    val sync_status: String
+    val sync_status: String,
+    val last_error: String? = null
+)
+
+@Serializable
+data class OnboardingRequestEntity(
+    val id: String,
+    val person_id: String,
+    val status: String,
+    val github_username: String? = null,
+    val github_user_id: String? = null,
+    val discord_username: String? = null,
+    val discord_user_id: String? = null,
+    val google_email: String? = null,
+    val submitted_at: String? = null,
+    val reviewed_by: String? = null,
+    val reviewed_at: String? = null,
+    val reviewer_note: String? = null,
+    val created_at: String
 )

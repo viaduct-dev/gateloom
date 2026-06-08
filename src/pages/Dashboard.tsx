@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 
 interface GroupMember {
   id: string;
@@ -8,7 +9,9 @@ interface GroupMember {
 interface AccessSummaryEntry {
   id: string;
   groupType: string;
+  groupName: string;
   syncStatus: string;
+  lastError?: string;
 }
 
 interface Group {
@@ -30,7 +33,21 @@ export function computeSyncHealth(groups: Group[]): SyncHealth {
   return "healthy";
 }
 
+function groupSyncHealth(group: Group): SyncHealth {
+  return computeSyncHealth([group]);
+}
+
+const SYNC_BADGE: Record<SyncHealth, { label: string; cls: string }> = {
+  healthy:  { label: "Synced",    cls: "bg-emerald-500/10 text-emerald-400" },
+  syncing:  { label: "Pending",   cls: "bg-yellow-500/10 text-yellow-400" },
+  degraded: { label: "Degraded",  cls: "bg-orange-500/10 text-orange-400" },
+  failed:   { label: "Failed",    cls: "bg-red-500/10 text-red-400" },
+  unknown:  { label: "No syncs",  cls: "bg-slate-700 text-slate-400" },
+};
+
 export default function Dashboard() {
+  const { isAdmin } = useImpersonation();
+
   const { data: groupsData } = useQuery({
     queryKey: ["groups"],
     queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
@@ -95,30 +112,48 @@ export default function Dashboard() {
         <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
           <h2 className="mb-6 text-xl font-semibold">Active Groups</h2>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {groups.slice(0, 6).map((group) => (
-              <div
-                key={group.id}
-                className="rounded-2xl border border-slate-800 bg-slate-950 p-5"
-              >
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="font-semibold">{group.name}</h3>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                      group.status === "ACTIVE"
-                        ? "bg-emerald-500/10 text-emerald-400"
-                        : "bg-slate-700 text-slate-400"
-                    }`}
-                  >
-                    {group.status}
-                  </span>
+            {groups.slice(0, 6).map((group) => {
+              const syncHealth = groupSyncHealth(group);
+              const badge = SYNC_BADGE[syncHealth];
+              const unhealthyEntries = (group.accessSummary ?? []).filter(
+                (e) => e.syncStatus !== "HEALTHY"
+              );
+              return (
+                <div
+                  key={group.id}
+                  className={`rounded-2xl border p-5 ${
+                    syncHealth === "failed"   ? "border-red-900/50 bg-red-950/10" :
+                    syncHealth === "degraded" ? "border-orange-900/50 bg-orange-950/10" :
+                    syncHealth === "syncing"  ? "border-yellow-900/50 bg-yellow-950/10" :
+                    "border-slate-800 bg-slate-950"
+                  }`}
+                >
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="font-semibold">{group.name}</h3>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                  </div>
+                  <p className="text-sm text-slate-400">
+                    {group.members.length} member{group.members.length !== 1 ? "s" : ""}
+                    {(group.accessSummary?.length ?? 0) > 0 &&
+                      ` · ${group.accessSummary.length} external group${group.accessSummary.length !== 1 ? "s" : ""}`}
+                  </p>
+                  {isAdmin && unhealthyEntries.length > 0 && (
+                    <div className="mt-3 space-y-1.5">
+                      {unhealthyEntries.map((e) => (
+                        <div key={e.id} className="rounded-lg bg-slate-900 px-3 py-2 text-xs">
+                          <span className="text-slate-400">{e.groupName}</span>
+                          {e.lastError && (
+                            <p className="mt-0.5 text-orange-300/80 break-words">{e.lastError}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <p className="text-sm text-slate-400">
-                  {group.members.length} member{group.members.length !== 1 ? "s" : ""}
-                  {(group.accessSummary?.length ?? 0) > 0 &&
-                    ` · ${group.accessSummary.length} external group${group.accessSummary.length !== 1 ? "s" : ""}`}
-                </p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

@@ -35,6 +35,8 @@ type PolicySummaryEntry @scope(to: ["default"]) {
   externalId: String!
   permission: String!
   syncStatus: PolicySyncStatus!
+  """Error message from the most recent failed or blocked sync job, if any."""
+  lastError: String
 }
 
 enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
@@ -81,6 +83,9 @@ extend type Query @scope(to: ["default"]) {
 
   """Get a specific group by ID. Only accessible if the user is a member."""
   group(id: ID! @idOf(type: "Group")): Group @resolver
+
+  """Get the groups that the currently authenticated user belongs to."""
+  myGroups: [Group!]! @resolver
 }
 
 extend type Mutation @scope(to: ["default"]) {
@@ -95,6 +100,13 @@ extend type Mutation @scope(to: ["default"]) {
 
   """Remove a member from a group. The member themselves or an EDITOR+ can remove."""
   removeGroupMember(input: RemoveGroupMemberInput!): Boolean! @resolver
+
+  """
+  Delete a group entirely. Requires admin.
+  Enqueues CLEAR_ASSET sync jobs to remove members from all linked external systems,
+  then deletes the group record and all its memberships.
+  """
+  deleteGroup(groupId: ID! @idOf(type: "Group")): Boolean! @resolver
 
   """
   Archive a group. Sets status to DELETING and enqueues RECONCILE_ASSET jobs for

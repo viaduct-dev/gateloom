@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import {
   executeGraphQL,
   GET_GROUPS_WITH_SUMMARY,
@@ -8,12 +9,16 @@ import {
   ADD_GROUP_MEMBER_VIAACCESS,
   REMOVE_GROUP_MEMBER_VIAACCESS,
   GET_GITHUB_TEAMS,
-  GET_ASANA_PROJECTS,
+  GET_GITHUB_ORGS_WITH_MEMBERSHIPS,
+  GET_DISCORD_SERVERS,
   CREATE_GITHUB_TEAM_MEMBERSHIP,
   DELETE_GITHUB_TEAM_MEMBERSHIP,
-  CREATE_ASANA_PROJECT_MEMBERSHIP,
-  DELETE_ASANA_PROJECT_MEMBERSHIP,
+  CREATE_GITHUB_ORG_MEMBERSHIP,
+  DELETE_GITHUB_ORG_MEMBERSHIP,
+  CREATE_DISCORD_SERVER_MEMBERSHIP,
+  DELETE_DISCORD_SERVER_MEMBERSHIP,
   CLEAR_GROUP,
+  DELETE_GROUP,
   SYNC_EXTERNAL_GROUP,
   UPDATE_GROUP,
 } from "@/lib/graphql";
@@ -74,6 +79,7 @@ interface UpdateGroupResult {
 }
 
 export default function Groups() {
+  const { isAdmin } = useImpersonation();
   const queryClient = useQueryClient();
   const [selectedGroup, setSelectedGroup] = useState<Group | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -83,11 +89,12 @@ export default function Groups() {
 
   // Add-link form state
   const [showAddLink, setShowAddLink] = useState(false);
-  const [addLinkProvider, setAddLinkProvider] = useState<"github" | "asana">("github");
+  const [addLinkProvider, setAddLinkProvider] = useState<"github_team" | "github_org" | "discord">("github_team");
   const [addLinkExternalId, setAddLinkExternalId] = useState("");
 
   // Confirmation dialog state
   const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
@@ -108,10 +115,16 @@ export default function Groups() {
     enabled: !!selectedGroup,
   });
 
-  const { data: asanaProjectsData } = useQuery({
-    queryKey: ["asanaProjects"],
-    queryFn: () => executeGraphQL<{ asanaProjectAssets: AsanaProject[] }>(GET_ASANA_PROJECTS),
-    enabled: false, // Asana disabled
+  const { data: githubOrgsData } = useQuery({
+    queryKey: ["githubOrgsWithMemberships"],
+    queryFn: () => executeGraphQL<{ githubOrgs: { id: string; name: string; org: string }[] }>(GET_GITHUB_ORGS_WITH_MEMBERSHIPS),
+    enabled: !!selectedGroup,
+  });
+
+  const { data: discordServersData } = useQuery({
+    queryKey: ["discordServers"],
+    queryFn: () => executeGraphQL<{ discordServers: { id: string; name: string; guildId: string }[] }>(GET_DISCORD_SERVERS),
+    enabled: !!selectedGroup,
   });
 
   const createGroup = useMutation({
@@ -187,9 +200,9 @@ export default function Groups() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
   });
 
-  const createAsanaMembership = useMutation({
+  const createGitHubOrgMembership = useMutation({
     mutationFn: (vars: { input: { groupId: string; externalGroupId: string; permission: string } }) =>
-      executeGraphQL(CREATE_ASANA_PROJECT_MEMBERSHIP, vars),
+      executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, vars),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["groups"] });
       setShowAddLink(false);
@@ -197,10 +210,36 @@ export default function Groups() {
     },
   });
 
-  const deleteAsanaMembership = useMutation({
-    mutationFn: (vars: { input: { id: string } }) =>
-      executeGraphQL(DELETE_ASANA_PROJECT_MEMBERSHIP, vars),
+  const deleteGitHubOrgMembership = useMutation({
+    mutationFn: (vars: { input: { membershipId: string } }) =>
+      executeGraphQL(DELETE_GITHUB_ORG_MEMBERSHIP, vars),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
+  });
+
+  const createDiscordMembership = useMutation({
+    mutationFn: (vars: { input: { groupId: string; externalGroupId: string } }) =>
+      executeGraphQL(CREATE_DISCORD_SERVER_MEMBERSHIP, vars),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      setShowAddLink(false);
+      setAddLinkExternalId("");
+    },
+  });
+
+  const deleteDiscordMembership = useMutation({
+    mutationFn: (vars: { input: { membershipId: string } }) =>
+      executeGraphQL(DELETE_DISCORD_SERVER_MEMBERSHIP, vars),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["groups"] }),
+  });
+
+  const deleteGroup = useMutation({
+    mutationFn: (groupId: string) =>
+      executeGraphQL(DELETE_GROUP, { groupId }),
+    onSuccess: () => {
+      setShowDeleteConfirm(false);
+      setSelectedGroup(null);
+      queryClient.invalidateQueries({ queryKey: ["groups"] });
+    },
   });
 
   const clearGroup = useMutation({
@@ -242,54 +281,54 @@ export default function Groups() {
   const groups = groupsData?.groups ?? [];
   const persons = personsData?.persons ?? [];
   const githubTeams = githubTeamsData?.githubTeams ?? [];
-  const asanaProjects = asanaProjectsData?.asanaProjects ?? [];
+  const githubOrgs = githubOrgsData?.githubOrgs ?? [];
+  const discordServers = discordServersData?.discordServers ?? [];
 
   const personLabel = (p: Person) => p.displayName ?? p.email ?? "Unknown";
 
-  // Linked external group IDs for the selected group
-  const linkedGitHubIds = new Set(
+  // accessSummary.externalGroupId is a raw UUID; server/team/org .id is a GlobalID.
+  // Decode GlobalID to UUID for comparison.
+  const decodeId = (globalId: string): string => {
+    try { return atob(globalId).split(":").slice(1).join(":"); } catch { return globalId; }
+  };
+
+  // Linked external group IDs (as raw UUIDs) for the selected group, by type
+  const linkedIds = (type: string) => new Set(
     (selectedGroup?.accessSummary ?? [])
-      .filter((e) => e.groupType === "GITHUB_TEAM")
-      .map((e) => e.externalGroupId)
-  );
-  const linkedAsanaIds = new Set(
-    (selectedGroup?.accessSummary ?? [])
-      .filter((e) => e.groupType === "ASANA_PROJECT")
+      .filter((e) => e.groupType === type)
       .map((e) => e.externalGroupId)
   );
 
-  const availableForAdd =
-    addLinkProvider === "github"
-      ? githubTeams.filter((t) => !linkedGitHubIds.has(t.id))
-      : asanaProjects.filter((p) => !linkedAsanaIds.has(p.id));
-
-  const defaultExternalGroupRole = addLinkProvider === "github" ? "MEMBER" : "COMMENTER";
+  const availableForAdd: { id: string; name: string }[] =
+    addLinkProvider === "github_team"
+      ? githubTeams.filter((t) => !linkedIds("GITHUB_TEAM").has(decodeId(t.id)))
+      : addLinkProvider === "github_org"
+      ? githubOrgs.filter((o) => !linkedIds("GITHUB_ORG").has(decodeId(o.id)))
+      : discordServers.filter((s) => !linkedIds("DISCORD_ORG").has(decodeId(s.id)));
 
   function handleUnlink(entry: AccessSummaryEntry) {
     if (entry.groupType === "GITHUB_TEAM") {
       deleteGitHubMembership.mutate({ input: { id: entry.id } });
-    } else if (entry.groupType === "ASANA_PROJECT") {
-      deleteAsanaMembership.mutate({ input: { id: entry.id } });
+    } else if (entry.groupType === "GITHUB_ORG") {
+      deleteGitHubOrgMembership.mutate({ input: { membershipId: entry.id } });
+    } else if (entry.groupType === "DISCORD_ORG") {
+      deleteDiscordMembership.mutate({ input: { membershipId: entry.id } });
     }
   }
 
   function handleAddLink() {
     if (!selectedGroup || !addLinkExternalId) return;
-    if (addLinkProvider === "github") {
+    if (addLinkProvider === "github_team") {
       createGitHubMembership.mutate({
-        input: {
-          groupId: selectedGroup.id,
-          externalGroupId: addLinkExternalId,
-          permission: defaultExternalGroupRole,
-        },
+        input: { groupId: selectedGroup.id, externalGroupId: addLinkExternalId, permission: "MEMBER" },
+      });
+    } else if (addLinkProvider === "github_org") {
+      createGitHubOrgMembership.mutate({
+        input: { groupId: selectedGroup.id, externalGroupId: addLinkExternalId, permission: "MEMBER" },
       });
     } else {
-      createAsanaMembership.mutate({
-        input: {
-          groupId: selectedGroup.id,
-          externalGroupId: addLinkExternalId,
-          permission: defaultExternalGroupRole,
-        },
+      createDiscordMembership.mutate({
+        input: { groupId: selectedGroup.id, externalGroupId: addLinkExternalId },
       });
     }
   }
@@ -303,12 +342,14 @@ export default function Groups() {
             Manage groups and their external group memberships.
           </p>
         </div>
-        <button
-          onClick={() => setShowCreate(true)}
-          className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
-        >
-          + Create Group
-        </button>
+        {isAdmin && (
+          <button
+            onClick={() => setShowCreate(true)}
+            className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+          >
+            + Create Group
+          </button>
+        )}
       </div>
 
       {isLoading && (
@@ -328,16 +369,19 @@ export default function Groups() {
                   <p className="text-sm text-slate-400">{group.description}</p>
                 )}
               </div>
-              <button
-                onClick={() => {
-                  setSelectedGroup(group);
-                  setShowAddLink(false);
-                  setShowClearConfirm(false);
-                }}
-                className="rounded-lg bg-slate-800 px-3 py-1 text-sm text-white transition hover:bg-slate-700"
-              >
-                Manage
-              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => {
+                    setSelectedGroup(group);
+                    setShowAddLink(false);
+                    setShowClearConfirm(false);
+                    setShowDeleteConfirm(false);
+                  }}
+                  className="rounded-lg bg-slate-800 px-3 py-1 text-sm text-white transition hover:bg-slate-700"
+                >
+                  Manage
+                </button>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -351,10 +395,19 @@ export default function Groups() {
                   >
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="rounded bg-slate-700 px-1.5 py-0.5 text-xs text-slate-400 shrink-0">
-                        {entry.groupType === "GITHUB_TEAM" ? "GitHub Team" : entry.groupType === "GITHUB_ORG" ? "GitHub Org" : "Asana"}
+                        {entry.groupType === "GITHUB_TEAM" ? "GitHub Team" : entry.groupType === "GITHUB_ORG" ? "GitHub Org" : entry.groupType === "DISCORD_ORG" ? "Discord" : entry.groupType}
                       </span>
                       <span className="text-sm text-slate-300 truncate">{entry.groupName}</span>
                     </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                      entry.syncStatus === "HEALTHY"  ? "bg-emerald-500/10 text-emerald-400" :
+                      entry.syncStatus === "PENDING"  ? "bg-yellow-500/10 text-yellow-400" :
+                      entry.syncStatus === "DEGRADED" ? "bg-orange-500/10 text-orange-400" :
+                      entry.syncStatus === "FAILED"   ? "bg-red-500/10 text-red-400" :
+                      "bg-slate-700 text-slate-400"
+                    }`}>
+                      {entry.syncStatus === "HEALTHY" ? "Synced" : entry.syncStatus === "PENDING" ? "Pending" : entry.syncStatus === "DEGRADED" ? "Degraded" : entry.syncStatus === "FAILED" ? "Failed" : entry.syncStatus}
+                    </span>
                   </div>
                 ))
               )}
@@ -605,7 +658,24 @@ export default function Groups() {
               {showAddLink && (
                 <div className="mt-3 rounded-xl border border-slate-700 bg-slate-900/60 p-4 space-y-3">
                   <div>
-                    <label className="mb-1 block text-xs text-slate-400">GitHub Team</label>
+                    <label className="mb-1 block text-xs text-slate-400">Type</label>
+                    <select
+                      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
+                      value={addLinkProvider}
+                      onChange={(e) => {
+                        setAddLinkProvider(e.target.value as typeof addLinkProvider);
+                        setAddLinkExternalId("");
+                      }}
+                    >
+                      <option value="github_team">GitHub Team</option>
+                      <option value="github_org">GitHub Org</option>
+                      <option value="discord">Discord Server</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs text-slate-400">
+                      {addLinkProvider === "github_team" ? "GitHub Team" : addLinkProvider === "github_org" ? "GitHub Org" : "Discord Server"}
+                    </label>
                     <select
                       className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
                       value={addLinkExternalId}
@@ -619,13 +689,11 @@ export default function Groups() {
                       ))}
                     </select>
                     {availableForAdd.length === 0 && (
-                      <p className="mt-1 text-xs text-slate-500">
-                        All available GitHub teams are already linked.
-                      </p>
+                      <p className="mt-1 text-xs text-slate-500">All available are already linked.</p>
                     )}
                   </div>
 
-                  {(createGitHubMembership.isError || createAsanaMembership.isError) && (
+                  {(createGitHubMembership.isError || createGitHubOrgMembership.isError || createDiscordMembership.isError) && (
                     <p className="text-xs text-red-400">Failed to add external group. Please try again.</p>
                   )}
 
@@ -635,11 +703,12 @@ export default function Groups() {
                       disabled={
                         !addLinkExternalId ||
                         createGitHubMembership.isPending ||
-                        createAsanaMembership.isPending
+                        createGitHubOrgMembership.isPending ||
+                        createDiscordMembership.isPending
                       }
                       className="flex-1 rounded-lg bg-blue-600 py-2 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
                     >
-                      {createGitHubMembership.isPending || createAsanaMembership.isPending
+                      {createGitHubMembership.isPending || createGitHubOrgMembership.isPending || createDiscordMembership.isPending
                         ? "Adding…"
                         : "Add External Group"}
                     </button>
@@ -690,6 +759,44 @@ export default function Groups() {
                 </div>
               )}
             </div>
+
+            {/* Delete Group — not available for the Admins group */}
+            {selectedGroup.name !== "Admins" && <div className="border-t border-slate-800 pt-4">
+              {!showDeleteConfirm ? (
+                <button
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="rounded-lg border border-red-600/60 bg-red-950/40 px-4 py-2 text-sm text-red-400 transition hover:bg-red-900/60 hover:text-red-300"
+                >
+                  Delete Group
+                </button>
+              ) : (
+                <div className="rounded-xl border border-red-600/60 bg-red-950/30 p-4 space-y-3">
+                  <p className="text-sm font-medium text-red-300">Delete "{selectedGroup.name}"?</p>
+                  <p className="text-xs text-red-400/80">
+                    This will remove all members from linked external groups (GitHub, Discord, etc.)
+                    via sync jobs, then permanently delete the group. This cannot be undone.
+                  </p>
+                  {deleteGroup.isError && (
+                    <p className="text-xs text-red-400">Delete failed. Please try again.</p>
+                  )}
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => deleteGroup.mutate(selectedGroup.id)}
+                      disabled={deleteGroup.isPending}
+                      className="flex-1 rounded-lg bg-red-700 py-2 text-sm font-medium text-white hover:bg-red-600 disabled:opacity-50"
+                    >
+                      {deleteGroup.isPending ? "Deleting…" : "Yes, delete"}
+                    </button>
+                    <button
+                      onClick={() => setShowDeleteConfirm(false)}
+                      className="flex-1 rounded-lg border border-slate-700 py-2 text-sm text-slate-300 hover:bg-slate-900"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>}
           </div>
         </div>
       )}

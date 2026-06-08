@@ -71,4 +71,5 @@ internal fun PolicySummaryRow.toGrt(ctx: viaduct.api.context.ExecutionContext): 
         .externalId(external_id)
         .permission(permission)
         .syncStatus(PolicySyncStatus.valueOf(sync_status))
+        .lastError(last_error)
         .build()

@@ -47,6 +47,15 @@ function normalizeGraphQLEndpoint(endpoint: string | undefined): string {
 
 const GRAPHQL_ENDPOINT = normalizeGraphQLEndpoint(import.meta.env.VITE_GRAPHQL_ENDPOINT);
 
+export class PermissionError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PermissionError";
+  }
+}
+
+const PERMISSION_PATTERNS = /admin required|does not have access|permission|forbidden|unauthorized|field.*undefined.*query|FieldUndefined/i;
+
 // Module-level impersonation override — set by ImpersonationContext
 let _impersonationToken: { accessToken: string; userId: string } | null = null;
 export function setImpersonationToken(token: { accessToken: string; userId: string } | null) {
@@ -141,7 +150,8 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
 
   if (result.errors) {
     console.error('[GraphQL] GraphQL errors:', result.errors);
-    throw new Error(result.errors[0]?.message || "GraphQL error");
+    const message = result.errors[0]?.message || "GraphQL error";
+    throw PERMISSION_PATTERNS.test(message) ? new PermissionError(message) : new Error(message);
   }
 
   console.log('[GraphQL] Request succeeded');
@@ -182,6 +192,16 @@ export const DELETE_USER = `
     deleteUser(input: {
       userId: $userId
     })
+  }
+`;
+
+export const INVITE_USER = `
+  mutation InviteUser($email: String!, $displayName: String) {
+    inviteUser(email: $email, displayName: $displayName) {
+      id
+      email
+      displayName
+    }
   }
 `;
 
@@ -356,6 +376,7 @@ export const GET_GROUPS_WITH_SUMMARY = `
         externalId
         permission
         syncStatus
+        lastError
       }
     }
   }
@@ -447,6 +468,22 @@ export const ADD_GROUP_MEMBER_VIAACCESS = `
 export const REMOVE_GROUP_MEMBER_VIAACCESS = `
   mutation RemoveGroupMemberViaAccess($groupId: ID!, $personId: ID!) {
     removeGroupMember(input: { groupId: $groupId, personId: $personId })
+  }
+`;
+
+export const MY_GROUPS = `
+  query MyGroups {
+    myGroups {
+      id
+      name
+      description
+    }
+  }
+`;
+
+export const DELETE_GROUP = `
+  mutation DeleteGroup($groupId: ID!) {
+    deleteGroup(groupId: $groupId)
   }
 `;
 
@@ -640,6 +677,31 @@ export const CREATE_GITHUB_TEAM_MEMBERSHIP = `
 export const DELETE_GITHUB_TEAM_MEMBERSHIP = `
   mutation DeleteGitHubTeamMembership($input: DeleteGitHubTeamMembershipInput!) {
     deleteGitHubTeamMembership(input: $input)
+  }
+`;
+
+export const GET_AVAILABLE_GITHUB_ORGS = `
+  query GetAvailableGitHubOrgs {
+    availableGitHubOrgs {
+      org
+      teams {
+        id
+        slug
+        name
+        description
+        membersCount
+      }
+    }
+  }
+`;
+
+export const REGISTER_GITHUB_ORG = `
+  mutation RegisterGitHubOrg($input: RegisterGitHubOrgInput!) {
+    registerGitHubOrg(input: $input) {
+      id
+      name
+      org
+    }
   }
 `;
 

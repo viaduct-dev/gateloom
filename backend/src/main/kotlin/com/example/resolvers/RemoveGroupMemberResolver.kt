@@ -8,10 +8,14 @@ import viaduct.api.resolver.Resolver
 class RemoveGroupMemberResolver(
     private val groupService: GroupService) : MutationResolvers.RemoveGroupMember() {
     override suspend fun resolve(ctx: Context): Boolean {
-        require(ctx.isAdmin) { "Admin required" }
-
         val input = ctx.arguments.input
         val groupId = input.groupId.internalID
+        val targetPersonId = input.personId.internalID
+
+        // Allow self-removal; otherwise require admin
+        val currentPerson = ctx.currentPerson()
+        val isSelf = currentPerson?.id == targetPersonId
+        require(ctx.isAdmin || isSelf) { "Admin required, or you may only remove yourself" }
 
         val affectedAssets = ctx.authenticatedClient.getExternalGroupsAffectedByGroup(groupId)
 

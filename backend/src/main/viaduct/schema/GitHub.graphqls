@@ -69,6 +69,12 @@ type OrgTeam @scope(to: ["github"]) {
   membersCount: Int!
 }
 
+"""A GitHub org configured in the server env, with its live teams."""
+type AvailableGitHubOrg @scope(to: ["github"]) {
+  org: String!
+  teams: [OrgTeam!]!
+}
+
 """Result of importing a GitHub team's members into a ViaAccess group."""
 type TeamImportSummary @scope(to: ["github"]) {
   groupId: String!
@@ -142,6 +148,9 @@ extend type Query @scope(to: ["github"]) {
 
   """List all teams in the GitHub org from the live GitHub API."""
   orgTeams: [OrgTeam!]! @resolver
+
+  """List all configured GitHub orgs with their live teams."""
+  availableGitHubOrgs: [AvailableGitHubOrg!]! @resolver
 }
 
 extend type Mutation @scope(to: ["github"]) {

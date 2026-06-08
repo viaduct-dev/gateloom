@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.AuthenticatedSupabaseClient
 import com.example.GraphQLRequestContext
 import com.example.config.RequestContext
+import com.example.services.PersonEntity
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.context.ExecutionContext
@@ -30,7 +31,7 @@ val ExecutionContext.graphQLContext: GraphQLRequestContext
     get() = requestContextInternal.graphQLContext
 
 /**
- * Extension property to get the current user ID.
+ * Extension property to get the current user's Supabase auth UUID.
  * Usage in resolvers: ctx.userId
  */
 val ExecutionContext.userId: String
@@ -42,6 +43,26 @@ val ExecutionContext.userId: String
  */
 val ExecutionContext.isAdmin: Boolean
     get() = requestContextInternal.graphQLContext.isAdmin
+
+/**
+ * Fetches the Person record for the currently authenticated user.
+ * Returns null if the user has no linked person (e.g. freshly created auth account).
+ * Result is cached on the RequestContext for the lifetime of the request.
+ * Usage in resolvers: val person = ctx.currentPerson()
+ */
+suspend fun ExecutionContext.currentPerson(): PersonEntity? {
+    val rc = requestContextInternal
+    rc.cachedCurrentPerson?.let { return it }
+    val person = authenticatedClient.getPersonsByAuthUserId(listOf(userId)).firstOrNull()
+    rc.cachedCurrentPerson = person
+    return person
+}
+
+/**
+ * Like currentPerson() but throws if no person is found.
+ */
+suspend fun ExecutionContext.requireCurrentPerson(): PersonEntity =
+    currentPerson() ?: error("No person record found for current user")
 
 /**
  * Convenience extension to enforce a tenant permission check within a resolver.

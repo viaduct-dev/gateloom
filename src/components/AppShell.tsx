@@ -1,10 +1,21 @@
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/pages/Dashboard";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
+
+const GET_MY_ONBOARDING_STATUS = `
+  query MyOnboardingStatus {
+    myOnboardingRequest {
+      id
+      status
+      submittedAt
+    }
+  }
+`;
 
 const NAV = [
   { to: "/", label: "Dashboard" },
@@ -21,9 +32,15 @@ export default function AppShell() {
     queryKey: ["groups"],
     queryFn: () => executeGraphQL<{ groups: any[] }>(GET_GROUPS_WITH_SUMMARY),
     enabled: !!session,
-    refetchInterval: 30_000,
   });
   const health = computeSyncHealth(groupsData?.groups ?? []);
+
+  const { data: onboardingStatus, isLoading: checkingOnboarding } = useQuery({
+    queryKey: ["myOnboardingStatus"],
+    queryFn: () => executeGraphQL<{ myOnboardingRequest: { id: string; status: string; submittedAt?: string } | null }>(GET_MY_ONBOARDING_STATUS),
+    enabled: !!session,
+    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+  });
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -43,13 +60,40 @@ export default function AppShell() {
     navigate("/auth");
   };
 
+  const { impersonation } = useImpersonation();
+
+  const { data: myPersonData } = useQuery({
+    queryKey: ["myPerson"],
+    queryFn: () => executeGraphQL<{ myPerson: { displayName?: string; email?: string } | null }>(`query { myPerson { displayName email } }`),
+    enabled: !!session,
+  });
+
   if (!session) return null;
 
-  const displayName =
-    session.user.user_metadata?.user_name ??
-    session.user.user_metadata?.name ??
+  // Gate: redirect to /onboard if the user has an incomplete onboarding request.
+  // - No submittedAt → invited but hasn't filled in their profile yet
+  // - status REJECTED → admin rejected, needs to resubmit
+  // Don't gate admins (they created the invites and should never be locked out).
+  const onboarding = onboardingStatus?.myOnboardingRequest;
+  const needsOnboarding = !checkingOnboarding &&
+    onboarding != null &&
+    !session.user.app_metadata?.is_admin &&
+    (onboarding.submittedAt == null || onboarding.status === "REJECTED");
+
+  if (needsOnboarding) {
+    navigate("/onboard", { replace: true });
+    return null;
+  }
+
+  const realName =
+    myPersonData?.myPerson?.displayName ??
+    myPersonData?.myPerson?.email ??
     session.user.email ??
     session.user.id;
+
+  const displayName = impersonation
+    ? `${impersonation.displayName} (as)`
+    : realName;
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
@@ -117,7 +161,20 @@ export default function AppShell() {
           </div>
 
           <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3">
-            <span className="truncate text-sm text-slate-300">{displayName}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <Link
+                to="/my-groups"
+                title="My groups"
+                className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
+                  <rect x="1" y="3" width="14" height="1.5" rx="0.75" />
+                  <rect x="1" y="7.25" width="14" height="1.5" rx="0.75" />
+                  <rect x="1" y="11.5" width="14" height="1.5" rx="0.75" />
+                </svg>
+              </Link>
+              <span className="truncate text-sm text-slate-300">{displayName}</span>
+            </div>
             <button
               onClick={handleSignOut}
               className="ml-2 shrink-0 text-sm text-slate-400 transition hover:text-red-400"

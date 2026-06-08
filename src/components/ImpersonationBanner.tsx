@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { setImpersonationToken } from "@/lib/graphql";
 import { useQueryClient } from "@tanstack/react-query";
@@ -6,8 +6,10 @@ import { useQueryClient } from "@tanstack/react-query";
 export default function ImpersonationBanner() {
   const { impersonation, stopImpersonation } = useImpersonation();
   const queryClient = useQueryClient();
+  const prevImpersonation = useRef(impersonation);
 
   useEffect(() => {
+    // Sync module-level token on every render (including initial mount after reload)
     if (impersonation) {
       setImpersonationToken({
         accessToken: impersonation.accessToken,
@@ -16,8 +18,11 @@ export default function ImpersonationBanner() {
     } else {
       setImpersonationToken(null);
     }
-    // Invalidate all queries so they re-fetch with the new identity
-    queryClient.invalidateQueries();
+    // Only invalidate queries when impersonation actually changes (not on unrelated re-renders)
+    if (prevImpersonation.current !== impersonation) {
+      queryClient.invalidateQueries();
+      prevImpersonation.current = impersonation;
+    }
   }, [impersonation, queryClient]);
 
   if (!impersonation) return null;

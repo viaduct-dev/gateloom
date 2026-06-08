@@ -421,6 +421,59 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString(response.bodyAsText())
     }
 
+    suspend fun getGroupMembershipsForPerson(personId: String): List<com.example.services.GroupMemberEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("person_id", "eq.$personId")
+            parameter("select", "*")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    /**
+     * Hard-delete a group and all its dependent rows, respecting ON DELETE RESTRICT FKs.
+     * Deletion order: external memberships → policies → group_members → group
+     */
+    suspend fun deleteGroupAndDependencies(groupId: String) {
+        // Delete all external membership tables (they reference policies)
+        for (table in listOf(
+            "github_team_memberships", "github_org_memberships",
+            "discord_org_memberships", "google_org_memberships", "asana_project_memberships"
+        )) {
+            httpClient.delete("$supabaseUrl/rest/v1/$table") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("group_id", "eq.$groupId")
+            }
+        }
+        // Delete policies (referenced by external memberships above)
+        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("group_id", "eq.$groupId")
+        }
+        // Delete tenant_asset_policies
+        httpClient.delete("$supabaseUrl/rest/v1/tenant_asset_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("group_id", "eq.$groupId")
+        }
+        // Delete access_requests
+        httpClient.delete("$supabaseUrl/rest/v1/access_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("group_id", "eq.$groupId")
+        }
+        // group_members cascade automatically via ON DELETE CASCADE on group_id FK
+        // Finally delete the group itself
+        httpClient.delete("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$groupId")
+        }
+    }
+
     suspend fun addGroupMember(groupId: String, personId: String): com.example.services.GroupMemberEntity {
         val input = com.example.services.AddMemberInput(group_id = groupId, person_id = personId)
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/group_members") {
@@ -503,6 +556,39 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
     }
 
+    suspend fun upsertPersonByEmail(email: String, displayName: String): com.example.services.PersonEntity {
+        // Check if a person already exists for this email
+        val existing: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("email", "eq.$email")
+            parameter("select", "*")
+            parameter("limit", "1")
+        }
+        val existingList = json.decodeFromString<List<com.example.services.PersonEntity>>(existing.bodyAsText())
+        if (existingList.isNotEmpty()) {
+            // Update display_name if provided
+            val patch: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                header("Prefer", "return=representation")
+                contentType(ContentType.Application.Json)
+                parameter("id", "eq.${existingList.first().id}")
+                setBody("""{"display_name":${json.encodeToString(displayName)}}""")
+            }
+            return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.bodyAsText()).first()
+        }
+        val body = """{"display_name":${json.encodeToString(displayName)},"email":${json.encodeToString(email)}}"""
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+    }
+
     suspend fun createPerson(displayName: String, email: String?): com.example.services.PersonEntity {
         val body = buildString {
             append("{\"display_name\":${json.encodeToString(displayName)}")
@@ -539,6 +625,8 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun deletePerson(personId: String): Boolean {
+        // Dependent rows (group_members, external_identities, onboarding_requests)
+        // are handled by ON DELETE CASCADE on their person_id FK.
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -1413,6 +1501,7 @@ class AuthenticatedSupabaseClient(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation,resolution=merge-duplicates")
             contentType(ContentType.Application.Json)
+            parameter("on_conflict", "provider,external_user_id")
             setBody(body)
         }
         return json.decodeFromString<List<com.example.services.ExternalIdentityEntity>>(response.bodyAsText()).first()
@@ -1424,7 +1513,7 @@ class AuthenticatedSupabaseClient(
 
     suspend fun getPolicySummaryForGroups(groupIds: List<String>): Map<String, List<com.example.services.PolicySummaryRow>> {
         if (groupIds.isEmpty()) return emptyMap()
-        val result = groupIds.associateWith { mutableListOf<com.example.services.PolicySummaryRow>() }
+        val result = groupIds.associateWithTo(mutableMapOf()) { mutableListOf<com.example.services.PolicySummaryRow>() }
 
         @Serializable
         data class MembershipWithGroup(
@@ -1492,6 +1581,42 @@ class AuthenticatedSupabaseClient(
                 id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
                 external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
+        }
+
+        // Enrich non-healthy rows with the last_error from the most recent failed/blocked sync job
+        val allRows = result.values.flatten()
+        val unhealthyEgIds = allRows
+            .filter { it.sync_status != "HEALTHY" }
+            .map { it.external_group_id }
+            .distinct()
+
+        if (unhealthyEgIds.isNotEmpty()) {
+            @Serializable
+            data class SyncJobError(
+                val external_group_id: String,
+                val last_error: String? = null,
+            )
+            val egIdList = unhealthyEgIds.joinToString(",") { "\"$it\"" }
+            val syncJobResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "external_group_id,last_error")
+                parameter("external_group_id", "in.($egIdList)")
+                parameter("status", "in.(BLOCKED,FAILED,EXHAUSTED)")
+                parameter("order", "created_at.desc")
+            }
+            val lastErrors = json.decodeFromString<List<SyncJobError>>(syncJobResponse.bodyAsText())
+                .groupBy { it.external_group_id }
+                .mapValues { (_, jobs) -> jobs.firstOrNull()?.last_error }
+
+            // Rebuild result with last_error populated
+            for ((groupId, rows) in result) {
+                result[groupId] = rows.map { row ->
+                    if (row.sync_status != "HEALTHY") {
+                        row.copy(last_error = lastErrors[row.external_group_id])
+                    } else row
+                }.toMutableList()
+            }
         }
 
         return result
@@ -1958,5 +2083,136 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<kotlinx.serialization.json.JsonObject>(body)["id"]
             ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
             ?: error("Failed to create user: $body")
+    }
+
+    // -------------------------------------------------------------------------
+    // ViaAccess: Onboarding requests
+    // -------------------------------------------------------------------------
+
+    suspend fun createOnboardingRequest(personId: String): com.example.services.OnboardingRequestEntity {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/onboarding_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"person_id":"$personId"}""")
+        }
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun updateOnboardingRequest(id: String, body: String): com.example.services.OnboardingRequestEntity {
+        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/onboarding_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            parameter("id", "eq.$id")
+            setBody(body)
+        }
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun getOnboardingRequestsByStatus(status: String): List<com.example.services.OnboardingRequestEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("status", "eq.$status")
+            parameter("select", "*")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun getOnboardingRequestByPerson(personId: String): com.example.services.OnboardingRequestEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("person_id", "eq.$personId")
+            parameter("select", "*")
+            parameter("limit", "1")
+        }
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun getOnboardingRequestById(id: String): com.example.services.OnboardingRequestEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+            parameter("select", "*")
+        }
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun createAuthUserForPerson(email: String, personId: String, serviceRoleKey: String) {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/users") {
+            header("Authorization", "Bearer $serviceRoleKey")
+            header("apikey", serviceRoleKey)
+            contentType(ContentType.Application.Json)
+            setBody("""{"email":"$email","email_confirm":true,"app_metadata":{"is_admin":false}}""")
+        }
+        val body = response.bodyAsText()
+        val authId = json.decodeFromString<kotlinx.serialization.json.JsonObject>(body)["id"]
+            ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            ?: return // user may already exist
+
+        // The create_person_for_new_user trigger fires and creates a blank person for this auth user.
+        // Delete that blank so the unique constraint on auth_user_id doesn't block linking the real person.
+        httpClient.delete("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $serviceRoleKey")
+            header("apikey", serviceRoleKey)
+            parameter("auth_user_id", "eq.$authId")
+            parameter("id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
+        }
+
+        // Link the real person to this auth user
+        httpClient.patch("$supabaseUrl/rest/v1/persons") {
+            header("Authorization", "Bearer $serviceRoleKey")
+            header("apikey", serviceRoleKey)
+            contentType(ContentType.Application.Json)
+            parameter("id", "eq.$personId")
+            setBody("""{"auth_user_id":"$authId"}""")
+        }
+    }
+
+    suspend fun sendMagicLinkInvite(email: String, redirectTo: String, serviceRoleKey: String, anonKey: String) {
+        val mailerApiUrl = System.getenv("MAILER_API_URL")
+
+        if (mailerApiUrl != null) {
+            // Dev mode: Supabase's internal URLs aren't reachable externally, so we
+            // generate the link ourselves, rewrite the host to the public proxy URL,
+            // and send the email via the configured mailer (Mailpit in local dev).
+            val resp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/generate_link") {
+                header("Authorization", "Bearer $serviceRoleKey")
+                header("apikey", serviceRoleKey)
+                contentType(ContentType.Application.Json)
+                setBody("""{"type":"magiclink","email":"$email","redirect_to":"$redirectTo"}""")
+            }
+            val obj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(resp.bodyAsText())
+            val actionLink = (obj["action_link"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                ?: return
+
+            val publicUrl = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
+            val publicLink = actionLink
+                .replace("http://127.0.0.1:54321", publicUrl)
+                .replace("http://localhost:54321", publicUrl)
+
+            val fromEmail = System.getenv("SMTP_FROM") ?: "noreply@viaaccess.dev"
+            try {
+                httpClient.post(mailerApiUrl) {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"from":{"Email":"$fromEmail","Name":"ViaAccess"},"to":[{"Email":"$email"}],"subject":"Your ViaAccess Magic Link","text":"Click the link below to sign in to ViaAccess:\n\n$publicLink\n\nThis link expires in 1 hour."}""")
+                }
+            } catch (e: Exception) {
+                org.slf4j.LoggerFactory.getLogger("sendMagicLinkInvite")
+                    .warn("Failed to send magic link email to $email: ${e.message}")
+            }
+        } else {
+            // Production mode: Supabase handles email delivery with the correct URLs.
+            httpClient.post("$supabaseUrl/auth/v1/otp") {
+                header("apikey", anonKey)
+                contentType(ContentType.Application.Json)
+                setBody("""{"email":"$email","create_user":false,"options":{"redirect_to":"$redirectTo"}}""")
+            }
+        }
     }
 }
