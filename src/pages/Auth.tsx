@@ -31,7 +31,7 @@ export default function Auth() {
             V
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">ViaAccess</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Gateloom</h1>
             <p className="text-sm text-slate-400">Identity orchestration</p>
           </div>
         </div>

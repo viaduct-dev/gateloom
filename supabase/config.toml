@@ -1,10 +1,6 @@
 # Supabase Local Development Configuration
 # For production setup, see: https://supabase.com/dashboard → Authentication → Providers
 
-# Explicit project_id ensures containers are named supabase_*_viaaccess-main
-# regardless of which directory supabase CLI is run from.
-project_id = "viaaccess-main"
-
 [api]
 enabled = true
 port = 54321

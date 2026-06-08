@@ -48,33 +48,63 @@ fi
 """
 
 [tasks.supabase-start]
-description = "Start dev Supabase (supabase/ dir) and expose Mailpit SMTP port to host"
+description = "Start dev Supabase (supabase/ dir) with OAuth secrets from .env.local"
 depends = ["podman-start"]
 run = """
-# Always scoped to the dev project directory — never touches test instance
-supabase start --workdir "$(pwd)/supabase"
-# Expose Mailpit's SMTP port (1025) to the host so the backend can send email via SMTP.
-# Supabase CLI doesn't support this via config.toml, so we handle it post-start.
-MAILPIT_CONTAINER="supabase_inbucket_viaaccess-main"
-if podman inspect "$MAILPIT_CONTAINER" >/dev/null 2>&1; then
-  # Check if port 1025 is already forwarded
-  if ! lsof -i :1025 >/dev/null 2>&1; then
-    echo "Exposing Mailpit SMTP port 1025 to host..."
-    # Get Mailpit container image and config
-    MAILPIT_IMAGE=$(podman inspect "$MAILPIT_CONTAINER" --format '{{.ImageName}}' 2>/dev/null)
-    MAILPIT_ENVS=$(podman inspect "$MAILPIT_CONTAINER" --format '{{range .Config.Env}}-e {{.}} {{end}}' 2>/dev/null)
-    # Stop and recreate with SMTP port exposed
-    podman stop "$MAILPIT_CONTAINER" 2>/dev/null || true
-    podman rm "$MAILPIT_CONTAINER" 2>/dev/null || true
-    podman run -d --name "$MAILPIT_CONTAINER" \
-      --network supabase_network_viaaccess-main \
-      -p 54324:8025 \
-      -p 1025:1025 \
-      $MAILPIT_ENVS \
-      "$MAILPIT_IMAGE" 2>/dev/null && echo "Mailpit SMTP now available at localhost:1025" || echo "Note: Could not expose SMTP port (may already be running)"
-  else
-    echo "Mailpit SMTP port already exposed on :1025"
-  fi
+# Use supabase-go directly (supabase shim has a known path issue)
+SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
+if [ ! -x "$SUPABASE_GO" ]; then
+  echo "supabase-go not found at $SUPABASE_GO — run mise install first"
+  exit 1
+fi
+# DOCKER_HOST must be set for supabase-go to find Podman containers
+DOCKER_HOST="$(bash .mise/scripts/get-podman-socket.sh 2>/dev/null)"
+# If the script returned a path that doesn't exist, find the real socket
+if ! [ -S "${DOCKER_HOST#unix://}" ] 2>/dev/null; then
+  # Try common locations
+  for sock in /tmp/claude-501/podman/podman-machine-default-api.sock /tmp/podman/podman-machine-default-api.sock; do
+    if [ -S "$sock" ]; then DOCKER_HOST="unix://$sock"; break; fi
+  done
+fi
+export DOCKER_HOST
+echo "Using DOCKER_HOST: $DOCKER_HOST"
+# Start Supabase — env vars from .env.local (loaded by mise [env]) are passed automatically
+# This means GITHUB_OAUTH_SECRET, DISCORD_CLIENT_ID etc. are available to GoTrue
+$SUPABASE_GO start --workdir "$(pwd)/supabase" --exclude vector,logflare
+# Patch the auth container with correct OAuth env vars.
+# The supabase CLI ignores [auth.external] config when restoring from volumes,
+# so we recreate the container with the correct env vars explicitly.
+GOTRUE_IMAGE=$(podman inspect supabase_auth_supabase --format '{{.Image}}' 2>/dev/null || echo "public.ecr.aws/supabase/gotrue:v2.189.0")
+GOTRUE_NETWORK=$(podman inspect supabase_auth_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(list(d[0]['NetworkSettings']['Networks'].keys())[0])" 2>/dev/null || echo "supabase_network_supabase")
+ENV_FILE=$(mktemp)
+podman inspect supabase_auth_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); [print(e) for e in d[0]['Config']['Env']]" >> "$ENV_FILE" 2>/dev/null
+cat >> "$ENV_FILE" << ENVEOF
+GOTRUE_EXTERNAL_GITHUB_ENABLED=true
+GOTRUE_EXTERNAL_GITHUB_CLIENT_ID=Ov23liwFPuO95YlqL368
+GOTRUE_EXTERNAL_GITHUB_SECRET=${GITHUB_OAUTH_SECRET}
+GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback
+GOTRUE_EXTERNAL_DISCORD_ENABLED=true
+GOTRUE_EXTERNAL_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
+GOTRUE_EXTERNAL_DISCORD_SECRET=${DISCORD_CLIENT_SECRET}
+GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback
+GOTRUE_SITE_URL=https://veneering-unbitten-hemstitch.ngrok-free.dev
+API_EXTERNAL_URL=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1
+GOTRUE_URI_ALLOW_LIST=https://veneering-unbitten-hemstitch.ngrok-free.dev,http://localhost:5173
+ENVEOF
+podman stop supabase_auth_supabase 2>/dev/null && podman rm supabase_auth_supabase 2>/dev/null
+podman run -d --name supabase_auth_supabase --network "$GOTRUE_NETWORK" --env-file "$ENV_FILE" "$GOTRUE_IMAGE" auth
+rm "$ENV_FILE"
+echo "Auth container patched with OAuth providers"
+# Expose Mailpit SMTP port 1025 to host (needed for Jakarta Mail SMTP sending)
+MAILPIT_CONTAINER="supabase_inbucket_supabase"
+if ! lsof -i :1025 >/dev/null 2>&1; then
+  podman stop "$MAILPIT_CONTAINER" 2>/dev/null || true
+  podman rm "$MAILPIT_CONTAINER" 2>/dev/null || true
+  podman run -d --name "$MAILPIT_CONTAINER" \
+    --network supabase_network_supabase \
+    -e MP_SMTP_DISABLE_RDNS=true \
+    -p 54324:8025 -p 1025:1025 \
+    "public.ecr.aws/supabase/mailpit:v1.22.3" 2>/dev/null && echo "Mailpit SMTP now available at localhost:1025"
 fi
 """
 
@@ -140,6 +170,7 @@ description = "Stop dev services (NEVER stops test Supabase — use test-supabas
 run = """
 echo "Stopping Supabase dev instance..."
 supabase stop --workdir "$(pwd)/supabase"
+# NOTE: no --no-backup — that would delete all data volumes!
 echo "Stopping Podman..."
 podman machine stop
 """

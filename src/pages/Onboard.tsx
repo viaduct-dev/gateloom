@@ -117,7 +117,7 @@ export default function Onboard() {
           <h1 className="text-2xl font-bold">Waiting for approval</h1>
           <p className="mt-3 text-slate-400">
             Your profile has been submitted and is pending review by an admin.
-            You'll be able to access ViaAccess once they approve it.
+            You'll be able to access Gateloom once they approve it.
           </p>
           <button
             onClick={signOut}
@@ -136,7 +136,7 @@ export default function Onboard() {
         <div className="mb-8">
           <div className="mb-4 flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold">V</div>
-            <h1 className="text-3xl font-bold">Welcome to ViaAccess</h1>
+            <h1 className="text-3xl font-bold">Welcome to Gateloom</h1>
           </div>
           {existing?.status === "REJECTED" && (
             <div className="mb-4 rounded-2xl border border-red-900/50 bg-red-950/20 p-4 text-sm text-red-400">

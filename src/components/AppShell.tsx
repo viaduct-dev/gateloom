@@ -103,8 +103,8 @@ export default function AppShell() {
             V
           </div>
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">ViaAccess</h1>
-            <p className="text-sm text-slate-400">Identity orchestration</p>
+            <h1 className="text-2xl font-bold tracking-tight">Gateloom</h1>
+            <p className="text-sm text-slate-400">Federated group membership management</p>
           </div>
         </div>
 
@@ -190,10 +190,10 @@ export default function AppShell() {
           <div className="flex items-center justify-between px-10 py-6">
             <div>
               <h2 className="text-3xl font-bold tracking-tight">
-                Identity Control Plane
+                Gateloom
               </h2>
               <p className="mt-2 text-slate-400">
-                Centralized onboarding, permissions, and cross-platform synchronization.
+                Federated group membership across GitHub, Discord, and Google Workspace.
               </p>
             </div>
           </div>
