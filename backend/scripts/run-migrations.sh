@@ -40,9 +40,14 @@ if [ -z "$DATABASE_URL" ]; then
         fi
 
         if [ -n "$PROJECT_REF" ] && [ "$PROJECT_REF" != "$SUPABASE_URL" ]; then
-            # Construct database URL using Supabase's direct connection
-            # Format: postgresql://postgres.[ref]:[key]@db.[ref].supabase.co:5432/postgres
-            DATABASE_URL="postgresql://postgres.${PROJECT_REF}:${SUPABASE_SECRET}@db.${PROJECT_REF}.supabase.co:5432/postgres"
+            # Use SUPABASE_DB_PASSWORD (postgres user password) for direct DB connection.
+            # The service role JWT is NOT a valid postgres password.
+            DB_PASS="${SUPABASE_DB_PASSWORD}"
+            if [ -z "$DB_PASS" ]; then
+                echo "[Migrations] SUPABASE_DB_PASSWORD not set — skipping migrations"
+                exit 0
+            fi
+            DATABASE_URL="postgresql://postgres.${PROJECT_REF}:${DB_PASS}@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
             echo "[Migrations] Constructed database URL from Supabase credentials"
         else
             echo "[Migrations] Could not extract project ref from credentials"
