@@ -1501,7 +1501,7 @@ class AuthenticatedSupabaseClient(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation,resolution=merge-duplicates")
             contentType(ContentType.Application.Json)
-            parameter("on_conflict", "provider,external_user_id")
+            parameter("on_conflict", "person_id,provider")
             setBody(body)
         }
         return json.decodeFromString<List<com.example.services.ExternalIdentityEntity>>(response.bodyAsText()).first()
