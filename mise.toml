@@ -3,6 +3,7 @@ java = "21"
 podman = "latest"
 "ubi:supabase/cli" = { version = "2.104.0", exe = "supabase" }
 "ubi:cloudflare/cloudflared" = { version = "latest", exe = "cloudflared" }
+"pipx:render-cli" = "latest"
 # ngrok is installed by `mise run tunnel-setup` into ~/.local/bin/ngrok (not in mise registry)
 
 [env]
