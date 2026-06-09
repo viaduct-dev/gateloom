@@ -37,6 +37,7 @@ supabase/.temp/
 .env
 .env.local
 .env.*.local
+.env.render
 
 # Editor directories and files
 .vscode/*
