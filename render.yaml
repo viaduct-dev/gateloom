@@ -15,9 +15,8 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .  # Root context to access schema/migrations
-    # Runs migrations against the hosted Supabase after each deploy,
-    # before traffic is switched to the new instance.
-    preDeployCommand: /app/scripts/run-migrations.sh
+    # Migrations run inside the container via entrypoint.sh before CRaC restore.
+    # (preDeployCommand is not supported for Docker services on Render)
     plan: free
     envVars:
       # ── Supabase ──────────────────────────────────────────────────────────
