@@ -23,7 +23,7 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.http.content.*
-import io.ktor.server.plugins.cors.routing.CORS
+import io.ktor.server.application.ApplicationCallPipeline
 import org.koin.core.Koin
 import org.slf4j.event.Level
 import viaduct.service.api.ExecutionInput as ViaductExecutionInput
@@ -144,58 +144,36 @@ fun Application.configureApplication(
         }
     }
 
-    // Install CORS plugin EARLY - must be before auth plugin to handle error responses
-    // CORS headers need to be added to ALL responses, including 401 errors from auth
-    if (pluginOrNull(CORS) == null) {
-        install(CORS) {
-            allowMethod(HttpMethod.Options)
-            allowMethod(HttpMethod.Post)
-            allowMethod(HttpMethod.Get)
-            allowHeader(HttpHeaders.Authorization)
-            allowHeader(HttpHeaders.ContentType)
-            allowHeader("X-User-Id")
+    // Dynamic CORS interceptor — reads ALLOWED_ORIGINS at request time so that
+    // the env var is not frozen into the CRaC checkpoint.
+    intercept(ApplicationCallPipeline.Plugins) {
+        val origin = call.request.headers["Origin"] ?: return@intercept
 
-            // Use environment-based configuration for security
-            // In production, set ALLOWED_ORIGINS to comma-separated list of allowed origins
-            // Supports: full URLs (https://example.com), hostnames (example.com), or host:port
-            val allowedOrigins = System.getenv("ALLOWED_ORIGINS")
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                ?: listOf("http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:5174", "http://127.0.0.1:5174")
+        val allowedOrigins = System.getenv("ALLOWED_ORIGINS")
+            ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
+            ?: listOf("http://localhost:5173", "http://127.0.0.1:5173",
+                      "http://localhost:5174", "http://127.0.0.1:5174")
 
-            allowedOrigins.forEach { origin ->
-                try {
-                    // Handle different formats:
-                    // - Full URL: https://example.com or http://localhost:5173
-                    // - Hostname only: example.onrender.com (from Render's fromService)
-                    // - Host:port: example.com:443
-                    // - Render service name only: viaduct-frontend (append .onrender.com)
-                    val expandedOrigin = when {
-                        origin.startsWith("http://") || origin.startsWith("https://") -> origin
-                        origin.contains(".") -> origin  // Already has domain
-                        origin.contains(":") -> origin  // host:port format
-                        else -> "$origin.onrender.com"  // Render service name, append domain
-                    }
-                    val normalizedOrigin = when {
-                        expandedOrigin.startsWith("http://") || expandedOrigin.startsWith("https://") -> expandedOrigin
-                        expandedOrigin.contains(":") -> "https://$expandedOrigin"  // host:port format
-                        else -> "https://$expandedOrigin"  // hostname only, assume HTTPS
-                    }
-
-                    val uri = java.net.URI(normalizedOrigin)
-                    val host = if (uri.port != -1 && uri.port != 443 && uri.port != 80) {
-                        "${uri.host}:${uri.port}"
-                    } else {
-                        uri.host
-                    }
-                    val scheme = uri.scheme
-                    allowHost(host, schemes = listOf(scheme))
-                    logger.info("CORS: Allowing origin $scheme://$host")
-                } catch (e: Exception) {
-                    logger.warn("CORS: Failed to parse origin '$origin': ${e.message}")
-                }
+        val normalizedAllowed = allowedOrigins.map { raw ->
+            when {
+                raw.startsWith("http://") || raw.startsWith("https://") -> raw.trimEnd('/')
+                raw.contains(".") -> "https://${raw.trimEnd('/')}"
+                raw.contains(":") -> "https://${raw.trimEnd('/')}"
+                else -> "https://${raw.trimEnd('/')}.onrender.com"
             }
+        }
+
+        if (origin.trimEnd('/') !in normalizedAllowed) return@intercept
+
+        call.response.header("Access-Control-Allow-Origin", origin)
+        call.response.header("Access-Control-Allow-Credentials", "true")
+        call.response.header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-User-Id")
+        call.response.header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        call.response.header("Access-Control-Max-Age", "86400")
+
+        if (call.request.local.method == HttpMethod.Options) {
+            call.respond(HttpStatusCode.OK)
+            finish()
         }
     }
 
