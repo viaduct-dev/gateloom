@@ -27,11 +27,15 @@ fun startSyncWorker(
     discordSyncExecutor: DiscordSyncExecutor? = null,
     googleSyncExecutor: GoogleSyncExecutor? = null,
 ) {
+    val serviceClient = supabaseService.createServiceClient(httpClient) ?: run {
+        log.warn("SyncWorker: SUPABASE_SERVICE_ROLE_KEY not set or equals anon key, not starting")
+        return
+    }
     CoroutineScope(Dispatchers.IO).launch {
         log.info("SyncWorker started (poll interval ${POLL_INTERVAL_MS}ms)")
         while (true) {
             try {
-                drainOnce(supabaseService, httpClient, githubSyncExecutor, discordSyncExecutor, googleSyncExecutor)
+                drainOnce(serviceClient, githubSyncExecutor, discordSyncExecutor, googleSyncExecutor)
             } catch (e: Exception) {
                 log.error("SyncWorker poll error: ${e.message}", e)
             }
@@ -41,16 +45,11 @@ fun startSyncWorker(
 }
 
 private suspend fun drainOnce(
-    supabaseService: SupabaseService,
-    httpClient: HttpClient,
+    serviceClient: com.example.AuthenticatedSupabaseClient,
     githubSyncExecutor: GitHubSyncExecutor?,
     discordSyncExecutor: DiscordSyncExecutor? = null,
     googleSyncExecutor: GoogleSyncExecutor? = null,
 ) {
-    val serviceClient = supabaseService.createServiceClient(httpClient) ?: run {
-        log.warn("SyncWorker: SUPABASE_SERVICE_ROLE_KEY not set or equals anon key, skipping poll")
-        return
-    }
     val job = serviceClient.claimNextSyncJob() ?: return
 
     log.info("SyncWorker claimed job ${job.id} (${job.action}, external_group ${job.external_group_id}, type ${job.group_type}, attempt ${job.attempt_count})")
