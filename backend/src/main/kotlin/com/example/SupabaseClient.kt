@@ -105,9 +105,10 @@ open class SupabaseService(
     val supabaseUrl: String,
     val supabaseKey: String,
     private val httpClient: HttpClient,
-    val serviceRoleKey: String = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey,
-    val publicSupabaseUrl: String = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
 ) {
+    // Read at first use (not at construction) so CRaC restore picks up runtime env vars.
+    val serviceRoleKey: String get() = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey
+    val publicSupabaseUrl: String get() = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
     // Admin client for token verification only
     // Uses the shared HttpClient injected from Koin for connection pooling
     // Lazy-initialized to avoid opening HTTP connections at construction time (CRaC-safe)
