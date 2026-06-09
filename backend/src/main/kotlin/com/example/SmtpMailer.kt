@@ -39,6 +39,9 @@ object SmtpMailer {
             val props = Properties().apply {
                 put("mail.smtp.host", host)
                 put("mail.smtp.port", port)
+                put("mail.smtp.connectiontimeout", "10000")
+                put("mail.smtp.timeout", "10000")
+                put("mail.smtp.writetimeout", "10000")
                 if (user != null) {
                     put("mail.smtp.auth", "true")
                     put("mail.smtp.starttls.enable", "true")
