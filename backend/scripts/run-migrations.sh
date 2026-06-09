@@ -28,8 +28,11 @@ extract_project_ref() {
 # Construct DATABASE_URL from Supabase credentials if not explicitly set
 if [ -z "$DATABASE_URL" ]; then
     if [ -n "$SUPABASE_SECRET" ]; then
-        # Try to get project ref from explicit URL first, then from the publishable key
-        if [ -n "$SUPABASE_URL" ]; then
+        # Prefer SUPABASE_PROJECT_ID directly, then fall back to extracting from URL or anon key
+        if [ -n "$SUPABASE_PROJECT_ID" ]; then
+            PROJECT_REF="$SUPABASE_PROJECT_ID"
+            echo "[Migrations] Using project ref from SUPABASE_PROJECT_ID"
+        elif [ -n "$SUPABASE_URL" ]; then
             PROJECT_REF=$(echo "$SUPABASE_URL" | sed -E 's|https?://([^.]+)\.supabase\.co.*|\1|')
         elif [ -n "$SUPABASE_KEY" ]; then
             PROJECT_REF=$(extract_project_ref "$SUPABASE_KEY")
