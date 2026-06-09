@@ -106,8 +106,5 @@ RUN chmod +x /app/scripts/entrypoint.sh
 # Render injects PORT=10000 at runtime; the app reads it after CRaC restore.
 EXPOSE 10000
 
-# JVM options for container environment
-ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 --add-opens java.base/java.lang=ALL-UNNAMED"
-
 # Entrypoint runs migrations then restores from CRaC checkpoint
 CMD ["/app/scripts/entrypoint.sh"]

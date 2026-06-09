@@ -47,7 +47,7 @@ if [ -z "$DATABASE_URL" ]; then
                 echo "[Migrations] SUPABASE_DB_PASSWORD not set — skipping migrations"
                 exit 0
             fi
-            DATABASE_URL="postgresql://postgres.${PROJECT_REF}:${DB_PASS}@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
+            DATABASE_URL="postgresql://postgres:${DB_PASS}@db.${PROJECT_REF}.supabase.co:5432/postgres?sslmode=require"
             echo "[Migrations] Constructed database URL from Supabase credentials"
         else
             echo "[Migrations] Could not extract project ref from credentials"
