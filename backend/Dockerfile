@@ -106,5 +106,7 @@ RUN chmod +x /app/scripts/entrypoint.sh
 # Render injects PORT=10000 at runtime; the app reads it after CRaC restore.
 EXPOSE 10000
 
-# Entrypoint runs migrations then restores from CRaC checkpoint
-CMD ["/app/scripts/entrypoint.sh"]
+# Override any base image ENTRYPOINT so our script runs first.
+# The script runs migrations then execs the CRaC restore.
+ENTRYPOINT ["/app/scripts/entrypoint.sh"]
+CMD []
