@@ -124,7 +124,7 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
         "Content-Type": "application/json",
         "Authorization": `Bearer ${authToken}`,
         "X-User-Id": userId,
-        "ngrok-skip-browser-warning": "true",
+        ...(GRAPHQL_ENDPOINT.includes("ngrok") ? { "ngrok-skip-browser-warning": "true" } : {}),
       },
       body: JSON.stringify({
         query,
@@ -323,7 +323,6 @@ export async function fetchSupabaseConfig(): Promise<{ url: string; anonKey: str
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "ngrok-skip-browser-warning": "true",
     },
     body: JSON.stringify({
       query: GET_SUPABASE_CONFIG,
