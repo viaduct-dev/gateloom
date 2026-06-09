@@ -91,20 +91,21 @@ fun main() {
     cracInjector.delegate = KoinTenantCodeInjector(koin)
 
     val httpClient = koin.get<HttpClient>()
-    val discordSyncExecutor = com.example.sync.DiscordClient.fromEnv(httpClient)
-        ?.let { com.example.sync.DiscordSyncExecutor(it) }
-    val googleSyncExecutor = com.example.sync.GoogleWorkspaceClient.fromEnv(httpClient)
-        .takeIf { it.isNotEmpty() }
-        ?.let { com.example.sync.GoogleSyncExecutor(it) }
 
-    // Start the background sync worker that drains PENDING sync_jobs
-    startSyncWorker(
-        supabaseService = koin.get<SupabaseService>(),
-        httpClient = httpClient,
-        githubSyncExecutor = koin.getOrNull<GitHubSyncExecutor>(),
-        discordSyncExecutor = discordSyncExecutor,
-        googleSyncExecutor = googleSyncExecutor,
-    )
+    // Force class loading of all sync client classes into the heap before checkpoint.
+    // The classes are loaded here but no instances are created and no env vars are read.
+    // At restore time the sync worker is started fresh, reading runtime env vars.
+    @Suppress("UNUSED_EXPRESSION")
+    run {
+        com.example.sync.DiscordClient::class.java
+        com.example.sync.DiscordSyncExecutor::class.java
+        com.example.sync.GoogleWorkspaceClient::class.java
+        com.example.sync.GoogleSyncExecutor::class.java
+        com.example.sync.GitHubOrgClient::class.java
+        com.example.sync.GitHubSyncExecutor::class.java
+        com.example.sync.AsanaWorkspaceClient::class.java
+        com.example.SmtpMailer::class.java
+    }
 
     logger.info("Koin container initialized")
 
@@ -183,6 +184,20 @@ fun main() {
         // CracServer.afterRestore() has already started a new engine.
         logger.info("CRaC: Restored from checkpoint")
 
+        // Start sync worker after restore so it reads runtime env vars, not checkpoint-time values.
+        val discordSyncExecutor = com.example.sync.DiscordClient.fromEnv(httpClient)
+            ?.let { com.example.sync.DiscordSyncExecutor(it) }
+        val googleSyncExecutor = com.example.sync.GoogleWorkspaceClient.fromEnv(httpClient)
+            .takeIf { it.isNotEmpty() }
+            ?.let { com.example.sync.GoogleSyncExecutor(it) }
+        startSyncWorker(
+            supabaseService = koin.get<SupabaseService>(),
+            httpClient = httpClient,
+            githubSyncExecutor = koin.getOrNull<GitHubSyncExecutor>(),
+            discordSyncExecutor = discordSyncExecutor,
+            googleSyncExecutor = googleSyncExecutor,
+        )
+
         // Block main thread on the restored engine
         cracServer.blockUntilShutdown()
 
@@ -190,6 +205,19 @@ fun main() {
         // Non-CRaC path: start normally with blocking.
         // Used during local development (./gradlew run).
         logger.info("Starting Ktor server on port $port")
+
+        val discordSyncExecutor = com.example.sync.DiscordClient.fromEnv(httpClient)
+            ?.let { com.example.sync.DiscordSyncExecutor(it) }
+        val googleSyncExecutor = com.example.sync.GoogleWorkspaceClient.fromEnv(httpClient)
+            .takeIf { it.isNotEmpty() }
+            ?.let { com.example.sync.GoogleSyncExecutor(it) }
+        startSyncWorker(
+            supabaseService = koin.get<SupabaseService>(),
+            httpClient = httpClient,
+            githubSyncExecutor = koin.getOrNull<GitHubSyncExecutor>(),
+            discordSyncExecutor = discordSyncExecutor,
+            googleSyncExecutor = googleSyncExecutor,
+        )
 
         embeddedServer(CIO, port = port, host = "0.0.0.0") {
             configureApplication(

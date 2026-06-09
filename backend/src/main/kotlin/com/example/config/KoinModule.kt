@@ -45,11 +45,12 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupService)
     singleOf(::ViaAccessService)
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
-    single { GitHubSyncExecutor.fromEnv() }
-    single { GitHubOrgClient.fromEnv(get()) }
-    single { AsanaWorkspaceClient.fromEnv(get()) }
-    // DiscordClient exposed for resolvers that need live Discord API access
-    // Returns null if DISCORD_BOT_TOKEN is not set
+    // These are factories (not singletons) so that env vars are read at request
+    // time rather than at Koin init. This keeps CRaC checkpoints clean — no
+    // runtime credentials are frozen into the snapshot image.
+    factory<GitHubSyncExecutor?> { GitHubSyncExecutor.fromEnv() }
+    factory<GitHubOrgClient?> { GitHubOrgClient.fromEnv(get()) }
+    factory<AsanaWorkspaceClient?> { AsanaWorkspaceClient.fromEnv(get()) }
     factory<DiscordClient?> { DiscordClient.fromEnv(get()) }
 
     // Resolvers - Auth (public, no authentication required)

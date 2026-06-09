@@ -25,35 +25,35 @@ import java.util.Properties
 object SmtpMailer {
     private val log = LoggerFactory.getLogger(SmtpMailer::class.java)
 
-    private val host = System.getenv("SMTP_HOST") ?: "127.0.0.1"
-    private val port = System.getenv("SMTP_PORT") ?: "1025"
-    private val user = System.getenv("SMTP_USER")
-    private val pass = System.getenv("SMTP_PASS")
-    val from = System.getenv("SMTP_FROM") ?: "noreply@viaaccess.dev"
-
-    private val session: Session by lazy {
-        val props = Properties().apply {
-            put("mail.smtp.host", host)
-            put("mail.smtp.port", port)
-            if (user != null) {
-                put("mail.smtp.auth", "true")
-                put("mail.smtp.starttls.enable", "true")
-                put("mail.smtp.ssl.protocols", "TLSv1.2")
-            }
-        }
-        if (user != null && pass != null) {
-            Session.getInstance(props, object : Authenticator() {
-                override fun getPasswordAuthentication() = PasswordAuthentication(user, pass)
-            })
-        } else {
-            Session.getInstance(props)
-        }
-    }
-
+    // All config is read inside send() so that CRaC checkpoints don't freeze
+    // build-time values. Render injects SMTP_HOST/PORT/USER/PASS at container
+    // start, after restore — reading here would capture the wrong (or absent) values.
     fun send(to: String, subject: String, body: String) {
+        val host = System.getenv("SMTP_HOST") ?: "127.0.0.1"
+        val port = System.getenv("SMTP_PORT") ?: "1025"
+        val user = System.getenv("SMTP_USER")
+        val pass = System.getenv("SMTP_PASS")
+        val from = System.getenv("SMTP_FROM") ?: "noreply@gateloom.dev"
+
         try {
+            val props = Properties().apply {
+                put("mail.smtp.host", host)
+                put("mail.smtp.port", port)
+                if (user != null) {
+                    put("mail.smtp.auth", "true")
+                    put("mail.smtp.starttls.enable", "true")
+                    put("mail.smtp.ssl.protocols", "TLSv1.2")
+                }
+            }
+            val session = if (user != null && pass != null) {
+                Session.getInstance(props, object : Authenticator() {
+                    override fun getPasswordAuthentication() = PasswordAuthentication(user, pass)
+                })
+            } else {
+                Session.getInstance(props)
+            }
             val msg = MimeMessage(session)
-            msg.setFrom(InternetAddress(from, "ViaAccess"))
+            msg.setFrom(InternetAddress(from, "Gateloom"))
             msg.addRecipient(Message.RecipientType.TO, InternetAddress(to))
             msg.setSubject(subject)
             msg.setText(body)
