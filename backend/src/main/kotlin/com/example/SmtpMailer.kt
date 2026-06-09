@@ -19,8 +19,8 @@ import java.util.Properties
  *   SMTP_PASS  — password / API key (omit for unauthenticated)
  *   SMTP_FROM  — from address (default: noreply@viaaccess.dev)
  *
- * Local dev:  SMTP_HOST=127.0.0.1, SMTP_PORT=1025 → Mailpit, no auth
- * Production: SMTP_HOST=smtp.resend.com, SMTP_PORT=587, SMTP_USER=resend, SMTP_PASS=<api-key>
+ * Local dev:  SMTP_HOST=127.0.0.1, SMTP_PORT=1025 → Mailpit, no auth (plain SMTP)
+ * Production: SMTP_HOST=smtp.resend.com, SMTP_PORT=465, SMTP_USER=resend, SMTP_PASS=<api-key> (SMTPS/implicit SSL)
  */
 object SmtpMailer {
     private val log = LoggerFactory.getLogger(SmtpMailer::class.java)
@@ -37,15 +37,15 @@ object SmtpMailer {
 
         try {
             val props = Properties().apply {
-                put("mail.smtp.host", host)
-                put("mail.smtp.port", port)
-                put("mail.smtp.connectiontimeout", "10000")
-                put("mail.smtp.timeout", "10000")
-                put("mail.smtp.writetimeout", "10000")
+                put("mail.smtps.host", host)
+                put("mail.smtps.port", port)
+                put("mail.smtps.connectiontimeout", "10000")
+                put("mail.smtps.timeout", "10000")
+                put("mail.smtps.writetimeout", "10000")
+                put("mail.transport.protocol", "smtps")
                 if (user != null) {
-                    put("mail.smtp.auth", "true")
-                    put("mail.smtp.starttls.enable", "true")
-                    put("mail.smtp.ssl.protocols", "TLSv1.2")
+                    put("mail.smtps.auth", "true")
+                    put("mail.smtps.ssl.protocols", "TLSv1.2")
                 }
             }
             val session = if (user != null && pass != null) {
@@ -60,7 +60,14 @@ object SmtpMailer {
             msg.addRecipient(Message.RecipientType.TO, InternetAddress(to))
             msg.setSubject(subject)
             msg.setText(body)
-            Transport.send(msg)
+            if (user != null && pass != null) {
+                session.getTransport("smtps").use { t ->
+                    t.connect(host, port.toInt(), user, pass)
+                    t.sendMessage(msg, msg.allRecipients)
+                }
+            } else {
+                Transport.send(msg)
+            }
             log.info("Email sent to $to: $subject")
         } catch (e: Exception) {
             log.warn("Failed to send email to $to: ${e.message}")
