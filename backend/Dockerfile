@@ -91,13 +91,13 @@ FROM azul/zulu-openjdk:21-jdk-crac
 
 WORKDIR /app
 
-# Install PostgreSQL client for runtime migrations
+# Install PostgreSQL client and Pulumi CLI
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
+    curl \
+    && curl -fsSL https://get.pulumi.com | sh \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy Pulumi binary from checkpoint stage so it's available at the same path
-COPY --from=checkpoint /root/.pulumi/bin/pulumi /root/.pulumi/bin/pulumi
 ENV PATH="/root/.pulumi/bin:${PATH}"
 
 # Copy the full application distribution (needed for classpath jars)
