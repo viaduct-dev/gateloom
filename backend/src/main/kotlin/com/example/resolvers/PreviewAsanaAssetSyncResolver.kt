@@ -14,7 +14,7 @@ class PreviewAsanaAssetSyncResolver(
 ) : MutationResolvers.PreviewAsanaAssetSync() {
     override suspend fun resolve(ctx: Context): SyncJob {
         ctx.requireTenantPermission(authService, "asana", TenantPermission.EDITOR)
-        val externalGroupId = ctx.arguments.externalGroupId
+        val externalGroupId = ctx.arguments.externalGroupId.internalID
         val group = viaAccessService.getAsanaProjectGroupById(ctx.authenticatedClient, externalGroupId)?.first
             ?: error("External group not found: $externalGroupId")
         val entity = viaAccessService.createSyncJob(
