@@ -6,6 +6,7 @@ import {
   GET_GITHUB_TEAMS_WITH_MEMBERSHIPS,
   GET_GITHUB_ORGS_WITH_MEMBERSHIPS,
   GET_AVAILABLE_GITHUB_ORGS,
+  REGISTER_GITHUB_TEAM,
   REGISTER_GITHUB_ORG,
   HAS_TENANT_PERMISSION,
   CREATE_GITHUB_TEAM_MEMBERSHIP,
@@ -39,15 +40,6 @@ const GET_GROUPS_WITH_MEMBERS = `
   }
 `;
 
-const DIRECT_IMPORT_TEAM = `
-  mutation DirectImportTeam($input: DirectImportTeamInput!) {
-    directImportTeam(input: $input) {
-      id
-      name
-      status
-    }
-  }
-`;
 
 interface Membership {
   id: string;
@@ -139,7 +131,6 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
-  const [importModal, setImportModal] = useState<{ team: OrgTeam; groupName: string } | null>(null);
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
 
   const { data: editorPermData, isLoading: loadingPerm } = useQuery({
@@ -201,13 +192,12 @@ export default function ExternalGroups() {
   });
 
   // GitHub mutations
-  const doImport = useMutation({
-    mutationFn: (vars: { teamSlug: string; groupName: string; org: string }) =>
-      executeGraphQL(DIRECT_IMPORT_TEAM, { input: vars }),
+  const registerGitHubTeam = useMutation({
+    mutationFn: (vars: { slug: string; name: string }) =>
+      executeGraphQL(REGISTER_GITHUB_TEAM, { input: vars }),
     onSuccess: () => {
-      setImportModal(null);
       queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] });
-      queryClient.invalidateQueries({ queryKey: ["groupsWithMembers"] });
+      queryClient.invalidateQueries({ queryKey: ["availableGitHubOrgs"] });
     },
   });
 
@@ -438,9 +428,9 @@ export default function ExternalGroups() {
             provider: "GitHub Team",
             name: team.name,
             description: `@${team.slug}${team.description ? ` · ${team.description}` : ""}`,
-            onRegister: () => setImportModal({ team, groupName: team.name }),
-            registering: false,
-            isImport: true,
+            onRegister: () => registerGitHubTeam.mutate({ slug: team.slug, name: team.name }),
+            registering: registerGitHubTeam.isPending,
+            isImport: false,
           });
         });
     });
@@ -616,53 +606,6 @@ export default function ExternalGroups() {
       {!isLoading && allRegisteredCount === 0 && unregisteredItems.length === 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-slate-500">
           No external groups registered yet.
-        </div>
-      )}
-
-      {/* Import modal */}
-      {importModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-[460px] rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-xl font-semibold">Import @{importModal.team.slug}</h3>
-              <button onClick={() => setImportModal(null)} className="text-slate-400 hover:text-white">✕</button>
-            </div>
-            <p className="mb-4 text-sm text-slate-400">
-              This will register the external group and create a linked Gateloom group.
-            </p>
-            <div className="mb-4">
-              <label className="mb-1.5 block text-sm text-slate-400">Gateloom group name</label>
-              <input
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
-                value={importModal.groupName}
-                onChange={(e) => setImportModal((p) => p && { ...p, groupName: e.target.value })}
-              />
-            </div>
-            {doImport.isError && (
-              <p className="mb-3 text-sm text-red-400">Import failed. Please try again.</p>
-            )}
-            <div className="flex gap-3">
-              <button
-                onClick={() =>
-                  doImport.mutate({
-                    teamSlug: importModal.team.slug,
-                    groupName: importModal.groupName.trim(),
-                    org: registeredTeams[0]?.org ?? "",
-                  })
-                }
-                disabled={!importModal.groupName.trim() || doImport.isPending}
-                className="flex-1 rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-500 disabled:opacity-50"
-              >
-                {doImport.isPending ? "Importing…" : "Import"}
-              </button>
-              <button
-                onClick={() => setImportModal(null)}
-                className="flex-1 rounded-lg border border-slate-700 py-2 text-slate-300 hover:bg-slate-900"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
         </div>
       )}
 
