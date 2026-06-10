@@ -287,6 +287,35 @@ description = "Run E2E tests (starts/stops isolated Supabase automatically)"
 dir = "backend"
 run = "./gradlew e2eTest"
 
+[tasks.deploy]
+description = "Deploy the current commit to Render (backend + frontend) without merging to main"
+run = """
+#!/usr/bin/env bash
+set -e
+RENDER_API_KEY="$(grep 'key:' ~/.render/cli.yaml | head -1 | awk '{print $2}')"
+COMMIT=$(git rev-parse HEAD)
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+echo "Deploying commit $COMMIT (branch: $BRANCH) to Render..."
+
+BACKEND_RESP=$(curl -s -X POST "https://api.render.com/v1/services/srv-d8k2u2f7f7vs73cgut80/deploys" \
+  -H "Authorization: Bearer $RENDER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"commitId\": \"$COMMIT\"}")
+BACKEND_DEPLOY_ID=$(echo "$BACKEND_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('id') or d.get('message','error'))" 2>/dev/null || echo "error")
+echo "  backend:  $BACKEND_DEPLOY_ID"
+
+# Static sites don't support commitId — trigger latest HEAD deploy
+FRONTEND_RESP=$(curl -s -X POST "https://api.render.com/v1/services/srv-d8k2u2v7f7vs73cgutug/deploys" \
+  -H "Authorization: Bearer $RENDER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}')
+FRONTEND_DEPLOY_ID=$(echo "$FRONTEND_RESP" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('id') or d.get('message','error'))" 2>/dev/null || echo "error")
+echo "  frontend: $FRONTEND_DEPLOY_ID"
+
+echo ""
+echo "Track progress: https://dashboard.render.com"
+"""
+
 [tasks.diagnose-podman]
 description = "Diagnose Podman socket configuration"
 run = """
