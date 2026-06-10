@@ -88,7 +88,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
     curl \
     && curl -fsSL https://get.pulumi.com | sh \
-    && ln -s /root/.pulumi/bin/pulumi /usr/local/bin/pulumi \
+    && cp /root/.pulumi/bin/pulumi /usr/local/bin/pulumi \
+    && chmod +x /usr/local/bin/pulumi \
+    && pulumi version \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy the full application distribution (needed for classpath jars)
