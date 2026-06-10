@@ -8,7 +8,6 @@ import {
   GET_AVAILABLE_GITHUB_ORGS,
   REGISTER_GITHUB_ORG,
   HAS_TENANT_PERMISSION,
-  GET_GROUPS,
   CREATE_GITHUB_TEAM_MEMBERSHIP,
   DELETE_GITHUB_TEAM_MEMBERSHIP,
   CREATE_GITHUB_ORG_MEMBERSHIP,
@@ -25,6 +24,20 @@ import {
   DELETE_GOOGLE_WORKSPACE_MEMBERSHIP,
   SYNC_GOOGLE_WORKSPACE,
 } from "@/lib/graphql";
+
+const GET_GROUPS_WITH_MEMBERS = `
+  query GetGroupsWithMembers {
+    groups {
+      id
+      name
+      members {
+        id
+        person { id displayName email }
+        joinedAt
+      }
+    }
+  }
+`;
 
 const DIRECT_IMPORT_TEAM = `
   mutation DirectImportTeam($input: DirectImportTeamInput!) {
@@ -89,9 +102,16 @@ interface AvailableGitHubOrg {
   teams: OrgTeam[];
 }
 
+interface GroupMember {
+  id: string;
+  person: { id: string; displayName: string; email: string };
+  joinedAt: string;
+}
+
 interface Group {
   id: string;
   name: string;
+  members?: GroupMember[];
 }
 
 const SYNC_STATUS_LABELS: Record<string, string> = {
@@ -120,6 +140,7 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [importModal, setImportModal] = useState<{ team: OrgTeam; groupName: string } | null>(null);
+  const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
 
   const { data: editorPermData, isLoading: loadingPerm } = useQuery({
     queryKey: ["hasTenantPermission", "github", "EDITOR"],
@@ -175,8 +196,8 @@ export default function ExternalGroups() {
   });
 
   const { data: groupsData } = useQuery({
-    queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS),
+    queryKey: ["groupsWithMembers"],
+    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_MEMBERS),
   });
 
   // GitHub mutations
@@ -186,7 +207,7 @@ export default function ExternalGroups() {
     onSuccess: () => {
       setImportModal(null);
       queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] });
-      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      queryClient.invalidateQueries({ queryKey: ["groupsWithMembers"] });
     },
   });
 
@@ -348,6 +369,7 @@ export default function ExternalGroups() {
     syncing: boolean;
     onAddGroup: (groupId: string) => void;
     onRemoveMembership: (id: string) => void;
+    onViewUsers: () => void;
   };
 
   type UnregisteredProps = {
@@ -378,6 +400,7 @@ export default function ExternalGroups() {
           syncing: syncGitHubOrg.isPending,
           onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id }),
           onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
+          onViewUsers: () => setViewUsersCard({ name: registeredOrg.name, groupIds: registeredOrg.memberships.map((m) => m.groupId) }),
         });
       } else {
         unregisteredItems.push({
@@ -403,6 +426,7 @@ export default function ExternalGroups() {
             syncing: syncGitHub.isPending,
             onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
             onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
+            onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
           });
         });
 
@@ -432,6 +456,7 @@ export default function ExternalGroups() {
         syncing: syncGitHubOrg.isPending,
         onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id }),
         onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
+        onViewUsers: () => setViewUsersCard({ name: org.name, groupIds: org.memberships.map((m) => m.groupId) }),
       });
     });
     registeredTeams.forEach((team) => {
@@ -445,6 +470,7 @@ export default function ExternalGroups() {
         syncing: syncGitHub.isPending,
         onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
         onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
+        onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
       });
     });
   }
@@ -460,6 +486,7 @@ export default function ExternalGroups() {
       syncing: syncDiscord.isPending,
       onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }),
       onRemoveMembership: (id) => deleteDiscordMembership.mutate(id),
+      onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
     });
   });
   if (!loadingDiscordGuilds) {
@@ -486,6 +513,7 @@ export default function ExternalGroups() {
       syncing: syncGoogle.isPending,
       onAddGroup: (groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id }),
       onRemoveMembership: (id) => deleteGoogleMembership.mutate(id),
+      onViewUsers: () => setViewUsersCard({ name: workspace.name, groupIds: workspace.memberships.map((m) => m.groupId) }),
     });
   });
 
@@ -544,6 +572,7 @@ export default function ExternalGroups() {
               syncing={card.syncing}
               onAddGroup={card.onAddGroup}
               onRemoveMembership={card.onRemoveMembership}
+              onViewUsers={card.onViewUsers}
               isEditor={isEditor}
             />
           ))}
@@ -636,6 +665,59 @@ export default function ExternalGroups() {
           </div>
         </div>
       )}
+
+      {/* View Users modal */}
+      {viewUsersCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-[600px] max-h-[80vh] flex flex-col rounded-3xl border border-slate-800 bg-slate-950 p-8 text-white">
+            <div className="mb-1 flex items-center justify-between">
+              <h2 className="text-2xl font-bold">{viewUsersCard.name}</h2>
+              <button onClick={() => setViewUsersCard(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+            <p className="mb-6 text-slate-400">Users in this external group</p>
+            <div className="overflow-y-auto space-y-3">
+              {viewUsersCard.groupIds.length === 0 ? (
+                <p className="text-sm text-slate-500">No internal groups linked — no users to show.</p>
+              ) : (() => {
+                const internalId = (globalId: string) => {
+                  try { return atob(globalId).split(":").slice(1).join(":"); } catch { return globalId; }
+                };
+                const linkedGroups = groups.filter((g) =>
+                  viewUsersCard.groupIds.includes(internalId(g.id)) || viewUsersCard.groupIds.includes(g.id)
+                );
+                const seenIds = new Set<string>();
+                const members = linkedGroups.flatMap((g) => g.members ?? []).filter((m) => {
+                  if (seenIds.has(m.person.id)) return false;
+                  seenIds.add(m.person.id);
+                  return true;
+                });
+                if (members.length === 0) {
+                  return <p className="text-sm text-slate-500">No users in linked groups yet.</p>;
+                }
+                return members.map((m) => (
+                  <div key={m.person.id} className="rounded-xl bg-slate-900 px-4 py-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-medium">{m.person.displayName}</div>
+                        <div className="text-sm text-slate-400">{m.person.email}</div>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {linkedGroups
+                          .filter((g) => (g.members ?? []).some((gm) => gm.person.id === m.person.id))
+                          .map((g) => (
+                            <span key={g.id} className="rounded-full bg-blue-600/20 px-3 py-1 text-xs text-blue-400">
+                              {g.name}
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -660,6 +742,7 @@ function ExternalGroupCard({
   syncing,
   onAddGroup,
   onRemoveMembership,
+  onViewUsers,
   isEditor = false,
 }: {
   provider: string;
@@ -671,6 +754,7 @@ function ExternalGroupCard({
   syncing: boolean;
   onAddGroup: (groupId: string) => void;
   onRemoveMembership: (membershipId: string) => void;
+  onViewUsers: () => void;
   isEditor?: boolean;
 }) {
   const [addingGroup, setAddingGroup] = useState(false);
@@ -787,17 +871,14 @@ function ExternalGroupCard({
       {/* Footer */}
       <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
         <span className="text-sm text-slate-400">
-          {memberships.length} {memberships.length === 1 ? "group" : "groups"} linked
+          {memberships.length} {memberships.length === 1 ? "linked group" : "linked groups"}
         </span>
-        {isEditor && (
-          <button
-            onClick={onSync}
-            disabled={syncing}
-            className="text-xs text-slate-500 transition hover:text-blue-400 disabled:opacity-50"
-          >
-            Sync
-          </button>
-        )}
+        <button
+          onClick={onViewUsers}
+          className="rounded-lg bg-slate-700 px-3 py-1 text-sm text-white transition hover:bg-slate-600"
+        >
+          View Users
+        </button>
       </div>
     </div>
   );
