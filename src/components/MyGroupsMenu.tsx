@@ -9,12 +9,6 @@ interface Group {
   description?: string;
 }
 
-const GET_MY_PERSON = `
-  query GetMyPerson {
-    myPerson { id displayName }
-  }
-`;
-
 export default function MyGroupsMenu() {
   const [open, setOpen] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState<Group | null>(null);
@@ -28,9 +22,9 @@ export default function MyGroupsMenu() {
     enabled: open,
   });
 
-  const { data: myPersonData } = useQuery({
-    queryKey: ["myPerson", impersonation?.userId],
-    queryFn: () => executeGraphQL<{ myPerson: { id: string; displayName?: string } }>(GET_MY_PERSON),
+  const { data: shellData } = useQuery<{ myPerson: { id: string; displayName?: string } | null }>({
+    queryKey: ["groups"],
+    enabled: false, // read from cache only — AppShell owns this query
   });
 
   const leaveGroup = useMutation({
@@ -55,7 +49,7 @@ export default function MyGroupsMenu() {
   }, [open]);
 
   const groups = data?.myGroups ?? [];
-  const myPersonId = myPersonData?.myPerson?.id;
+  const myPersonId = shellData?.myPerson?.id;
 
   return (
     <div className="relative" ref={menuRef}>

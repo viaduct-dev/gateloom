@@ -2,20 +2,10 @@ import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, PermissionError } from "@/lib/graphql";
+import { executeGraphQL, GET_APP_SHELL, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/pages/Dashboard";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
-
-const GET_MY_ONBOARDING_STATUS = `
-  query MyOnboardingStatus {
-    myOnboardingRequest {
-      id
-      status
-      submittedAt
-    }
-  }
-`;
 
 const NAV = [
   { to: "/", label: "Dashboard" },
@@ -28,19 +18,18 @@ export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
   const navigate = useNavigate();
 
-  const { data: groupsData } = useQuery({
+  const { data: shellData, isLoading: checkingShell } = useQuery({
     queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: any[] }>(GET_GROUPS_WITH_SUMMARY),
-    enabled: !!session,
-  });
-  const health = computeSyncHealth(groupsData?.groups ?? []);
-
-  const { data: onboardingStatus, isLoading: checkingOnboarding } = useQuery({
-    queryKey: ["myOnboardingStatus"],
-    queryFn: () => executeGraphQL<{ myOnboardingRequest: { id: string; status: string; submittedAt?: string } | null }>(GET_MY_ONBOARDING_STATUS),
+    queryFn: () => executeGraphQL<{
+      myPerson: { id: string; displayName?: string; email?: string } | null;
+      myOnboardingRequest: { id: string; status: string; submittedAt?: string } | null;
+      groups: any[];
+    }>(GET_APP_SHELL),
     enabled: !!session,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
+
+  const health = computeSyncHealth(shellData?.groups ?? []);
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -62,20 +51,10 @@ export default function AppShell() {
 
   const { impersonation } = useImpersonation();
 
-  const { data: myPersonData } = useQuery({
-    queryKey: ["myPerson"],
-    queryFn: () => executeGraphQL<{ myPerson: { displayName?: string; email?: string } | null }>(`query { myPerson { displayName email } }`),
-    enabled: !!session,
-  });
-
   if (!session) return null;
 
-  // Gate: redirect to /onboard if the user has an incomplete onboarding request.
-  // - No submittedAt → invited but hasn't filled in their profile yet
-  // - status REJECTED → admin rejected, needs to resubmit
-  // Don't gate admins (they created the invites and should never be locked out).
-  const onboarding = onboardingStatus?.myOnboardingRequest;
-  const needsOnboarding = !checkingOnboarding &&
+  const onboarding = shellData?.myOnboardingRequest;
+  const needsOnboarding = !checkingShell &&
     onboarding != null &&
     !session.user.app_metadata?.is_admin &&
     (onboarding.submittedAt == null || onboarding.status === "REJECTED");
@@ -86,8 +65,8 @@ export default function AppShell() {
   }
 
   const realName =
-    myPersonData?.myPerson?.displayName ??
-    myPersonData?.myPerson?.email ??
+    shellData?.myPerson?.displayName ??
+    shellData?.myPerson?.email ??
     session.user.email ??
     session.user.id;
 

@@ -9,12 +9,6 @@ interface Group {
   description?: string;
 }
 
-const GET_MY_PERSON = `
-  query GetMyPerson {
-    myPerson { id displayName }
-  }
-`;
-
 export default function MyGroups() {
   const [confirmLeave, setConfirmLeave] = useState<Group | null>(null);
   const queryClient = useQueryClient();
@@ -25,9 +19,9 @@ export default function MyGroups() {
     queryFn: () => executeGraphQL<{ myGroups: Group[] }>(MY_GROUPS),
   });
 
-  const { data: myPersonData } = useQuery({
-    queryKey: ["myPerson", impersonation?.userId],
-    queryFn: () => executeGraphQL<{ myPerson: { id: string; displayName?: string } }>(GET_MY_PERSON),
+  const { data: shellData } = useQuery<{ myPerson: { id: string } | null }>({
+    queryKey: ["groups"],
+    enabled: false,
   });
 
   const leaveGroup = useMutation({
@@ -41,7 +35,7 @@ export default function MyGroups() {
   });
 
   const groups = data?.myGroups ?? [];
-  const myPersonId = myPersonData?.myPerson?.id;
+  const myPersonId = shellData?.myPerson?.id;
 
   return (
     <div className="space-y-6">
