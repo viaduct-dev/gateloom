@@ -46,10 +46,11 @@ FROM azul/zulu-openjdk:21-jdk-crac AS checkpoint
 WORKDIR /app
 
 # Install Pulumi directly into /usr/bin so it's always on PATH
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && curl -fsSL https://get.pulumi.com | sh \
     && mv /root/.pulumi/bin/pulumi /usr/bin/pulumi \
     && rm -rf /root/.pulumi /var/lib/apt/lists/*
+
 
 # Copy the distribution from builder stage
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
@@ -91,11 +92,13 @@ WORKDIR /app
 
 # Install PostgreSQL client and Pulumi CLI into /usr/bin
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
     postgresql-client \
     curl \
     && curl -fsSL https://get.pulumi.com | sh \
     && mv /root/.pulumi/bin/pulumi /usr/bin/pulumi \
     && rm -rf /root/.pulumi /var/lib/apt/lists/*
+
 
 # Copy the full application distribution (needed for classpath jars)
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
