@@ -82,12 +82,5 @@ export function getSupabase(): SupabaseClient<Database> {
   return supabaseInstance;
 }
 
-/**
- * Legacy export for backward compatibility.
- * Uses the singleton instance if available, otherwise creates a placeholder.
- */
-export const supabase = supabaseInstance
-  ?? createSupabaseClient('https://placeholder.supabase.co', 'placeholder-key');
-
 // Export configuration status
 export const supabaseConfigured = hasLocalConfig;
