@@ -19,7 +19,7 @@ class PreviewAssetSyncResolver(
 ) : MutationResolvers.PreviewAssetSync() {
     override suspend fun resolve(ctx: Context): SyncJob {
         ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
-        val externalGroupId = ctx.arguments.externalGroupId.internalID
+        val externalGroupId = decodeGlobalId(ctx.arguments.externalGroupId)
 
         val teamPair = viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient).firstOrNull { it.first.id == externalGroupId }
         if (teamPair != null) {
