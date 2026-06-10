@@ -27,6 +27,7 @@ class GitHubSyncExecutor(
         preview: Boolean = false,
     ) {
         val newAttempt = job.attempt_count + 1
+        log.info("executeTeamSync starting job=${job.id} team=$teamSlug attempt=$newAttempt PATH=${System.getenv("PATH")}")
         client.updateSyncJob(job.id, "RUNNING", attemptCount = newAttempt)
         try {
             val db: StackDb = if (job.action == "CLEAR_ASSET") EmptyStackDb else SupabaseStackDb(client, groupType = "GITHUB_TEAM")
