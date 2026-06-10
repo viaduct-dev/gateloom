@@ -3,42 +3,24 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   executeGraphQL,
   PermissionError,
-  GET_GITHUB_TEAMS_WITH_MEMBERSHIPS,
-  GET_GITHUB_ORGS_WITH_MEMBERSHIPS,
+  GET_EXTERNAL_GROUPS_PAGE,
   GET_AVAILABLE_GITHUB_ORGS,
   REGISTER_GITHUB_TEAM,
   REGISTER_GITHUB_ORG,
-  HAS_TENANT_PERMISSION,
   CREATE_GITHUB_TEAM_MEMBERSHIP,
   DELETE_GITHUB_TEAM_MEMBERSHIP,
   CREATE_GITHUB_ORG_MEMBERSHIP,
   DELETE_GITHUB_ORG_MEMBERSHIP,
   SYNC_EXTERNAL_GROUP,
-  GET_DISCORD_SERVERS,
   GET_DISCORD_GUILDS,
   CREATE_DISCORD_SERVER_MEMBERSHIP,
   DELETE_DISCORD_SERVER_MEMBERSHIP,
   SYNC_DISCORD_SERVER,
   REGISTER_DISCORD_SERVER,
-  GET_GOOGLE_WORKSPACES,
   CREATE_GOOGLE_WORKSPACE_MEMBERSHIP,
   DELETE_GOOGLE_WORKSPACE_MEMBERSHIP,
   SYNC_GOOGLE_WORKSPACE,
 } from "@/lib/graphql";
-
-const GET_GROUPS_WITH_MEMBERS = `
-  query GetGroupsWithMembers {
-    groups {
-      id
-      name
-      members {
-        id
-        person { id displayName email }
-        joinedAt
-      }
-    }
-  }
-`;
 
 
 interface Membership {
@@ -133,70 +115,48 @@ export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
 
-  const { data: editorPermData, isLoading: loadingPerm } = useQuery({
-    queryKey: ["hasTenantPermission", "github", "EDITOR"],
-    queryFn: () =>
-      executeGraphQL<{ hasTenantPermission: boolean }>(HAS_TENANT_PERMISSION, {
-        tenantName: "github",
-        permission: "EDITOR",
-      }),
-  });
-  const isEditor = editorPermData?.hasTenantPermission ?? false;
-
-  const { data: teamsData, isLoading: loadingTeams } = useQuery({
-    queryKey: ["githubTeamsWithMemberships"],
-    queryFn: () => executeGraphQL<{ githubTeams: GitHubTeam[] }>(GET_GITHUB_TEAMS_WITH_MEMBERSHIPS),
-    enabled: !loadingPerm,
+  const { data: pageData, isLoading } = useQuery({
+    queryKey: ["externalGroupsPage"],
+    queryFn: () => executeGraphQL<{
+      hasTenantPermission: boolean;
+      githubTeams: GitHubTeam[];
+      githubOrgs: GitHubOrg[];
+      discordServers: DiscordServer[];
+      googleWorkspaces: GoogleWorkspace[];
+      groups: Group[];
+    }>(GET_EXTERNAL_GROUPS_PAGE),
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  const { data: orgsData, isLoading: loadingOrgs } = useQuery({
-    queryKey: ["githubOrgsWithMemberships"],
-    queryFn: () => executeGraphQL<{ githubOrgs: GitHubOrg[] }>(GET_GITHUB_ORGS_WITH_MEMBERSHIPS),
-    enabled: !loadingPerm,
-    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
-  });
+  const isEditor = pageData?.hasTenantPermission ?? false;
 
+  // Lazy external-API queries — only fetch once editor status is known
   const { data: availableOrgsData, isLoading: loadingAvailableOrgs } = useQuery({
     queryKey: ["availableGitHubOrgs"],
     queryFn: () => executeGraphQL<{ availableGitHubOrgs: AvailableGitHubOrg[] }>(GET_AVAILABLE_GITHUB_ORGS),
-    enabled: isEditor && !loadingPerm,
-    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
-  });
-
-  const { data: discordData, isLoading: loadingDiscord } = useQuery({
-    queryKey: ["discordServers"],
-    queryFn: () => executeGraphQL<{ discordServers: DiscordServer[] }>(GET_DISCORD_SERVERS),
-    enabled: !loadingPerm,
+    enabled: isEditor,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
   const { data: discordGuildsData, isLoading: loadingDiscordGuilds } = useQuery({
     queryKey: ["discordGuilds"],
     queryFn: () => executeGraphQL<{ discordGuilds: DiscordServer[] }>(GET_DISCORD_GUILDS),
+    enabled: isEditor,
     staleTime: 60 * 60 * 1000,
     refetchInterval: false,
     refetchOnWindowFocus: false,
   });
 
-  const { data: googleData, isLoading: loadingGoogle } = useQuery({
-    queryKey: ["googleWorkspaces"],
-    queryFn: () => executeGraphQL<{ googleWorkspaces: GoogleWorkspace[] }>(GET_GOOGLE_WORKSPACES),
-    enabled: !loadingPerm,
-    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
-  });
-
-  const { data: groupsData } = useQuery({
-    queryKey: ["groupsWithMembers"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_MEMBERS),
-  });
+  const invalidatePage = () => queryClient.invalidateQueries({ queryKey: ["externalGroupsPage"] });
 
   // GitHub mutations
   const registerGitHubTeam = useMutation({
     mutationFn: (vars: { slug: string; name: string }) =>
       executeGraphQL(REGISTER_GITHUB_TEAM, { input: vars }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] });
+      invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["availableGitHubOrgs"] });
     },
   });
@@ -206,7 +166,7 @@ export default function ExternalGroups() {
       executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }),
     onSuccess: () => {
       const poll = (remaining: number) => {
-        queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] });
+        invalidatePage();
         if (remaining > 0) setTimeout(() => poll(remaining - 1), 3000);
       };
       poll(5);
@@ -216,20 +176,20 @@ export default function ExternalGroups() {
   const createGitHubMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] }),
+    onSuccess: invalidatePage,
   });
 
   const deleteGitHubMembership = useMutation({
     mutationFn: (membershipId: string) =>
       executeGraphQL(DELETE_GITHUB_TEAM_MEMBERSHIP, { input: { id: membershipId } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] }),
+    onSuccess: invalidatePage,
   });
 
   const registerGitHubOrg = useMutation({
     mutationFn: (vars: { org: string; name: string }) =>
       executeGraphQL(REGISTER_GITHUB_ORG, { input: vars }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["githubOrgsWithMemberships"] });
+      invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["availableGitHubOrgs"] });
     },
   });
@@ -239,7 +199,7 @@ export default function ExternalGroups() {
       executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }),
     onSuccess: () => {
       const poll = (remaining: number) => {
-        queryClient.invalidateQueries({ queryKey: ["githubOrgsWithMemberships"] });
+        invalidatePage();
         if (remaining > 0) setTimeout(() => poll(remaining - 1), 3000);
       };
       poll(5);
@@ -249,13 +209,13 @@ export default function ExternalGroups() {
   const createGitHubOrgMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubOrgsWithMemberships"] }),
+    onSuccess: invalidatePage,
   });
 
   const deleteGitHubOrgMembership = useMutation({
     mutationFn: (membershipId: string) =>
       executeGraphQL(DELETE_GITHUB_ORG_MEMBERSHIP, { input: { membershipId } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubOrgsWithMemberships"] }),
+    onSuccess: invalidatePage,
   });
 
   // Discord mutations
@@ -263,7 +223,7 @@ export default function ExternalGroups() {
     mutationFn: (vars: { guildId: string; name: string }) =>
       executeGraphQL(REGISTER_DISCORD_SERVER, { input: vars }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["discordServers"] });
+      invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["discordGuilds"] });
     },
   });
@@ -273,7 +233,7 @@ export default function ExternalGroups() {
       executeGraphQL(SYNC_DISCORD_SERVER, { externalGroupId }),
     onSuccess: () => {
       const poll = (remaining: number) => {
-        queryClient.invalidateQueries({ queryKey: ["discordServers"] });
+        invalidatePage();
         if (remaining > 0) setTimeout(() => poll(remaining - 1), 3000);
       };
       poll(5);
@@ -283,13 +243,13 @@ export default function ExternalGroups() {
   const createDiscordMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_DISCORD_SERVER_MEMBERSHIP, { input: vars }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["discordServers"] }),
+    onSuccess: invalidatePage,
   });
 
   const deleteDiscordMembership = useMutation({
     mutationFn: (membershipId: string) =>
       executeGraphQL(DELETE_DISCORD_SERVER_MEMBERSHIP, { input: { membershipId } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["discordServers"] }),
+    onSuccess: invalidatePage,
   });
 
   // Google mutations
@@ -298,7 +258,7 @@ export default function ExternalGroups() {
       executeGraphQL(SYNC_GOOGLE_WORKSPACE, { externalGroupId }),
     onSuccess: () => {
       const poll = (remaining: number) => {
-        queryClient.invalidateQueries({ queryKey: ["googleWorkspaces"] });
+        invalidatePage();
         if (remaining > 0) setTimeout(() => poll(remaining - 1), 3000);
       };
       poll(5);
@@ -308,25 +268,23 @@ export default function ExternalGroups() {
   const createGoogleMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: vars }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["googleWorkspaces"] }),
+    onSuccess: invalidatePage,
   });
 
   const deleteGoogleMembership = useMutation({
     mutationFn: (membershipId: string) =>
       executeGraphQL(DELETE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: { membershipId } }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["googleWorkspaces"] }),
+    onSuccess: invalidatePage,
   });
 
-  const registeredTeams = teamsData?.githubTeams ?? [];
-  const registeredOrgs = orgsData?.githubOrgs ?? [];
+  const registeredTeams = pageData?.githubTeams ?? [];
+  const registeredOrgs = pageData?.githubOrgs ?? [];
   const registeredSlugs = new Set(registeredTeams.map((t) => t.slug));
   const availableOrgs = availableOrgsData?.availableGitHubOrgs ?? [];
-  const discordServers = discordData?.discordServers ?? [];
+  const discordServers = pageData?.discordServers ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
-  const googleWorkspaces = googleData?.googleWorkspaces ?? [];
-  const groups = groupsData?.groups ?? [];
-
-  const isLoading = loadingPerm || loadingTeams || loadingOrgs || loadingAvailableOrgs || loadingDiscord || loadingGoogle;
+  const googleWorkspaces = pageData?.googleWorkspaces ?? [];
+  const groups = pageData?.groups ?? [];
 
   // Stats
   const allRegisteredCount =
@@ -479,7 +437,7 @@ export default function ExternalGroups() {
       onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
     });
   });
-  if (!loadingDiscordGuilds) {
+  if (isEditor && !loadingDiscordGuilds) {
     discordGuilds.forEach((guild) => {
       unregisteredItems.push({
         key: `unregistered-discord-${guild.guildId}`,

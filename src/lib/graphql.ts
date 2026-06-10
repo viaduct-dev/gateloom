@@ -642,6 +642,36 @@ export const GET_ASANA_PROJECTS = `
   }
 `;
 
+export const GET_EXTERNAL_GROUPS_PAGE = `
+  query GetExternalGroupsPage {
+    hasTenantPermission(tenantName: "github", permission: EDITOR)
+    githubTeams {
+      id name org slug createdAt
+      memberships { id groupId externalGroupId permission syncStatus }
+    }
+    githubOrgs {
+      id name org createdAt
+      memberships { id groupId externalGroupId permission syncStatus }
+    }
+    discordServers {
+      id name guildId createdAt
+      memberships { id groupId externalGroupId syncStatus }
+    }
+    googleWorkspaces {
+      id name domain createdAt
+      memberships { id groupId externalGroupId syncStatus }
+    }
+    groups {
+      id name
+      members {
+        id
+        person { id displayName email }
+        joinedAt
+      }
+    }
+  }
+`;
+
 export const GET_GITHUB_TEAMS_WITH_MEMBERSHIPS = `
   query GetGitHubTeamsWithMemberships {
     githubTeams {
