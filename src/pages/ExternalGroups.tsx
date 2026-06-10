@@ -7,9 +7,7 @@ import {
   GET_GITHUB_ORGS_WITH_MEMBERSHIPS,
   GET_AVAILABLE_GITHUB_ORGS,
   REGISTER_GITHUB_ORG,
-  // GET_ORG_TEAMS kept for backwards compat but no longer used directly
   HAS_TENANT_PERMISSION,
-  GET_GROUPS,
   CREATE_GITHUB_TEAM_MEMBERSHIP,
   DELETE_GITHUB_TEAM_MEMBERSHIP,
   CREATE_GITHUB_ORG_MEMBERSHIP,
@@ -26,6 +24,20 @@ import {
   DELETE_GOOGLE_WORKSPACE_MEMBERSHIP,
   SYNC_GOOGLE_WORKSPACE,
 } from "@/lib/graphql";
+
+const GET_GROUPS_WITH_MEMBERS = `
+  query GetGroupsWithMembers {
+    groups {
+      id
+      name
+      members {
+        id
+        person { id displayName email }
+        joinedAt
+      }
+    }
+  }
+`;
 
 const DIRECT_IMPORT_TEAM = `
   mutation DirectImportTeam($input: DirectImportTeamInput!) {
@@ -90,9 +102,16 @@ interface AvailableGitHubOrg {
   teams: OrgTeam[];
 }
 
+interface GroupMember {
+  id: string;
+  person: { id: string; displayName: string; email: string };
+  joinedAt: string;
+}
+
 interface Group {
   id: string;
   name: string;
+  members?: GroupMember[];
 }
 
 const SYNC_STATUS_LABELS: Record<string, string> = {
@@ -109,11 +128,20 @@ const SYNC_STATUS_COLORS: Record<string, string> = {
   FAILED: "bg-red-500/10 text-red-400",
 };
 
+const PROVIDER_BADGE_COLORS: Record<string, string> = {
+  "GitHub": "bg-slate-700 text-slate-200",
+  "GitHub Org": "bg-slate-700 text-slate-200",
+  "GitHub Team": "bg-slate-700 text-slate-200",
+  "Discord": "bg-indigo-900/60 text-indigo-300",
+  "Google": "bg-blue-900/40 text-blue-300",
+  "Google Workspace": "bg-blue-900/40 text-blue-300",
+};
+
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [importModal, setImportModal] = useState<{ team: OrgTeam; groupName: string } | null>(null);
+  const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
 
-  // Permission check — only editors can import/discover new groups
   const { data: editorPermData, isLoading: loadingPerm } = useQuery({
     queryKey: ["hasTenantPermission", "github", "EDITOR"],
     queryFn: () =>
@@ -123,50 +151,44 @@ export default function ExternalGroups() {
       }),
   });
   const isEditor = editorPermData?.hasTenantPermission ?? false;
-  // hasTenantPermission returns false (not error) when no tenant access
-  const hasGitHubAccess = editorPermData !== undefined;
 
-  // GitHub
-  const { data: teamsData, isLoading: loadingTeams, isError: teamsError } = useQuery({
+  const { data: teamsData, isLoading: loadingTeams } = useQuery({
     queryKey: ["githubTeamsWithMemberships"],
     queryFn: () => executeGraphQL<{ githubTeams: GitHubTeam[] }>(GET_GITHUB_TEAMS_WITH_MEMBERSHIPS),
     enabled: !loadingPerm,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  const { data: orgsData, isLoading: loadingOrgs, isError: orgsError } = useQuery({
+  const { data: orgsData, isLoading: loadingOrgs } = useQuery({
     queryKey: ["githubOrgsWithMemberships"],
     queryFn: () => executeGraphQL<{ githubOrgs: GitHubOrg[] }>(GET_GITHUB_ORGS_WITH_MEMBERSHIPS),
     enabled: !loadingPerm,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  const { data: availableOrgsData, isLoading: loadingAvailableOrgs, error: availableOrgsError } = useQuery({
+  const { data: availableOrgsData, isLoading: loadingAvailableOrgs } = useQuery({
     queryKey: ["availableGitHubOrgs"],
     queryFn: () => executeGraphQL<{ availableGitHubOrgs: AvailableGitHubOrg[] }>(GET_AVAILABLE_GITHUB_ORGS),
     enabled: isEditor && !loadingPerm,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  // Discord — registered servers
-  const { data: discordData, isLoading: loadingDiscord, isError: discordError } = useQuery({
+  const { data: discordData, isLoading: loadingDiscord } = useQuery({
     queryKey: ["discordServers"],
     queryFn: () => executeGraphQL<{ discordServers: DiscordServer[] }>(GET_DISCORD_SERVERS),
     enabled: !loadingPerm,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  // Discord — available guilds from bot
   const { data: discordGuildsData, isLoading: loadingDiscordGuilds } = useQuery({
     queryKey: ["discordGuilds"],
     queryFn: () => executeGraphQL<{ discordGuilds: DiscordServer[] }>(GET_DISCORD_GUILDS),
-    staleTime: 60 * 60 * 1000,  // 1 hour — Discord membership changes slowly
-    refetchInterval: false,       // never auto-refetch; only on manual invalidation
+    staleTime: 60 * 60 * 1000,
+    refetchInterval: false,
     refetchOnWindowFocus: false,
   });
 
-  // Google
-  const { data: googleData, isLoading: loadingGoogle, isError: googleError } = useQuery({
+  const { data: googleData, isLoading: loadingGoogle } = useQuery({
     queryKey: ["googleWorkspaces"],
     queryFn: () => executeGraphQL<{ googleWorkspaces: GoogleWorkspace[] }>(GET_GOOGLE_WORKSPACES),
     enabled: !loadingPerm,
@@ -174,8 +196,8 @@ export default function ExternalGroups() {
   });
 
   const { data: groupsData } = useQuery({
-    queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS),
+    queryKey: ["groupsWithMembers"],
+    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_MEMBERS),
   });
 
   // GitHub mutations
@@ -185,7 +207,7 @@ export default function ExternalGroups() {
     onSuccess: () => {
       setImportModal(null);
       queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] });
-      queryClient.invalidateQueries({ queryKey: ["groups"] });
+      queryClient.invalidateQueries({ queryKey: ["groupsWithMembers"] });
     },
   });
 
@@ -203,9 +225,7 @@ export default function ExternalGroups() {
 
   const createGitHubMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, {
-        input: { ...vars, permission: "MEMBER" },
-      }),
+      executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubTeamsWithMemberships"] }),
   });
 
@@ -238,9 +258,7 @@ export default function ExternalGroups() {
 
   const createGitHubOrgMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, {
-        input: { ...vars, permission: "MEMBER" },
-      }),
+      executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["githubOrgsWithMemberships"] }),
   });
 
@@ -312,283 +330,294 @@ export default function ExternalGroups() {
   const registeredTeams = teamsData?.githubTeams ?? [];
   const registeredOrgs = orgsData?.githubOrgs ?? [];
   const registeredSlugs = new Set(registeredTeams.map((t) => t.slug));
-  const registeredOrgNames = new Set(registeredOrgs.map((o) => o.org));
   const availableOrgs = availableOrgsData?.availableGitHubOrgs ?? [];
   const discordServers = discordData?.discordServers ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
   const googleWorkspaces = googleData?.googleWorkspaces ?? [];
   const groups = groupsData?.groups ?? [];
 
-  const [tab, setTab] = useState<"github" | "discord" | "google">("github");
+  const isLoading = loadingPerm || loadingTeams || loadingOrgs || loadingAvailableOrgs || loadingDiscord || loadingGoogle;
 
-  // Only show Google tab if workspaces are configured
-  const tabs = [
-    { id: "github" as const, label: "GitHub" },
-    { id: "discord" as const, label: "Discord" },
-    ...(googleWorkspaces.length > 0 ? [{ id: "google" as const, label: "Google" }] : []),
-  ];
+  // Stats
+  const allRegisteredCount =
+    registeredTeams.length + registeredOrgs.length + discordServers.length + googleWorkspaces.length;
+  const connectedProviders = [
+    registeredTeams.length + registeredOrgs.length > 0 ? "GitHub" : null,
+    discordServers.length > 0 ? "Discord" : null,
+    googleWorkspaces.length > 0 ? "Google" : null,
+  ].filter(Boolean) as string[];
+  const mappedRelationships =
+    [...registeredTeams, ...registeredOrgs].reduce((n, g) => n + g.memberships.length, 0) +
+    discordServers.reduce((n, s) => n + (s.memberships?.length ?? 0), 0) +
+    googleWorkspaces.reduce((n, w) => n + w.memberships.length, 0);
+
+  const syncAll = () => {
+    registeredTeams.forEach((t) => syncGitHub.mutate(t.id));
+    registeredOrgs.forEach((o) => syncGitHubOrg.mutate(o.id));
+    discordServers.forEach((s) => syncDiscord.mutate(s.id));
+    googleWorkspaces.forEach((w) => syncGoogle.mutate(w.id));
+  };
+
+  // Build registered cards and unregistered items
+  type CardProps = {
+    key: string;
+    provider: string;
+    name: string;
+    description: string;
+    memberships: Membership[];
+    onSync: () => void;
+    syncing: boolean;
+    onAddGroup: (groupId: string) => void;
+    onRemoveMembership: (id: string) => void;
+    onViewUsers: () => void;
+  };
+
+  type UnregisteredProps = {
+    key: string;
+    provider: string;
+    name: string;
+    description: string;
+    onRegister: () => void;
+    registering: boolean;
+    isImport?: boolean;
+  };
+
+  const registeredCards: CardProps[] = [];
+  const unregisteredItems: UnregisteredProps[] = [];
+
+  if (isEditor && availableOrgs.length > 0) {
+    availableOrgs.forEach((availOrg) => {
+      const registeredOrg = registeredOrgs.find((o) => o.org === availOrg.org);
+
+      if (registeredOrg) {
+        registeredCards.push({
+          key: `org-${registeredOrg.id}`,
+          provider: "GitHub Org",
+          name: registeredOrg.name,
+          description: registeredOrg.org,
+          memberships: registeredOrg.memberships,
+          onSync: () => syncGitHubOrg.mutate(registeredOrg.id),
+          syncing: syncGitHubOrg.isPending,
+          onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id }),
+          onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
+          onViewUsers: () => setViewUsersCard({ name: registeredOrg.name, groupIds: registeredOrg.memberships.map((m) => m.groupId) }),
+        });
+      } else {
+        unregisteredItems.push({
+          key: `unregistered-org-${availOrg.org}`,
+          provider: "GitHub Org",
+          name: availOrg.org,
+          description: "GitHub organization",
+          onRegister: () => registerGitHubOrg.mutate({ org: availOrg.org, name: availOrg.org }),
+          registering: registerGitHubOrg.isPending,
+        });
+      }
+
+      registeredTeams
+        .filter((t) => t.org === availOrg.org)
+        .forEach((team) => {
+          registeredCards.push({
+            key: `team-${team.id}`,
+            provider: "GitHub Team",
+            name: team.name,
+            description: `@${team.slug}`,
+            memberships: team.memberships,
+            onSync: () => syncGitHub.mutate(team.id),
+            syncing: syncGitHub.isPending,
+            onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
+            onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
+            onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
+          });
+        });
+
+      availOrg.teams
+        .filter((t) => !registeredSlugs.has(t.slug))
+        .forEach((team) => {
+          unregisteredItems.push({
+            key: `unregistered-team-${team.id}`,
+            provider: "GitHub Team",
+            name: team.name,
+            description: `@${team.slug}${team.description ? ` · ${team.description}` : ""}`,
+            onRegister: () => setImportModal({ team, groupName: team.name }),
+            registering: false,
+            isImport: true,
+          });
+        });
+    });
+  } else {
+    registeredOrgs.forEach((org) => {
+      registeredCards.push({
+        key: `org-${org.id}`,
+        provider: "GitHub Org",
+        name: org.name,
+        description: org.org,
+        memberships: org.memberships,
+        onSync: () => syncGitHubOrg.mutate(org.id),
+        syncing: syncGitHubOrg.isPending,
+        onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id }),
+        onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
+        onViewUsers: () => setViewUsersCard({ name: org.name, groupIds: org.memberships.map((m) => m.groupId) }),
+      });
+    });
+    registeredTeams.forEach((team) => {
+      registeredCards.push({
+        key: `team-${team.id}`,
+        provider: "GitHub Team",
+        name: team.name,
+        description: `@${team.slug} · ${team.org}`,
+        memberships: team.memberships,
+        onSync: () => syncGitHub.mutate(team.id),
+        syncing: syncGitHub.isPending,
+        onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
+        onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
+        onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
+      });
+    });
+  }
+
+  discordServers.forEach((server) => {
+    registeredCards.push({
+      key: `discord-${server.id}`,
+      provider: "Discord",
+      name: server.name,
+      description: `Guild ID: ${server.guildId}`,
+      memberships: server.memberships ?? [],
+      onSync: () => syncDiscord.mutate(server.id),
+      syncing: syncDiscord.isPending,
+      onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }),
+      onRemoveMembership: (id) => deleteDiscordMembership.mutate(id),
+      onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
+    });
+  });
+  if (!loadingDiscordGuilds) {
+    discordGuilds.forEach((guild) => {
+      unregisteredItems.push({
+        key: `unregistered-discord-${guild.guildId}`,
+        provider: "Discord",
+        name: guild.name,
+        description: `Guild ID: ${guild.guildId}`,
+        onRegister: () => registerDiscordServer.mutate({ guildId: guild.guildId, name: guild.name }),
+        registering: registerDiscordServer.isPending,
+      });
+    });
+  }
+
+  googleWorkspaces.forEach((workspace) => {
+    registeredCards.push({
+      key: `google-${workspace.id}`,
+      provider: "Google Workspace",
+      name: workspace.name,
+      description: workspace.domain,
+      memberships: workspace.memberships,
+      onSync: () => syncGoogle.mutate(workspace.id),
+      syncing: syncGoogle.isPending,
+      onAddGroup: (groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id }),
+      onRemoveMembership: (id) => deleteGoogleMembership.mutate(id),
+      onViewUsers: () => setViewUsersCard({ name: workspace.name, groupIds: workspace.memberships.map((m) => m.groupId) }),
+    });
+  });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
+      {/* Header */}
       <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-        <h2 className="text-3xl font-bold">External Groups</h2>
-        <p className="mt-2 text-slate-400">
-          Manage registered external groups and their links to ViaAccess groups.
-        </p>
+        <div className="flex items-start justify-between">
+          <div>
+            <h2 className="text-3xl font-bold">External Groups</h2>
+            <p className="mt-2 text-slate-400">
+              Map provider-specific groups to internal Gateloom groups.
+            </p>
+          </div>
+          {isEditor && (
+            <button
+              onClick={syncAll}
+              disabled={allRegisteredCount === 0}
+              className="rounded-2xl bg-blue-600 px-5 py-3 font-medium text-white transition hover:bg-blue-500 disabled:opacity-40"
+            >
+              Sync Providers
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Tab bar */}
-      <div className="flex gap-1 rounded-2xl border border-slate-800 bg-slate-900/40 p-1">
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={`flex-1 rounded-xl py-2 text-sm font-medium transition ${
-              tab === t.id ? "bg-blue-600 text-white" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      {/* Stats */}
+      <div className="grid gap-5 md:grid-cols-3">
+        <StatCard
+          title="External Groups"
+          value={isLoading ? "…" : String(allRegisteredCount)}
+        />
+        <StatCard
+          title="Connected Providers"
+          value={isLoading ? "…" : String(connectedProviders.length)}
+          subtitle={connectedProviders.join(", ")}
+        />
+        <StatCard
+          title="Mapped Relationships"
+          value={isLoading ? "…" : String(mappedRelationships)}
+        />
       </div>
 
-      {/* ── GitHub ── */}
-      {tab === "github" && <section className="space-y-6">
-
-        {(teamsError || orgsError) && (
-          <div className="rounded-2xl border border-amber-900/50 bg-amber-950/20 p-4 text-sm text-amber-400">
-            You don't have access to GitHub external groups. Ask an admin to grant you access to the GitHub tenant.
-          </div>
-        )}
-
-        {(loadingTeams || loadingOrgs || loadingAvailableOrgs) && <p className="text-sm text-slate-400">Loading…</p>}
-
-        {/* Per-org sections — one for each configured org (editors only, after load) */}
-        {isEditor && !loadingAvailableOrgs && !loadingTeams && !loadingOrgs && availableOrgs.map((availOrg) => {
-          const registeredOrg = registeredOrgs.find((o) => o.org === availOrg.org);
-          const orgTeamsForOrg = availOrg.teams;
-          const unregisteredOrgTeams = orgTeamsForOrg.filter((t) => !registeredSlugs.has(t.slug));
-          const registeredOrgTeams = registeredTeams.filter((t) => t.org === availOrg.org);
-
-          return (
-            <div key={availOrg.org} className="space-y-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                Available from {availOrg.org}
-              </p>
-
-              {/* The org itself */}
-              {registeredOrg ? (
-                <ExternalGroupCard
-                  label="GitHub Org"
-                  name={registeredOrg.name}
-                  subtitle={registeredOrg.org}
-                  memberships={registeredOrg.memberships}
-                  groups={groups}
-                  onSync={() => syncGitHubOrg.mutate(registeredOrg.id)}
-                  syncing={syncGitHubOrg.isPending}
-                  onAddGroup={(groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id })}
-                  onRemoveMembership={(id) => deleteGitHubOrgMembership.mutate(id)}
-                  isEditor={isEditor}
-                />
-              ) : (
-                <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-5 py-4">
-                  <div>
-                    <div className="font-medium">{availOrg.org}</div>
-                    <div className="mt-0.5 text-sm text-slate-400">GitHub organization</div>
-                  </div>
-                  <button
-                    onClick={() => registerGitHubOrg.mutate({ org: availOrg.org, name: availOrg.org })}
-                    disabled={registerGitHubOrg.isPending}
-                    className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
-                  >
-                    Register
-                  </button>
-                </div>
-              )}
-
-              {/* Registered teams in this org */}
-              {registeredOrgTeams.map((team) => (
-                <ExternalGroupCard
-                  key={team.id}
-                  label="GitHub Team"
-                  name={team.name}
-                  subtitle={`@${team.slug}`}
-                  memberships={team.memberships}
-                  groups={groups}
-                  onSync={() => syncGitHub.mutate(team.id)}
-                  syncing={syncGitHub.isPending}
-                  onAddGroup={(groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id })}
-                  onRemoveMembership={(id) => deleteGitHubMembership.mutate(id)}
-                  isEditor={isEditor}
-                />
-              ))}
-
-              {/* Unregistered teams in this org */}
-              {unregisteredOrgTeams.map((team) => (
-                <div
-                  key={team.id}
-                  className="flex items-center justify-between rounded-2xl border border-dashed border-slate-700 bg-slate-950/50 px-5 py-4"
-                >
-                  <div>
-                    <div className="font-medium text-slate-300">{team.name}</div>
-                    <div className="mt-0.5 text-sm text-slate-500">
-                      @{team.slug}{team.description && ` · ${team.description}`}
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => setImportModal({ team, groupName: team.name })}
-                    className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-blue-500 hover:text-white"
-                  >
-                    Import
-                  </button>
-                </div>
-              ))}
-            </div>
-          );
-        })}
-
-        {/* Fallback: show registered items flat when not an editor, or when availableOrgs didn't cover everything */}
-        {(!isEditor || (isEditor && availableOrgs.length === 0 && !loadingAvailableOrgs)) && !teamsError && registeredTeams.length > 0 && (
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Registered Teams</p>
-            {registeredTeams.map((team) => (
-              <ExternalGroupCard
-                key={team.id}
-                label="GitHub Team"
-                name={team.name}
-                subtitle={`@${team.slug} · ${team.org}`}
-                memberships={team.memberships}
-                groups={groups}
-                onSync={() => syncGitHub.mutate(team.id)}
-                syncing={syncGitHub.isPending}
-                onAddGroup={(groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id })}
-                onRemoveMembership={(id) => deleteGitHubMembership.mutate(id)}
-                isEditor={isEditor}
-              />
-            ))}
-          </div>
-        )}
-        {(!isEditor || (isEditor && availableOrgs.length === 0 && !loadingAvailableOrgs)) && !orgsError && registeredOrgs.length > 0 && (
-          <div className="space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">Registered Orgs</p>
-            {registeredOrgs.map((org) => (
-              <ExternalGroupCard
-                key={org.id}
-                label="GitHub Org"
-                name={org.name}
-                subtitle={org.org}
-                memberships={org.memberships}
-                groups={groups}
-                onSync={() => syncGitHubOrg.mutate(org.id)}
-                syncing={syncGitHubOrg.isPending}
-                onAddGroup={(groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id })}
-                onRemoveMembership={(id) => deleteGitHubOrgMembership.mutate(id)}
-                isEditor={isEditor}
-              />
-            ))}
-          </div>
-        )}
-
-        {availableOrgsError && (
-          <div className="rounded-2xl border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-400">
-            Could not load org info. Check that <code className="rounded bg-slate-800 px-1 text-xs">GITHUB_TOKEN</code> and <code className="rounded bg-slate-800 px-1 text-xs">GITHUB_ORG</code> are configured.
-          </div>
-        )}
-      </section>}
-
-      {/* ── Discord ── */}
-      {tab === "discord" && <section className="space-y-3">
-
-        {discordError && (
-          <div className="rounded-2xl border border-amber-900/50 bg-amber-950/20 p-4 text-sm text-amber-400">
-            You don't have access to Discord external groups. Ask an admin to grant you access to the Discord tenant.
-          </div>
-        )}
-
-        {/* Registered servers */}
-        {!discordError && discordServers.length > 0 && (
-          <div className="space-y-3">
-            <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Registered Servers</p>
-            {discordServers.map((server) => (
-              <ExternalGroupCard
-                key={server.id}
-                label="Discord Server"
-                name={server.name}
-                subtitle={`Guild ID: ${server.guildId}`}
-                memberships={server.memberships}
-                groups={groups}
-                onSync={() => syncDiscord.mutate(server.id)}
-                syncing={syncDiscord.isPending}
-                onAddGroup={(groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id })}
-                onRemoveMembership={(id) => deleteDiscordMembership.mutate(id)}
-                isEditor={isEditor}
-              />
-            ))}
-          </div>
-        )}
-
-        {/* Available guilds from bot */}
-        {!discordError && <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-500">Available from Bot</p>
-          {loadingDiscordGuilds && <p className="text-sm text-slate-400">Loading guilds…</p>}
-          {!loadingDiscordGuilds && discordGuilds.length === 0 && discordServers.length === 0 && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-4 text-center text-sm text-slate-500">
-              Bot is not in any Discord servers, or no bot token configured.
-            </div>
-          )}
-          {!loadingDiscordGuilds && discordGuilds.length === 0 && discordServers.length > 0 && (
-            <p className="text-sm text-slate-500">All bot guilds are already registered.</p>
-          )}
-          {discordGuilds.map((guild) => (
-            <div key={guild.guildId} className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-5 py-4">
-              <div>
-                <div className="font-medium">{guild.name}</div>
-                <div className="mt-0.5 text-sm text-slate-400">Guild ID: {guild.guildId}</div>
-              </div>
-              {isEditor && (
-                <button
-                  onClick={() => registerDiscordServer.mutate({ guildId: guild.guildId, name: guild.name })}
-                  disabled={registerDiscordServer.isPending}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm text-white transition hover:bg-indigo-500 disabled:opacity-50"
-                >
-                  Register
-                </button>
-              )}
-            </div>
+      {/* Registered groups — card grid */}
+      {registeredCards.length > 0 && (
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {registeredCards.map((card) => (
+            <ExternalGroupCard
+              key={card.key}
+              provider={card.provider}
+              name={card.name}
+              description={card.description}
+              memberships={card.memberships}
+              groups={groups}
+              onSync={card.onSync}
+              syncing={card.syncing}
+              onAddGroup={card.onAddGroup}
+              onRemoveMembership={card.onRemoveMembership}
+              onViewUsers={card.onViewUsers}
+              isEditor={isEditor}
+            />
           ))}
-        </div>}
-      </section>}
+        </div>
+      )}
 
-      {/* ── Google Workspace ── */}
-      {tab === "google" && <section className="space-y-3">
-        {googleError && (
-          <div className="rounded-2xl border border-amber-900/50 bg-amber-950/20 p-4 text-sm text-amber-400">
-            You don't have access to Google Workspace external groups. Ask an admin to grant you access to the Google tenant.
+      {/* Available to register */}
+      {isEditor && unregisteredItems.length > 0 && (
+        <div className="space-y-3">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Available to Register
+          </p>
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {unregisteredItems.map((item) => (
+              <div
+                key={item.key}
+                className="flex items-center justify-between rounded-3xl border border-dashed border-slate-700 bg-slate-950/50 px-5 py-4"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className={`rounded-full px-3 py-1 text-sm font-medium ${PROVIDER_BADGE_COLORS[item.provider] ?? "bg-slate-800 text-slate-300"}`}>
+                      {item.provider}
+                    </span>
+                  </div>
+                  <div className="mt-2 font-medium text-slate-300">{item.name}</div>
+                  <div className="mt-0.5 text-sm text-slate-500">{item.description}</div>
+                </div>
+                <button
+                  onClick={item.onRegister}
+                  disabled={item.registering}
+                  className="ml-4 shrink-0 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50"
+                >
+                  {item.isImport ? "Import" : "Register"}
+                </button>
+              </div>
+            ))}
           </div>
-        )}
-        {loadingGoogle && <p className="text-sm text-slate-400">Loading…</p>}
-        {!loadingGoogle && !googleError && googleWorkspaces.length === 0 && (
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 text-center text-sm text-slate-500">
-            No Google Workspace domains registered yet. Use{" "}
-            <code className="rounded bg-slate-800 px-1 text-xs">registerGoogleWorkspace</code> mutation in GraphiQL.
-          </div>
-        )}
-        {googleWorkspaces.map((workspace) => (
-          <ExternalGroupCard
-            key={workspace.id}
-            label="Google Workspace"
-            name={workspace.name}
-            subtitle={workspace.domain}
-            memberships={workspace.memberships}
-            groups={groups}
-            onSync={() => syncGoogle.mutate(workspace.id)}
-            syncing={syncGoogle.isPending}
-            onAddGroup={(groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id })}
-            onRemoveMembership={(id) => deleteGoogleMembership.mutate(id)}
-            isEditor={isEditor}
-          />
-        ))}
-      </section>}
+        </div>
+      )}
+
+      {!isLoading && allRegisteredCount === 0 && unregisteredItems.length === 0 && (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-slate-500">
+          No external groups registered yet.
+        </div>
+      )}
 
       {/* Import modal */}
       {importModal && (
@@ -599,10 +628,10 @@ export default function ExternalGroups() {
               <button onClick={() => setImportModal(null)} className="text-slate-400 hover:text-white">✕</button>
             </div>
             <p className="mb-4 text-sm text-slate-400">
-              This will register the external group and create a linked ViaAccess group.
+              This will register the external group and create a linked Gateloom group.
             </p>
             <div className="mb-4">
-              <label className="mb-1.5 block text-sm text-slate-400">ViaAccess group name</label>
+              <label className="mb-1.5 block text-sm text-slate-400">Gateloom group name</label>
               <input
                 className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-blue-500 focus:outline-none"
                 value={importModal.groupName}
@@ -636,48 +665,111 @@ export default function ExternalGroups() {
           </div>
         </div>
       )}
+
+      {/* View Users modal */}
+      {viewUsersCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-[600px] max-h-[80vh] flex flex-col rounded-3xl border border-slate-800 bg-slate-950 p-8 text-white">
+            <div className="mb-1 flex items-center justify-between">
+              <h2 className="text-2xl font-bold">{viewUsersCard.name}</h2>
+              <button onClick={() => setViewUsersCard(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+            <p className="mb-6 text-slate-400">Users in this external group</p>
+            <div className="overflow-y-auto space-y-3">
+              {viewUsersCard.groupIds.length === 0 ? (
+                <p className="text-sm text-slate-500">No internal groups linked — no users to show.</p>
+              ) : (() => {
+                const internalId = (globalId: string) => {
+                  try { return atob(globalId).split(":").slice(1).join(":"); } catch { return globalId; }
+                };
+                const linkedGroups = groups.filter((g) =>
+                  viewUsersCard.groupIds.includes(internalId(g.id)) || viewUsersCard.groupIds.includes(g.id)
+                );
+                const seenIds = new Set<string>();
+                const members = linkedGroups.flatMap((g) => g.members ?? []).filter((m) => {
+                  if (seenIds.has(m.person.id)) return false;
+                  seenIds.add(m.person.id);
+                  return true;
+                });
+                if (members.length === 0) {
+                  return <p className="text-sm text-slate-500">No users in linked groups yet.</p>;
+                }
+                return members.map((m) => (
+                  <div key={m.person.id} className="rounded-xl bg-slate-900 px-4 py-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="font-medium">{m.person.displayName}</div>
+                        <div className="text-sm text-slate-400">{m.person.email}</div>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {linkedGroups
+                          .filter((g) => (g.members ?? []).some((gm) => gm.person.id === m.person.id))
+                          .map((g) => (
+                            <span key={g.id} className="rounded-full bg-blue-600/20 px-3 py-1 text-xs text-blue-400">
+                              {g.name}
+                            </span>
+                          ))}
+                      </div>
+                    </div>
+                  </div>
+                ));
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatCard({ title, value, subtitle }: { title: string; value: string; subtitle?: string }) {
+  return (
+    <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+      <div className="text-sm text-slate-400">{title}</div>
+      <div className="mt-2 text-4xl font-bold">{value}</div>
+      {subtitle && <div className="mt-1 text-sm text-slate-500">{subtitle}</div>}
     </div>
   );
 }
 
 function ExternalGroupCard({
-  label,
+  provider,
   name,
-  subtitle,
+  description,
   memberships,
   groups,
   onSync,
   syncing,
   onAddGroup,
   onRemoveMembership,
+  onViewUsers,
   isEditor = false,
 }: {
-  label: string;
+  provider: string;
   name: string;
-  subtitle: string;
-  memberships?: Membership[];
+  description: string;
+  memberships: Membership[];
   groups: Group[];
   onSync: () => void;
   syncing: boolean;
   onAddGroup: (groupId: string) => void;
   onRemoveMembership: (membershipId: string) => void;
+  onViewUsers: () => void;
   isEditor?: boolean;
 }) {
   const [addingGroup, setAddingGroup] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState("");
 
-  const membershipList = memberships ?? [];
-  const linkedGroupIds = new Set(membershipList.map((m) => m.groupId));
+  const linkedGroupIds = new Set(memberships.map((m) => m.groupId));
   const availableGroups = groups.filter((g) => !linkedGroupIds.has(g.id));
 
-  // Decode GlobalID for comparison — memberships store raw UUIDs, groups have GlobalIDs
   const internalId = (globalId: string) => {
     try { return atob(globalId).split(":").slice(1).join(":"); } catch { return globalId; }
   };
   const groupName = (groupId: string) =>
     groups.find((g) => internalId(g.id) === groupId)?.name ?? groupId.slice(0, 8) + "…";
 
-  const syncStatuses = membershipList.map((m) => m.syncStatus);
+  const syncStatuses = memberships.map((m) => m.syncStatus);
   const overallStatus = syncStatuses.includes("FAILED") ? "FAILED"
     : syncStatuses.includes("DEGRADED") ? "DEGRADED"
     : syncStatuses.includes("PENDING") ? "PENDING"
@@ -685,73 +777,71 @@ function ExternalGroupCard({
     : null;
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-400">{label}</span>
-            <span className="font-semibold">{name}</span>
-          </div>
-          <div className="mt-0.5 text-sm text-slate-400">{subtitle}</div>
-        </div>
+    <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+      {/* Header: provider badge + manage button */}
+      <div className="mb-4 flex items-center justify-between">
+        <span className={`rounded-full px-3 py-1 text-sm font-medium ${PROVIDER_BADGE_COLORS[provider] ?? "bg-slate-800 text-slate-300"}`}>
+          {provider}
+        </span>
         <div className="flex items-center gap-2">
           {overallStatus && (
-            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SYNC_STATUS_COLORS[overallStatus] ?? "bg-slate-700 text-slate-300"}`}>
-              {SYNC_STATUS_LABELS[overallStatus] ?? overallStatus}
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SYNC_STATUS_COLORS[overallStatus]}`}>
+              {SYNC_STATUS_LABELS[overallStatus]}
             </span>
           )}
           {isEditor && (
             <button
               onClick={onSync}
               disabled={syncing}
-              className="rounded-lg border border-slate-700 px-3 py-1 text-xs text-blue-400 hover:border-slate-500 hover:text-blue-300 disabled:opacity-50 transition"
+              className="rounded-lg bg-blue-600 px-3 py-1 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
             >
-              Sync
+              Manage
             </button>
           )}
         </div>
       </div>
 
-      <div className="mt-4 space-y-2">
-        <div className="flex items-center justify-between">
+      <h3 className="text-lg font-semibold">{name}</h3>
+      <p className="mt-1 text-sm text-slate-400">{description}</p>
+
+      {/* Linked internal groups */}
+      <div className="mt-5">
+        <div className="mb-2 flex items-center justify-between">
           <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            Linked ViaAccess Groups
+            Linked Internal Groups
           </span>
           {isEditor && (
             <button
               onClick={() => { setAddingGroup(true); setSelectedGroupId(""); }}
               className="text-xs text-blue-400 hover:text-blue-300"
             >
-              + Add Group
+              + Add
             </button>
           )}
         </div>
 
-        {membershipList.length === 0 && !addingGroup && (
-          <p className="text-sm text-slate-600">No groups linked — members won't be provisioned.</p>
+        {memberships.length === 0 && !addingGroup && (
+          <p className="text-sm text-slate-600">No groups linked.</p>
         )}
 
-        {membershipList.map((m) => (
-          <div key={m.id} className="flex items-center justify-between rounded-lg bg-slate-900 px-3 py-2">
-            <span className="text-sm text-slate-200">{groupName(m.groupId)}</span>
-            <div className="flex items-center gap-3">
-              <span className={`rounded-full px-2 py-0.5 text-xs ${SYNC_STATUS_COLORS[m.syncStatus] ?? "bg-slate-700 text-slate-300"}`}>
-                {SYNC_STATUS_LABELS[m.syncStatus] ?? m.syncStatus}
-              </span>
+        <div className="flex flex-wrap gap-2">
+          {memberships.map((m) => (
+            <div key={m.id} className="group flex items-center gap-1 rounded-full bg-blue-600/20 px-3 py-1">
+              <span className="text-sm text-blue-400">{groupName(m.groupId)}</span>
               {isEditor && (
                 <button
                   onClick={() => onRemoveMembership(m.id)}
-                  className="text-xs text-red-400 hover:text-red-300"
+                  className="ml-1 text-xs text-blue-400/50 opacity-0 transition group-hover:opacity-100 hover:text-red-400"
                 >
-                  Unlink
+                  ✕
                 </button>
               )}
             </div>
-          </div>
-        ))}
+          ))}
+        </div>
 
         {addingGroup && isEditor && (
-          <div className="flex items-center gap-2 pt-1">
+          <div className="mt-3 flex items-center gap-2">
             <select
               value={selectedGroupId}
               onChange={(e) => setSelectedGroupId(e.target.value)}
@@ -764,24 +854,31 @@ function ExternalGroupCard({
             </select>
             <button
               onClick={() => {
-                if (selectedGroupId) {
-                  onAddGroup(selectedGroupId);
-                  setAddingGroup(false);
-                }
+                if (selectedGroupId) { onAddGroup(selectedGroupId); setAddingGroup(false); }
               }}
               disabled={!selectedGroupId}
               className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
             >
               Link
             </button>
-            <button
-              onClick={() => setAddingGroup(false)}
-              className="text-sm text-slate-400 hover:text-white"
-            >
+            <button onClick={() => setAddingGroup(false)} className="text-sm text-slate-400 hover:text-white">
               Cancel
             </button>
           </div>
         )}
+      </div>
+
+      {/* Footer */}
+      <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
+        <span className="text-sm text-slate-400">
+          {memberships.length} {memberships.length === 1 ? "linked group" : "linked groups"}
+        </span>
+        <button
+          onClick={onViewUsers}
+          className="rounded-lg bg-slate-700 px-3 py-1 text-sm text-white transition hover:bg-slate-600"
+        >
+          View Users
+        </button>
       </div>
     </div>
   );
