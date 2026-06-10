@@ -88,9 +88,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
     curl \
     && curl -fsSL https://get.pulumi.com | sh \
+    && ln -s /root/.pulumi/bin/pulumi /usr/local/bin/pulumi \
     && rm -rf /var/lib/apt/lists/*
-
-ENV PATH="/root/.pulumi/bin:${PATH}"
 
 # Copy the full application distribution (needed for classpath jars)
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
