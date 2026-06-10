@@ -83,10 +83,14 @@ FROM azul/zulu-openjdk:21-jdk-crac
 
 WORKDIR /app
 
-# Install PostgreSQL client for runtime migrations
+# Install PostgreSQL client for runtime migrations and Pulumi CLI for sync
 RUN apt-get update && apt-get install -y --no-install-recommends \
     postgresql-client \
+    curl \
+    && curl -fsSL https://get.pulumi.com | sh \
     && rm -rf /var/lib/apt/lists/*
+
+ENV PATH="/root/.pulumi/bin:${PATH}"
 
 # Copy the full application distribution (needed for classpath jars)
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
