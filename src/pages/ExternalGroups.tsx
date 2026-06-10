@@ -132,6 +132,13 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
+  const [manageCard, setManageCard] = useState<{
+    name: string;
+    memberships: Membership[];
+    onAddGroup: (groupId: string) => void;
+    onRemoveMembership: (id: string) => void;
+  } | null>(null);
+  const [manageSelected, setManageSelected] = useState<Set<string>>(new Set());
 
   const { data: editorPermData, isLoading: loadingPerm } = useQuery({
     queryKey: ["hasTenantPermission", "github", "EDITOR"],
@@ -357,6 +364,7 @@ export default function ExternalGroups() {
     memberships: Membership[];
     onSync: () => void;
     syncing: boolean;
+    onManage: () => void;
     onAddGroup: (groupId: string) => void;
     onRemoveMembership: (id: string) => void;
     onViewUsers: () => void;
@@ -388,6 +396,7 @@ export default function ExternalGroups() {
           memberships: registeredOrg.memberships,
           onSync: () => syncGitHubOrg.mutate(registeredOrg.id),
           syncing: syncGitHubOrg.isPending,
+          onManage: () => { setManageCard({ name: registeredOrg.name, memberships: registeredOrg.memberships, onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id }), onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id) }); setManageSelected(new Set(registeredOrg.memberships.map((m) => m.groupId))); },
           onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id }),
           onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
           onViewUsers: () => setViewUsersCard({ name: registeredOrg.name, groupIds: registeredOrg.memberships.map((m) => m.groupId) }),
@@ -414,6 +423,7 @@ export default function ExternalGroups() {
             memberships: team.memberships,
             onSync: () => syncGitHub.mutate(team.id),
             syncing: syncGitHub.isPending,
+            onManage: () => { setManageCard({ name: team.name, memberships: team.memberships, onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }), onRemoveMembership: (id) => deleteGitHubMembership.mutate(id) }); setManageSelected(new Set(team.memberships.map((m) => m.groupId))); },
             onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
             onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
             onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
@@ -444,6 +454,7 @@ export default function ExternalGroups() {
         memberships: org.memberships,
         onSync: () => syncGitHubOrg.mutate(org.id),
         syncing: syncGitHubOrg.isPending,
+        onManage: () => { setManageCard({ name: org.name, memberships: org.memberships, onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id }), onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id) }); setManageSelected(new Set(org.memberships.map((m) => m.groupId))); },
         onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id }),
         onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
         onViewUsers: () => setViewUsersCard({ name: org.name, groupIds: org.memberships.map((m) => m.groupId) }),
@@ -458,6 +469,7 @@ export default function ExternalGroups() {
         memberships: team.memberships,
         onSync: () => syncGitHub.mutate(team.id),
         syncing: syncGitHub.isPending,
+        onManage: () => { setManageCard({ name: team.name, memberships: team.memberships, onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }), onRemoveMembership: (id) => deleteGitHubMembership.mutate(id) }); setManageSelected(new Set(team.memberships.map((m) => m.groupId))); },
         onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
         onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
         onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
@@ -474,6 +486,7 @@ export default function ExternalGroups() {
       memberships: server.memberships ?? [],
       onSync: () => syncDiscord.mutate(server.id),
       syncing: syncDiscord.isPending,
+      onManage: () => { const ms = server.memberships ?? []; setManageCard({ name: server.name, memberships: ms, onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }), onRemoveMembership: (id) => deleteDiscordMembership.mutate(id) }); setManageSelected(new Set(ms.map((m) => m.groupId))); },
       onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }),
       onRemoveMembership: (id) => deleteDiscordMembership.mutate(id),
       onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
@@ -501,6 +514,7 @@ export default function ExternalGroups() {
       memberships: workspace.memberships,
       onSync: () => syncGoogle.mutate(workspace.id),
       syncing: syncGoogle.isPending,
+      onManage: () => { setManageCard({ name: workspace.name, memberships: workspace.memberships, onAddGroup: (groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id }), onRemoveMembership: (id) => deleteGoogleMembership.mutate(id) }); setManageSelected(new Set(workspace.memberships.map((m) => m.groupId))); },
       onAddGroup: (groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id }),
       onRemoveMembership: (id) => deleteGoogleMembership.mutate(id),
       onViewUsers: () => setViewUsersCard({ name: workspace.name, groupIds: workspace.memberships.map((m) => m.groupId) }),
@@ -560,6 +574,7 @@ export default function ExternalGroups() {
               groups={groups}
               onSync={card.onSync}
               syncing={card.syncing}
+              onManage={card.onManage}
               onAddGroup={card.onAddGroup}
               onRemoveMembership={card.onRemoveMembership}
               onViewUsers={card.onViewUsers}
@@ -606,6 +621,56 @@ export default function ExternalGroups() {
       {!isLoading && allRegisteredCount === 0 && unregisteredItems.length === 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-slate-500">
           No external groups registered yet.
+        </div>
+      )}
+
+      {/* Manage modal */}
+      {manageCard && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
+          <div className="w-[480px] max-h-[80vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
+            <div className="mb-1 flex items-center justify-between">
+              <h3 className="text-xl font-semibold">{manageCard.name}</h3>
+              <button onClick={() => setManageCard(null)} className="text-slate-400 hover:text-white">✕</button>
+            </div>
+            <p className="mb-5 text-sm text-slate-400">Manage internal group mappings</p>
+            <div className="space-y-2">
+              {groups.map((g) => {
+                const internalGroupId = (() => { try { return atob(g.id).split(":").slice(1).join(":"); } catch { return g.id; } })();
+                const checked = manageSelected.has(internalGroupId);
+                const existing = manageCard.memberships.find((m) => m.groupId === internalGroupId);
+                return (
+                  <label key={g.id} className="flex cursor-pointer items-center gap-3 rounded-xl bg-slate-900 p-3 hover:bg-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const next = new Set(manageSelected);
+                        if (checked) {
+                          next.delete(internalGroupId);
+                          if (existing) manageCard.onRemoveMembership(existing.id);
+                        } else {
+                          next.add(internalGroupId);
+                          manageCard.onAddGroup(g.id);
+                        }
+                        setManageSelected(next);
+                      }}
+                      className="h-4 w-4 accent-blue-500"
+                    />
+                    <span className="text-sm">{g.name}</span>
+                  </label>
+                );
+              })}
+              {groups.length === 0 && (
+                <p className="text-sm text-slate-500">No internal groups yet.</p>
+              )}
+            </div>
+            <button
+              onClick={() => setManageCard(null)}
+              className="mt-5 w-full rounded-lg bg-blue-600 py-2 text-sm text-white hover:bg-blue-500"
+            >
+              Done
+            </button>
+          </div>
         </div>
       )}
 
@@ -683,6 +748,7 @@ function ExternalGroupCard({
   groups,
   onSync,
   syncing,
+  onManage,
   onAddGroup,
   onRemoveMembership,
   onViewUsers,
@@ -695,6 +761,7 @@ function ExternalGroupCard({
   groups: Group[];
   onSync: () => void;
   syncing: boolean;
+  onManage: () => void;
   onAddGroup: (groupId: string) => void;
   onRemoveMembership: (membershipId: string) => void;
   onViewUsers: () => void;
@@ -733,13 +800,21 @@ function ExternalGroupCard({
             </span>
           )}
           {isEditor && (
-            <button
-              onClick={onSync}
-              disabled={syncing}
-              className="rounded-lg bg-blue-600 px-3 py-1 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
-            >
-              Manage
-            </button>
+            <>
+              <button
+                onClick={onSync}
+                disabled={syncing}
+                className="rounded-lg border border-slate-700 px-3 py-1 text-sm text-slate-300 transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                {syncing ? "Syncing…" : "Sync"}
+              </button>
+              <button
+                onClick={onManage}
+                className="rounded-lg bg-blue-600 px-3 py-1 text-sm text-white transition hover:bg-blue-500"
+              >
+                Manage
+              </button>
+            </>
           )}
         </div>
       </div>
