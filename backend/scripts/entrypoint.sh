@@ -11,4 +11,5 @@ echo "[Entrypoint] Running database migrations..."
 /app/scripts/run-migrations.sh
 
 echo "[Entrypoint] Restoring from CRaC checkpoint..."
+export PATH="/root/.pulumi/bin:${PATH}"
 exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr
