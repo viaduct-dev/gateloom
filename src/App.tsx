@@ -21,6 +21,10 @@ import Onboard from "./pages/Onboard";
 import { initSupabase, supabaseConfigured } from "@/integrations/supabase/client";
 
 const queryClient = new QueryClient();
+const routerFuture = {
+  v7_relativeSplatPath: true,
+  v7_startTransition: true,
+} as const;
 
 const App = () => {
   const [isInitializing, setIsInitializing] = useState(!supabaseConfigured);
@@ -59,7 +63,7 @@ const App = () => {
         <TooltipProvider>
           <Toaster />
           <Sonner />
-          <BrowserRouter>
+          <BrowserRouter future={routerFuture}>
             <Routes>
               <Route path="*" element={<Setup error={initError} />} />
             </Routes>
@@ -76,7 +80,7 @@ const App = () => {
           <Toaster />
           <Sonner />
           <ImpersonationBanner />
-          <BrowserRouter>
+          <BrowserRouter future={routerFuture}>
             <Routes>
               <Route path="/auth" element={<Auth />} />
               <Route path="/setup" element={<Setup />} />

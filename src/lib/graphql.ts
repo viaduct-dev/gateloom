@@ -5,6 +5,20 @@ interface GraphQLResponse<T> {
   errors?: Array<{ message: string }>;
 }
 
+const isDebugLoggingEnabled = import.meta.env.DEV;
+
+function debugLog(...args: unknown[]) {
+  if (isDebugLoggingEnabled) {
+    console.debug(...args);
+  }
+}
+
+function debugError(...args: unknown[]) {
+  if (isDebugLoggingEnabled) {
+    console.error(...args);
+  }
+}
+
 /**
  * Normalize the GraphQL endpoint URL.
  * Handles various formats:
@@ -34,7 +48,7 @@ function normalizeGraphQLEndpoint(endpoint: string | undefined): string {
     const currentHost = window.location.hostname;
     if (currentHost.includes(".onrender.com")) {
       const backendHost = currentHost.replace("-frontend", "-backend");
-      console.log(`[GraphQL] Detected internal hostname, using derived URL: https://${backendHost}/graphql`);
+      debugLog(`[GraphQL] Detected internal hostname, using derived URL: https://${backendHost}/graphql`);
       return `https://${backendHost}/graphql`;
     }
   }
@@ -90,9 +104,9 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
       const { data, error } = await supabase.auth.getSession();
 
       if (attempts === 0) {
-        console.log('[GraphQL] Attempting to get session, attempt', attempts + 1);
-        console.log('[GraphQL] Session data:', data.session ? 'EXISTS' : 'NULL');
-        if (error) console.log('[GraphQL] Session error:', error);
+        debugLog("[GraphQL] Attempting to get session, attempt", attempts + 1);
+        debugLog("[GraphQL] Session data:", data.session ? "EXISTS" : "NULL");
+        if (error) debugLog("[GraphQL] Session error:", error);
       }
 
       if (data.session) {
@@ -107,7 +121,7 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
     }
 
     if (!session) {
-      console.error('[GraphQL] No session after', maxAttempts, 'attempts');
+      debugError("[GraphQL] No session after", maxAttempts, "attempts");
       throw new Error("Not authenticated");
     }
 
@@ -131,30 +145,30 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
         variables,
       }),
     });
-    console.log('[GraphQL] Response received:', response.status, response.statusText);
+    debugLog("[GraphQL] Response received:", response.status, response.statusText);
   } catch (fetchError) {
-    console.error('[GraphQL] Fetch failed:', fetchError);
+    debugError("[GraphQL] Fetch failed:", fetchError);
     throw new Error(`Fetch error: ${fetchError}`);
   }
 
-  console.log('[GraphQL] Response status:', response.status, response.statusText);
+  debugLog("[GraphQL] Response status:", response.status, response.statusText);
 
   if (!response.ok) {
-    console.error('[GraphQL] HTTP error:', response.status, await response.text());
+    debugError("[GraphQL] HTTP error:", response.status, await response.text());
     throw new Error(`HTTP error: ${response.status}`);
   }
 
   const result: GraphQLResponse<T> = await response.json();
-  console.log('[GraphQL] Response data:', result.data ? 'HAS DATA' : 'NO DATA');
-  console.log('[GraphQL] Response errors:', result.errors || 'NONE');
+  debugLog("[GraphQL] Response data:", result.data ? "HAS DATA" : "NO DATA");
+  debugLog("[GraphQL] Response errors:", result.errors || "NONE");
 
   if (result.errors) {
-    console.error('[GraphQL] GraphQL errors:', result.errors);
+    debugError("[GraphQL] GraphQL errors:", result.errors);
     const message = result.errors[0]?.message || "GraphQL error";
     throw PERMISSION_PATTERNS.test(message) ? new PermissionError(message) : new Error(message);
   }
 
-  console.log('[GraphQL] Request succeeded');
+  debugLog("[GraphQL] Request succeeded");
   return result.data as T;
 }
 

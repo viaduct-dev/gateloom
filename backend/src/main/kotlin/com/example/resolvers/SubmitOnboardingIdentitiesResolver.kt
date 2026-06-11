@@ -1,17 +1,24 @@
 package com.example.resolvers
 
+import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
+import io.ktor.client.HttpClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequest
 
 @Resolver
-class SubmitOnboardingIdentitiesResolver : MutationResolvers.SubmitOnboardingIdentities() {
+class SubmitOnboardingIdentitiesResolver(
+    private val supabaseService: SupabaseService,
+    private val httpClient: HttpClient,
+) : MutationResolvers.SubmitOnboardingIdentities() {
     override suspend fun resolve(ctx: Context): OnboardingRequest {
         val person = ctx.requireCurrentPerson()
         val input = ctx.arguments.input
+        val svc = supabaseService.createServiceClient(httpClient)
+            ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
-        val existing = ctx.authenticatedClient.getOnboardingRequestByPerson(person.id)
-        val requestId = existing?.id ?: ctx.authenticatedClient.createOnboardingRequest(person.id).id
+        val existing = svc.getOnboardingRequestByPerson(person.id)
+        val requestId = existing?.id ?: svc.createOnboardingRequest(person.id).id
 
         // Map structured input fields to DB column names, skipping nulls
         val fields = mapOf(
@@ -29,7 +36,7 @@ class SubmitOnboardingIdentitiesResolver : MutationResolvers.SubmitOnboardingIde
             "\"$k\":\"${v!!.replace("\"", "\\\"")}\""
         }
 
-        val entity = ctx.authenticatedClient.updateOnboardingRequest(requestId, body)
+        val entity = svc.updateOnboardingRequest(requestId, body)
         return entity.toGrt(ctx)
     }
 }

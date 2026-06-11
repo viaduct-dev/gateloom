@@ -298,7 +298,7 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $inviteeToken")
-                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { githubUsername: \"newtestuser\", githubUserId: \"99999\" }) { id status submittedAt } }"}""")
+                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { notificationEmail: \"$inviteeEmail\", githubUsername: \"newtestuser\", githubUserId: \"99999\" }) { id status submittedAt } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK

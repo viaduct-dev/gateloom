@@ -75,7 +75,7 @@ $SUPABASE_GO start --workdir "$(pwd)/supabase" --exclude vector,logflare
 # Patch the auth container with correct OAuth env vars.
 # The supabase CLI ignores [auth.external] config when restoring from volumes,
 # so we recreate the container with the correct env vars explicitly.
-GOTRUE_IMAGE=$(podman inspect supabase_auth_supabase --format '{{.Image}}' 2>/dev/null || echo "public.ecr.aws/supabase/gotrue:v2.189.0")
+GOTRUE_IMAGE=$(podman inspect supabase_auth_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['Image'])" 2>/dev/null || echo "public.ecr.aws/supabase/gotrue:v2.189.0")
 GOTRUE_NETWORK=$(podman inspect supabase_auth_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(list(d[0]['NetworkSettings']['Networks'].keys())[0])" 2>/dev/null || echo "supabase_network_supabase")
 ENV_FILE=$(mktemp)
 podman inspect supabase_auth_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); [print(e) for e in d[0]['Config']['Env']]" >> "$ENV_FILE" 2>/dev/null

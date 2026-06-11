@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
 import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, PermissionError } from "@/lib/graphql";
-import { computeSyncHealth } from "@/pages/Dashboard";
+import { computeSyncHealth, type SyncHealthGroup } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
 
@@ -30,7 +30,7 @@ export default function AppShell() {
 
   const { data: groupsData } = useQuery({
     queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: any[] }>(GET_GROUPS_WITH_SUMMARY),
+    queryFn: () => executeGraphQL<{ groups: SyncHealthGroup[] }>(GET_GROUPS_WITH_SUMMARY),
     enabled: !!session,
   });
   const health = computeSyncHealth(groupsData?.groups ?? []);

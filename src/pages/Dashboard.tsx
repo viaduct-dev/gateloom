@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
 
 interface GroupMember {
   id: string;
@@ -20,17 +21,6 @@ interface Group {
   status: string;
   members: GroupMember[];
   accessSummary: AccessSummaryEntry[];
-}
-
-export type SyncHealth = "healthy" | "syncing" | "degraded" | "failed" | "unknown";
-
-export function computeSyncHealth(groups: Group[]): SyncHealth {
-  const statuses = groups.flatMap((g) => (g.accessSummary ?? []).map((e) => e.syncStatus));
-  if (statuses.length === 0) return "unknown";
-  if (statuses.some((s) => s === "FAILED" || s === "EXHAUSTED")) return "failed";
-  if (statuses.some((s) => s === "DEGRADED")) return "degraded";
-  if (statuses.some((s) => s === "PENDING" || s === "RUNNING")) return "syncing";
-  return "healthy";
 }
 
 function groupSyncHealth(group: Group): SyncHealth {

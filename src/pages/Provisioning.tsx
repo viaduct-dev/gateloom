@@ -79,8 +79,9 @@ export default function Provisioning() {
             },
           });
           results.push({ name: groupNames[team.slug] ?? team.name, success: true });
-        } catch (e: any) {
-          results.push({ name: groupNames[team.slug] ?? team.name, success: false, error: e?.message });
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : "Import failed";
+          results.push({ name: groupNames[team.slug] ?? team.name, success: false, error: message });
         }
       }
       return results;
@@ -100,7 +101,11 @@ export default function Provisioning() {
   const toggleSlug = (slug: string) =>
     setSelectedSlugs((prev) => {
       const next = new Set(prev);
-      next.has(slug) ? next.delete(slug) : next.add(slug);
+      if (next.has(slug)) {
+        next.delete(slug);
+      } else {
+        next.add(slug);
+      }
       return next;
     });
 

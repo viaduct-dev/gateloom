@@ -48,7 +48,9 @@ class AdminGroupVisibilityTest : FunSpec({
         SchemaScopeInfo("default", setOf("default", "public")),
         SchemaScopeInfo("github",  setOf("default", "github", "public")),
         SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "admin", "public"))
+        SchemaScopeInfo("discord", setOf("default", "discord","public")),
+        SchemaScopeInfo("google",  setOf("default", "google", "public")),
+        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
     val viaduct = StandardViaduct.Builder()
@@ -185,7 +187,7 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id personId } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { id name members { id person { id } } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
@@ -228,7 +230,7 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id personId joinedAt } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { id name members { id person { id } joinedAt } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK

@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 import { render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { vi } from "vitest";
 
 export function renderWithProviders(
   ui: ReactNode,
@@ -12,7 +13,12 @@ export function renderWithProviders(
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[initialPath]}>{ui}</MemoryRouter>
+      <MemoryRouter
+        initialEntries={[initialPath]}
+        future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
+      >
+        {ui}
+      </MemoryRouter>
     </QueryClientProvider>
   );
 }

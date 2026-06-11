@@ -7,6 +7,19 @@ const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 // Check if we have local config
 const hasLocalConfig = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
+const isDebugLoggingEnabled = import.meta.env.DEV;
+
+function debugLog(...args: unknown[]) {
+  if (isDebugLoggingEnabled) {
+    console.debug(...args);
+  }
+}
+
+function debugError(...args: unknown[]) {
+  if (isDebugLoggingEnabled) {
+    console.error(...args);
+  }
+}
 
 /**
  * Create Supabase client with the given config.
@@ -46,22 +59,22 @@ export async function initSupabase(): Promise<SupabaseClient<Database>> {
   initPromise = (async () => {
     // Use local config if available (already initialized above)
     if (hasLocalConfig && supabaseInstance) {
-      console.log('[Supabase] Using local environment configuration');
+      debugLog("[Supabase] Using local environment configuration");
       return supabaseInstance;
     }
 
     // Fetch config from backend
-    console.log('[Supabase] Fetching configuration from backend...');
+    debugLog("[Supabase] Fetching configuration from backend...");
     try {
       // Import dynamically to avoid circular dependency
       const { fetchSupabaseConfig } = await import('@/lib/graphql');
       const config = await fetchSupabaseConfig();
 
-      console.log('[Supabase] Configuration received, initializing client');
+      debugLog("[Supabase] Configuration received, initializing client");
       supabaseInstance = createSupabaseClient(config.url, config.anonKey);
       return supabaseInstance;
     } catch (error) {
-      console.error('[Supabase] Failed to fetch configuration:', error);
+      debugError("[Supabase] Failed to fetch configuration:", error);
       throw new Error(
         'Failed to initialize Supabase. Make sure the backend is running and configured.'
       );

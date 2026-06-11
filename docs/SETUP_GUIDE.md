@@ -65,9 +65,9 @@ Before deploying to Render, you need three values from your Supabase project:
 
 ### Step 1: Open the Blueprint deploy page
 
-Click the link below to start deploying. This pre-fills the repository and branch:
+Open Render's Blueprint deploy page and select the repository containing this `render.yaml`:
 
-**[Deploy to Render](https://dashboard.render.com/blueprints/new?repo=https://github.com/viaduct-dev/batteries-included&branch=render-template)**
+**[Deploy to Render](https://dashboard.render.com/blueprints/new)**
 
 If you're not signed in, you'll see the Render login page. Sign in with GitHub, GitLab, Google, or email.
 
@@ -79,8 +79,8 @@ After signing in, you'll see the Blueprint configuration page:
 
 ![Render Blueprint configuration page](setup-guide/08-render-after-login.png)
 
-1. **Blueprint Name** -- Enter a name for your deployment (e.g., `viaduct-app`).
-2. **Branch** -- Should already be set to `render-template`.
+1. **Blueprint Name** -- Enter a name for your deployment (e.g., `gateloom`).
+2. **Branch** -- Select the branch you want Render to deploy.
 3. **Blueprint Path** -- Leave as the default (`render.yaml`).
 
 ### Step 3: Enter your Supabase credentials
@@ -93,9 +93,9 @@ Render will prompt you for the environment variables defined in `render.yaml`. E
 | `SUPABASE_ANON_KEY` | The `anon` key from the Legacy API keys tab |
 | `SUPABASE_SERVICE_ROLE_KEY` | The `service_role` key from the Legacy API keys tab |
 
-You can verify or update these values after deployment by going to the [Render Dashboard](https://dashboard.render.com), clicking on **viaduct-backend**, then selecting **Environment** in the left sidebar. You'll see the three Supabase credentials listed there:
+You can verify or update these values after deployment by going to the [Render Dashboard](https://dashboard.render.com), clicking on **gateloom-backend**, then selecting **Environment** in the left sidebar. You'll see the Supabase credentials listed there:
 
-![Render Environment Variables for viaduct-backend](setup-guide/11-render-env-vars.png)
+![Render Environment Variables for gateloom-backend](setup-guide/11-render-env-vars.png)
 
 > The other environment variables (`ALLOWED_ORIGINS` and `VITE_GRAPHQL_ENDPOINT`) are auto-configured by Render using service linking -- you don't need to set them.
 
@@ -103,8 +103,8 @@ You can verify or update these values after deployment by going to the [Render D
 
 Click **Deploy Blueprint**. Render will create two services:
 
-- **viaduct-backend** -- A Docker web service running the Viaduct/Kotlin GraphQL backend
-- **viaduct-frontend** -- A static site serving the React frontend
+- **gateloom-backend** -- A Docker web service running the Viaduct/Kotlin GraphQL backend
+- **gateloom-frontend** -- A static site serving the React frontend
 
 The backend build takes several minutes on the first deploy (JVM/Gradle build). Subsequent deploys are faster due to Docker layer caching.
 
@@ -143,11 +143,11 @@ Visit your backend's `/setup` endpoint to see the current configuration status o
 
 ## Next Steps: Fork and Customize
 
-The Blueprint deploy above uses the `viaduct-dev/batteries-included` repository directly. To build your own application on top of this template, you'll want to fork the repository so you can make changes and have Render auto-deploy them.
+To build your own application on top of this template, fork the repository so you can make changes and have Render auto-deploy them.
 
 ### Step 1: Fork the repository
 
-1. Go to [github.com/viaduct-dev/batteries-included](https://github.com/viaduct-dev/batteries-included).
+1. Go to this repository on GitHub.
 2. Click **Fork** in the top-right corner.
 3. Select your GitHub account (or organization) as the owner.
 4. Keep the default branch settings and click **Create fork**.
@@ -156,12 +156,12 @@ The Blueprint deploy above uses the `viaduct-dev/batteries-included` repository 
 
 If you already deployed the template using the Blueprint in Part 2, you can switch each service to pull from your fork instead of creating a new Blueprint:
 
-1. Go to the [Render Dashboard](https://dashboard.render.com) and click on a service (e.g., **viaduct-backend**).
+1. Go to the [Render Dashboard](https://dashboard.render.com) and click on a service (e.g., **gateloom-backend**).
 2. Click **Settings** in the left sidebar.
 3. Scroll down to **Build & Deploy**. You'll see the **Repository** and **Branch** fields with **Edit** buttons.
-4. Click **Edit** next to **Repository** and change it to your fork's URL (e.g., `https://github.com/your-username/batteries-included`).
+4. Click **Edit** next to **Repository** and change it to your fork's URL.
 5. Optionally change the **Branch** to whichever branch you want to deploy from.
-6. Repeat for the **viaduct-frontend** service.
+6. Repeat for the **gateloom-frontend** service.
 
 ![Render Settings showing Repository and Branch with Edit buttons](setup-guide/12-render-settings-repo-branch.png)
 
@@ -176,7 +176,7 @@ By default, Render auto-deploys when you push to the connected branch. Every tim
 From here you can modify the template to build your own application:
 
 - **Add database tables** -- Create new SQL migrations in `schema/migrations/`
-- **Add GraphQL types and resolvers** -- Define schema in `backend/src/main/viaduct/schema/` and implement resolvers in `backend/src/main/kotlin/com/viaduct/resolvers/`
+- **Add GraphQL types and resolvers** -- Define schema in `backend/src/main/viaduct/schema/` and implement resolvers in `backend/src/main/kotlin/com/example/resolvers/`
 - **Build your UI** -- Add React components and pages in `src/`
 
-See the project's `CLAUDE.md` and `docs/IMPLEMENTING_A_RESOURCE.md` for detailed guidance on adding new resources across all three layers.
+See the project's `AGENTS.md` and `docs/IMPLEMENTING_A_RESOURCE.md` for detailed guidance on adding new resources across all three layers.

@@ -52,7 +52,9 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         SchemaScopeInfo("default", setOf("default", "public")),
         SchemaScopeInfo("github",  setOf("default", "github", "public")),
         SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "admin", "public"))
+        SchemaScopeInfo("discord", setOf("default", "discord","public")),
+        SchemaScopeInfo("google",  setOf("default", "google", "public")),
+        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
     val viaduct = StandardViaduct.Builder()
@@ -127,6 +129,19 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
                 }
+
+                adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
+                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("apikey", supabaseServiceKey)
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"app_metadata":{"is_admin":true}}""")
+                }
+
+                supabaseClient.auth.signInWith(Email) {
+                    email = testEmail
+                    password = testPassword
+                }
+                accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
                 val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {

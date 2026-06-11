@@ -10,6 +10,15 @@ vi.mock("@/lib/graphql", async (importOriginal) => ({
   executeGraphQL: vi.fn(),
 }));
 
+vi.mock("@/contexts/ImpersonationContext", () => ({
+  useImpersonation: () => ({
+    impersonation: null,
+    isAdmin: true,
+    startImpersonation: vi.fn(),
+    stopImpersonation: vi.fn(),
+  }),
+}));
+
 const mockExecuteGraphQL = vi.mocked(graphql.executeGraphQL);
 
 const GROUPS = [
@@ -68,7 +77,10 @@ function setupMocks(groups = GROUPS) {
   });
 }
 
-beforeEach(() => setupMocks());
+beforeEach(() => {
+  mockExecuteGraphQL.mockReset();
+  setupMocks();
+});
 
 describe("Groups page", () => {
   it("renders group cards", async () => {
@@ -179,8 +191,9 @@ describe("Groups page", () => {
 
     expect(screen.queryByText("Permission")).not.toBeInTheDocument();
 
+    await waitFor(() => expect(screen.getByText("Platform")).toBeInTheDocument());
     const selects = screen.getAllByRole("combobox");
-    fireEvent.change(selects[1], { target: { value: "gh-2" } });
+    fireEvent.change(selects[2], { target: { value: "gh-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Add External Group" }));
 
     await waitFor(() =>

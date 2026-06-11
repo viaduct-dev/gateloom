@@ -1,3 +1,5 @@
+import java.io.ByteArrayOutputStream
+
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
@@ -90,12 +92,50 @@ application {
 }
 
 // ── Dev Supabase (shared, idempotent start) ──────────────────────────────────
+val bundledSupabaseGo = rootProject.projectDir.parentFile
+    .resolve(".local/share/supabase/supabase-go")
+val userSupabaseGo = File(System.getProperty("user.home"))
+    .resolve(".local/share/supabase/supabase-go")
+val supabaseBinary = System.getenv("SUPABASE_GO_BINARY")
+    ?: userSupabaseGo.takeIf { it.canExecute() }?.absolutePath
+    ?: bundledSupabaseGo.takeIf { it.canExecute() }?.absolutePath
+    ?: "supabase"
+
 val startSupabase by tasks.registering(Exec::class) {
     workingDir = rootProject.projectDir.parentFile
     // Always scoped to the dev project directory — never affects the test instance
-    commandLine("supabase", "start", "--workdir",
+    commandLine(supabaseBinary, "start", "--workdir",
         rootProject.projectDir.parentFile.resolve("supabase").absolutePath)
-    isIgnoreExitValue = true
+    environment("SUPABASE_TELEMETRY_DISABLED", "1")
+    doFirst {
+        val existingDockerHost = System.getenv("DOCKER_HOST")
+        val existingSocketExists = existingDockerHost
+            ?.removePrefix("unix://")
+            ?.let { File(it).exists() }
+            ?: false
+        if (existingDockerHost.isNullOrBlank() || !existingSocketExists) {
+            val socketScript = rootProject.projectDir.parentFile.resolve(".mise/scripts/get-podman-socket.sh")
+            if (socketScript.exists()) {
+                val output = ByteArrayOutputStream()
+                project.exec {
+                    commandLine("bash", socketScript.absolutePath)
+                    standardOutput = output
+                    isIgnoreExitValue = true
+                }
+                val detectedDockerHost = output.toString().trim()
+                val dockerHost = listOf(
+                    detectedDockerHost,
+                    "unix:///tmp/claude-501/podman/podman-machine-default-api.sock",
+                    "unix:///tmp/podman/podman-machine-default-api.sock"
+                ).firstOrNull { candidate ->
+                    candidate.isNotBlank() && File(candidate.removePrefix("unix://")).exists()
+                } ?: detectedDockerHost
+                if (dockerHost.isNotBlank()) {
+                    environment("DOCKER_HOST", dockerHost)
+                }
+            }
+        }
+    }
 }
 
 tasks.withType<Test> {

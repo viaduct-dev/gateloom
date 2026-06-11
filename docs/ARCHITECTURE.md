@@ -27,7 +27,7 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 
 - **Local**: http://localhost:10000/graphql (also serves GraphiQL at `/graphiql`)
 - **Production**: Docker container on Render with CRaC sub-second restore
-- **Source**: `backend/src/main/kotlin/com/viaduct/` (resolvers, services, plugins)
+- **Source**: `backend/src/main/kotlin/com/example/` (resolvers, services, plugins)
 - **Schema**: `backend/src/main/viaduct/schema/*.graphqls`
 - **Entry point**: `CracMain.kt` (CRaC path) or standard `embeddedServer` (non-CRaC path)
 - **DI**: Koin standalone container (not a Ktor plugin — survives checkpoint/restore)
@@ -108,8 +108,8 @@ supabase db reset    # Reapply all migrations from scratch
 
 Defined in `render.yaml`. Two services:
 
-- **viaduct-backend** — Docker web service (CRaC restore, port 10000)
-- **viaduct-frontend** — Static site (Vite build output from `./dist`)
+- **gateloom-backend** — Docker web service (CRaC restore, port 10000)
+- **gateloom-frontend** — Static site (Vite build output from `./dist`)
 
 `ALLOWED_ORIGINS` and `VITE_GRAPHQL_ENDPOINT` are auto-configured via Render service linking. Only three credentials are needed: `SUPABASE_PROJECT_ID`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 

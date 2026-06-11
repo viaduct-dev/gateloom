@@ -65,7 +65,9 @@ class Phase4AccessRequestTest : FunSpec({
         SchemaScopeInfo("default", setOf("default", "public")),
         SchemaScopeInfo("github",  setOf("default", "github", "public")),
         SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "admin", "public"))
+        SchemaScopeInfo("discord", setOf("default", "discord","public")),
+        SchemaScopeInfo("google",  setOf("default", "google", "public")),
+        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
     val viaduct = StandardViaduct.Builder()
@@ -206,14 +208,14 @@ class Phase4AccessRequestTest : FunSpec({
                 else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["id"].asText()
             }
 
-            // Create a test asset (GITHUB_REPO, not yet requestable)
+            // Create a test external group (GitHub team, not yet requestable)
             val assetBody = objectMapper.readTree(
-                adminPost("/rest/v1/assets", """{"asset_type":"GITHUB_REPO","tenant_name":"github","external_id":"test-repo-$ts","name":"test-repo-$ts","requestable":false}""").bodyAsText()
+                adminPost("/rest/v1/external_groups", """{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"test-org/test-team-$ts","name":"test-team-$ts","requestable":false}""").bodyAsText()
             )
             testAssetId = assetBody[0]["id"].asText()
 
-            // Also insert a github_repo_assets row required by the schema
-            adminPost("/rest/v1/github_repo_assets", """{"id":"$testAssetId","owner":"test-org","repo":"test-repo-$ts"}""")
+            // Also insert a github_team_groups row required by the schema
+            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetId","org":"test-org","slug":"test-team-$ts"}""")
 
             // Grant EDITOR on github tenant to editorUser (needed for setAssetRequestable)
             val editorGitHubGroupId = objectMapper.readTree(
@@ -249,7 +251,7 @@ class Phase4AccessRequestTest : FunSpec({
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContainJsonKey "data.requestableAssets"
-            body shouldNotContain "test-repo-$ts"
+            body shouldNotContain "test-team-$ts"
         }
     }
 
@@ -277,8 +279,8 @@ class Phase4AccessRequestTest : FunSpec({
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
-            body shouldContain "test-repo-$ts"
-            body shouldContain "READ"
+            body shouldContain "test-team-$ts"
+            body shouldContain "MEMBER"
         }
     }
 
@@ -293,14 +295,14 @@ class Phase4AccessRequestTest : FunSpec({
                     """mutation { requestGroupAccess(input: {
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
-                        requestedPermission: "READ"
+                        requestedPermission: "MEMBER"
                     }) { id status requestedPermission requestedBy } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContainJsonKey "data.requestGroupAccess.id"
             body shouldContain "PENDING"
-            body shouldContain "READ"
+            body shouldContain "MEMBER"
             accessRequestId = objectMapper.readTree(body)
                 .get("data").get("requestGroupAccess").get("id").asText()
             println("Created access request: $accessRequestId")
@@ -384,7 +386,7 @@ class Phase4AccessRequestTest : FunSpec({
                     """mutation { requestGroupAccess(input: {
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
-                        requestedPermission: "WRITE"
+                        requestedPermission: "MAINTAINER"
                     }) { id status } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
@@ -426,7 +428,7 @@ class Phase4AccessRequestTest : FunSpec({
                     """mutation { requestGroupAccess(input: {
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
-                        requestedPermission: "READ"
+                        requestedPermission: "MEMBER"
                     }) { id status } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
@@ -473,7 +475,7 @@ class Phase4AccessRequestTest : FunSpec({
                 setBody(gql(requesterToken, "{ requestableAssets { id name } }"))
             }
             resp.status shouldBe HttpStatusCode.OK
-            resp.bodyAsText() shouldNotContain "test-repo-$ts"
+            resp.bodyAsText() shouldNotContain "test-team-$ts"
         }
     }
 })

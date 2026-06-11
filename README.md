@@ -1,10 +1,10 @@
-# Viaduct Template
+# Gateloom
 
-A starter template demonstrating a three-tier architecture with GraphQL middleware.
+A three-tier application for federated group membership management with a React/Vite frontend, Viaduct GraphQL backend, and Supabase PostgreSQL database.
 
 ## Deploy
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://dashboard.render.com/blueprints/new?repo=https://github.com/viaduct-dev/batteries-included&branch=render-template)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://dashboard.render.com/blueprints/new)
 
 See the **[Setup Guide](docs/SETUP_GUIDE.md)** for step-by-step deployment instructions with screenshots, including how to get your Supabase credentials and configure Render.
 
@@ -40,13 +40,13 @@ mise run dev
 
 Services:
 - Frontend: http://localhost:5173
-- GraphQL API: http://localhost:8080/graphql
-- GraphiQL: http://localhost:8080/graphiql
+- GraphQL API: http://localhost:10000/graphql
+- GraphiQL: http://localhost:10000/graphiql
 - Supabase Studio: http://127.0.0.1:54323
 
 ## Documentation
 
-See [CLAUDE.md](./CLAUDE.md) for complete documentation including:
+See [AGENTS.md](./AGENTS.md) and the docs in [docs/](./docs/) for:
 - Development commands
 - Architecture details
 - GraphQL API reference
@@ -58,4 +58,3 @@ See [CLAUDE.md](./CLAUDE.md) for complete documentation including:
 - **Render Frontend**: Free (static site)
 - **Render Backend**: Free (512MB RAM, spins down after inactivity)
   - Upgrade to Starter ($7/mo) for always-on
-

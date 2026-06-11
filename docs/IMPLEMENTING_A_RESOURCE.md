@@ -172,7 +172,7 @@ extend type Mutation @scope(to: ["default"]) {
 
 ### Add Methods to SupabaseClient
 
-Edit: `backend/src/main/kotlin/com/viaduct/SupabaseClient.kt`
+Edit: `backend/src/main/kotlin/com/example/SupabaseClient.kt`
 
 ```kotlin
 // In AuthenticatedSupabaseClient class
@@ -247,15 +247,15 @@ data class YourResourceEntity(
 
 ### Create Resolvers
 
-Create files in: `backend/src/main/kotlin/com/viaduct/resolvers/`
+Create files in: `backend/src/main/kotlin/com/example/resolvers/`
 
 #### Create Resolver
 
 ```kotlin
-package com.viaduct.resolvers
+package com.example.resolvers
 
-import com.viaduct.resolvers.resolverbases.MutationResolvers
-import viaduct.api.Resolver
+import com.example.resolvers.resolverbases.MutationResolvers
+import viaduct.api.resolver.Resolver
 import viaduct.api.grts.YourResource
 
 @Resolver
@@ -288,10 +288,10 @@ class CreateYourResourceResolver : MutationResolvers.CreateYourResource() {
 #### Query Resolver
 
 ```kotlin
-package com.viaduct.resolvers
+package com.example.resolvers
 
-import com.viaduct.resolvers.resolverbases.QueryResolvers
-import viaduct.api.Resolver
+import com.example.resolvers.resolverbases.QueryResolvers
+import viaduct.api.resolver.Resolver
 import viaduct.api.grts.YourResource
 
 @Resolver
@@ -605,7 +605,7 @@ Use Supabase Storage for actual files.
 
 ## Resources
 
-- [Checklist Example](../backend/src/main/kotlin/com/viaduct/examples/checklist/)
+- [Checklist Example](../backend/src/main/kotlin/com/example/examples/checklist/)
 - [Viaduct Documentation](https://viaduct.ai/docs)
 - [Supabase RLS Guide](https://supabase.com/docs/guides/auth/row-level-security)
 - [GraphQL Best Practices](https://graphql.org/learn/best-practices/)
