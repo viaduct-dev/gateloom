@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
 import { executeGraphQL, GET_APP_SHELL, PermissionError } from "@/lib/graphql";
-import { computeSyncHealth } from "@/pages/Dashboard";
+import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
 
