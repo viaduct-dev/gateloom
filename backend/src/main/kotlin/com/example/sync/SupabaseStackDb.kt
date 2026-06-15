@@ -17,7 +17,7 @@ class SupabaseStackDb(
 
     override suspend fun loadExternalIdentity(personId: String, provider: String): String? =
         client.getExternalIdentitiesForPerson(personId)
-            .firstOrNull { it.provider == provider && it.verified_at != null }
+            .firstOrNull { it.provider == provider }
             ?.external_username
 }
 

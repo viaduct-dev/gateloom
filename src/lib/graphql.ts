@@ -364,6 +364,24 @@ export async function fetchSupabaseConfig(): Promise<{ url: string; anonKey: str
 // Groups
 // ----------------------------------------------------------------------------
 
+export const GET_APP_SHELL = `
+  query GetAppShell {
+    myPerson { id displayName email }
+    myOnboardingRequest { id status submittedAt }
+    groups {
+      id name description status createdAt
+      members {
+        id
+        person { id displayName email }
+        joinedAt
+      }
+      accessSummary {
+        id externalGroupId groupType groupName externalId permission syncStatus lastError
+      }
+    }
+  }
+`;
+
 export const GET_GROUPS_WITH_SUMMARY = `
   query GetGroupsWithSummary {
     groups {
@@ -652,6 +670,36 @@ export const GET_ASANA_PROJECTS = `
       name
       gid
       createdAt
+    }
+  }
+`;
+
+export const GET_EXTERNAL_GROUPS_PAGE = `
+  query GetExternalGroupsPage {
+    hasTenantPermission(tenantName: "github", permission: EDITOR)
+    githubTeams {
+      id name org slug createdAt
+      memberships { id groupId externalGroupId permission syncStatus }
+    }
+    githubOrgs {
+      id name org createdAt
+      memberships { id groupId externalGroupId permission syncStatus }
+    }
+    discordServers {
+      id name guildId createdAt
+      memberships { id groupId externalGroupId syncStatus }
+    }
+    googleWorkspaces {
+      id name domain createdAt
+      memberships { id groupId externalGroupId syncStatus }
+    }
+    groups {
+      id name
+      members {
+        id
+        person { id displayName email }
+        joinedAt
+      }
     }
   }
 `;

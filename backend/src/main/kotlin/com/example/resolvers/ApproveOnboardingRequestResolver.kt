@@ -31,7 +31,7 @@ class ApproveOnboardingRequestResolver(
             existing.google_email?.let { Triple("google", it, it) },
         )
         for ((provider, userId, username) in identities) {
-            svc.upsertExternalIdentity(existing.person_id, provider, userId, username)
+            svc.upsertExternalIdentity(existing.person_id, provider, userId, username, verified = true)
         }
 
         val nowStr = java.time.Instant.now().toString()

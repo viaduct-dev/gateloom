@@ -14,7 +14,7 @@ class ImportAssetResolver(
 ) : MutationResolvers.ImportAsset() {
     override suspend fun resolve(ctx: Context): SyncJob {
         ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
-        val externalGroupId = ctx.arguments.externalGroupId
+        val externalGroupId = decodeGlobalId(ctx.arguments.externalGroupId)
         val group = viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient)
             .firstOrNull { it.first.id == externalGroupId }?.first
             ?: error("External group not found: $externalGroupId")

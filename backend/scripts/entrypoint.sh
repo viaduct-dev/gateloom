@@ -10,5 +10,6 @@ unset JDK_JAVA_OPTIONS
 echo "[Entrypoint] Running database migrations..."
 /app/scripts/run-migrations.sh
 
+echo "[Entrypoint] Pulumi check: $(ls -la /usr/bin/pulumi 2>&1 || echo 'NOT FOUND')"
 echo "[Entrypoint] Restoring from CRaC checkpoint..."
 exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr

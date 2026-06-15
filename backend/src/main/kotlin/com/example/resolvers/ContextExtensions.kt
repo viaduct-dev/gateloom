@@ -68,6 +68,14 @@ suspend fun ExecutionContext.requireCurrentPerson(): PersonEntity =
  * Convenience extension to enforce a tenant permission check within a resolver.
  * Throws IllegalArgumentException if the current user does not have the required permission.
  */
+/**
+ * Decodes a Viaduct global ID string (base64 "TypeName:uuid") to its internal UUID.
+ * Use this for mutation arguments typed as ID! without @idOf, where Viaduct passes the
+ * raw base64 string rather than a GlobalID object.
+ */
+fun decodeGlobalId(globalId: String): String =
+    String(java.util.Base64.getDecoder().decode(globalId)).substringAfter(':')
+
 suspend fun ExecutionContext.requireTenantPermission(
     authService: ViaAccessAuthorizationService,
     tenantName: String,
