@@ -17,7 +17,7 @@ services:
     dockerContext: .  # Root context to access schema/migrations
     # Migrations run inside the container via entrypoint.sh before CRaC restore.
     # (preDeployCommand is not supported for Docker services on Render)
-    plan: free
+    plan: pro
     envVars:
       # ── Supabase ──────────────────────────────────────────────────────────
       # Project ID: Settings → General → Reference ID
