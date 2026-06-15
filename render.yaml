@@ -70,7 +70,7 @@ services:
   # Gateloom Frontend (React/Vite static site)
   # Note: Static sites are always free on Render, no plan field needed
   - type: web
-    name: gateloom-frontend
+    name: gateloom
     runtime: static
     buildCommand: npm install && npm run build
     staticPublishPath: ./dist
