@@ -90,7 +90,8 @@ interface Group {
 
 const SYNC_STATUS_LABELS: Record<string, string> = {
   HEALTHY: "Synced",
-  PENDING: "Sync pending",
+  PENDING: "Sync running",
+  RUNNING: "Sync running",
   DEGRADED: "Sync degraded",
   FAILED: "Sync failed",
 };
@@ -98,6 +99,7 @@ const SYNC_STATUS_LABELS: Record<string, string> = {
 const SYNC_STATUS_COLORS: Record<string, string> = {
   HEALTHY: "bg-emerald-500/10 text-emerald-400",
   PENDING: "bg-yellow-500/10 text-yellow-400",
+  RUNNING: "bg-yellow-500/10 text-yellow-400",
   DEGRADED: "bg-orange-500/10 text-orange-400",
   FAILED: "bg-red-500/10 text-red-400",
 };
@@ -126,6 +128,18 @@ export default function ExternalGroups() {
       groups: Group[];
     }>(GET_EXTERNAL_GROUPS_PAGE),
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data) return false;
+      const allMemberships = [
+        ...(data.githubTeams ?? []).flatMap((t) => t.memberships),
+        ...(data.githubOrgs ?? []).flatMap((o) => o.memberships),
+        ...(data.discordServers ?? []).flatMap((s) => s.memberships ?? []),
+        ...(data.googleWorkspaces ?? []).flatMap((w) => w.memberships),
+      ];
+      const anySyncing = allMemberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING");
+      return anySyncing ? 3000 : false;
+    },
   });
 
   const isEditor = pageData?.hasTenantPermission ?? false;
@@ -345,7 +359,7 @@ export default function ExternalGroups() {
           description: registeredOrg.org,
           memberships: registeredOrg.memberships,
           onSync: () => syncGitHubOrg.mutate(registeredOrg.id),
-          syncing: syncGitHubOrg.isPending,
+          syncing: registeredOrg.memberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
           onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: registeredOrg.id }),
           onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
           onViewUsers: () => setViewUsersCard({ name: registeredOrg.name, groupIds: registeredOrg.memberships.map((m) => m.groupId) }),
@@ -371,7 +385,7 @@ export default function ExternalGroups() {
             description: `@${team.slug}`,
             memberships: team.memberships,
             onSync: () => syncGitHub.mutate(team.id),
-            syncing: syncGitHub.isPending,
+            syncing: team.memberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
             onAddGroup: (groupId) => createGitHubMembership.mutate({ groupId, externalGroupId: team.id }),
             onRemoveMembership: (id) => deleteGitHubMembership.mutate(id),
             onViewUsers: () => setViewUsersCard({ name: team.name, groupIds: team.memberships.map((m) => m.groupId) }),
@@ -401,7 +415,7 @@ export default function ExternalGroups() {
         description: org.org,
         memberships: org.memberships,
         onSync: () => syncGitHubOrg.mutate(org.id),
-        syncing: syncGitHubOrg.isPending,
+        syncing: org.memberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
         onAddGroup: (groupId) => createGitHubOrgMembership.mutate({ groupId, externalGroupId: org.id }),
         onRemoveMembership: (id) => deleteGitHubOrgMembership.mutate(id),
         onViewUsers: () => setViewUsersCard({ name: org.name, groupIds: org.memberships.map((m) => m.groupId) }),
@@ -431,7 +445,7 @@ export default function ExternalGroups() {
       description: `Guild ID: ${server.guildId}`,
       memberships: server.memberships ?? [],
       onSync: () => syncDiscord.mutate(server.id),
-      syncing: syncDiscord.isPending,
+      syncing: (server.memberships ?? []).some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
       onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }),
       onRemoveMembership: (id) => deleteDiscordMembership.mutate(id),
       onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
@@ -458,7 +472,7 @@ export default function ExternalGroups() {
       description: workspace.domain,
       memberships: workspace.memberships,
       onSync: () => syncGoogle.mutate(workspace.id),
-      syncing: syncGoogle.isPending,
+      syncing: workspace.memberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
       onAddGroup: (groupId) => createGoogleMembership.mutate({ groupId, externalGroupId: workspace.id }),
       onRemoveMembership: (id) => deleteGoogleMembership.mutate(id),
       onViewUsers: () => setViewUsersCard({ name: workspace.name, groupIds: workspace.memberships.map((m) => m.groupId) }),
