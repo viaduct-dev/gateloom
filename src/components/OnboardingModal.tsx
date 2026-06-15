@@ -31,6 +31,7 @@ export default function OnboardingModal({ open, onClose }: OnboardingModalProps)
     onSuccess: () => {
       setDone(true);
       queryClient.invalidateQueries({ queryKey: ["persons"] });
+      queryClient.invalidateQueries({ queryKey: ["pendingOnboardingRequests"] });
     },
   });
 

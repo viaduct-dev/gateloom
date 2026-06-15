@@ -471,7 +471,7 @@ function PersonRow({
               {reinvite.isPending ? "Sending…" : reinvite.isSuccess ? "Sent ✓" : "Reinvite"}
             </button>
           )}
-          {person.authUserId && !onboardingStatus && (
+          {person.authUserId && (
             <button
               onClick={() => impersonate.mutate()}
               disabled={impersonate.isPending}
