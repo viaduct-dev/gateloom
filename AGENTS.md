@@ -11,9 +11,7 @@ Three-tier Viaduct template: **React/Vite** frontend, **Viaduct GraphQL** backen
 | Document | Purpose |
 |----------|---------|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Services, ports, mise, CRaC warp, Podman, migrations, troubleshooting |
-| [`docs/IMPLEMENTING_A_RESOURCE.md`](docs/IMPLEMENTING_A_RESOURCE.md) | Complete walkthrough of adding a new resource across all layers |
 | [`docs/SETUP_GUIDE.md`](docs/SETUP_GUIDE.md) | First-time setup with Supabase and Render |
-| [`backend/src/main/kotlin/com/example/examples/`](backend/src/main/kotlin/com/example/examples/) | Example resolver implementations (use as templates) |
 
 ## Development Commands
 
