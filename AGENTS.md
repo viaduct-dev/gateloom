@@ -4,7 +4,7 @@ This file provides guidance to AI coding assistants working in this repository.
 
 ## Project Overview
 
-Three-tier Viaduct template: **React/Vite** frontend, **Viaduct GraphQL** backend (Kotlin/Ktor), **Supabase PostgreSQL** database.
+**Gateloom** — a group membership and access management tool. **React/Vite** frontend, **Viaduct GraphQL** backend (Kotlin/Ktor), **Supabase PostgreSQL** database.
 
 ## Detailed Documentation
 
