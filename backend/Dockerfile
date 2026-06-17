@@ -34,8 +34,12 @@ RUN ./gradlew dependencies --no-daemon || true
 # Copy source code (includes src/main/viaduct/ schema files)
 COPY backend/src/ src/
 
-# Copy Viaduct API files at root level
-COPY backend/viaduct/ viaduct/
+# Copy buildSrc (contains the schema-driven CRUD generator Gradle task)
+COPY backend/buildSrc/ buildSrc/
+
+# Copy schema/migrations — bundled into the JAR as classpath resources by Gradle.
+# rootProject.projectDir.parentFile inside Docker resolves to /schema (WORKDIR=/app -> parent=/).
+COPY schema/ /schema/
 
 # Build the application distribution
 RUN ./gradlew installDist --no-daemon -x test
