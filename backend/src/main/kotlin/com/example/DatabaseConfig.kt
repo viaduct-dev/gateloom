@@ -31,9 +31,11 @@ class DatabaseConfig {
             .dataSource(dataSource)
             // Migrations are bundled in the JAR under migrations/
             .locations("classpath:migrations")
-            // The existing bash runner tracked applied migrations in schema_migrations.
-            // Flyway uses flyway_schema_history by default — no conflict.
-            .baselineOnMigrate(false)
+            // On a pre-existing database (no flyway_schema_history table), baseline at the
+            // last-known migration so Flyway skips all existing migrations and only runs new ones.
+            // Once flyway_schema_history exists this setting is ignored.
+            .baselineOnMigrate(true)
+            .baselineVersion("20260610000000")
             .load()
             .migrate()
         logger.info("Flyway: applied ${result.migrationsExecuted} migration(s)")
