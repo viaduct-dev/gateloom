@@ -211,7 +211,7 @@ if (project.hasProperty("includeFrontend")) {
 
 // ── Schema-driven CRUD generator ─────────────────────────────────────────────
 tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
-    schemaFile.set(file("src/main/viaduct/crud/Note.graphqls"))
+    schemaDir.set(file("src/main/viaduct/schema"))
     outputDir.set(layout.buildDirectory.dir("generated/crud"))
     basePackage.set("com.example.resolvers")
 }

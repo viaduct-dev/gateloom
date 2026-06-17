@@ -14,10 +14,12 @@ data class CrudField(
 
 /**
  * Represents a table type parsed from the schema (non-root object type).
+ * tableName defaults to the snake_case plural of name, overridden by @table(name: "...").
  */
 data class CrudType(
     val name: String,
     val fields: List<CrudField>,
+    val tableName: String,
 )
 
 /**
@@ -105,15 +107,44 @@ private fun unwrapInner(type: Type<*>): InnerResult {
     }
 }
 
+private val ACRONYM_NORMALIZATIONS = listOf(
+    Regex("GitHub") to "Github",
+    Regex("GraphQL") to "Graphql",
+)
+
 /**
  * Convert a PascalCase type name to snake_case.
- * e.g. "DiscordServer" -> "discord_server"
+ * e.g. "DiscordServer" -> "discord_server", "GitHubTeam" -> "github_team"
  */
 fun toSnakeCase(name: String): String {
-    return name
+    var normalized = name
+    for ((pattern, replacement) in ACRONYM_NORMALIZATIONS) {
+        normalized = normalized.replace(pattern, replacement)
+    }
+    return normalized
         .replace(Regex("([A-Z]+)([A-Z][a-z])"), "$1_$2")
         .replace(Regex("([a-z0-9])([A-Z])"), "$1_$2")
         .lowercase()
+}
+
+/**
+ * Pluralize a snake_case table name using simple English rules.
+ * e.g. "identity" -> "identities", "policy" -> "policies", "person" -> "persons"
+ */
+fun toTableName(typeName: String): String {
+    val snake = toSnakeCase(typeName)
+    return when {
+        snake.endsWith("_identity") || snake == "identity" ->
+            snake.dropLast("identity".length) + "identities"
+        snake.endsWith("icy") ->
+            snake.dropLast(1) + "ies"
+        snake.endsWith("y") && !snake.endsWith("ay") && !snake.endsWith("ey") &&
+            !snake.endsWith("iy") && !snake.endsWith("oy") && !snake.endsWith("uy") ->
+            snake.dropLast(1) + "ies"
+        snake.endsWith("s") || snake.endsWith("x") || snake.endsWith("z") ->
+            snake + "es"
+        else -> snake + "s"
+    }
 }
 
 /**
@@ -126,20 +157,29 @@ fun toSnakeCase(name: String): String {
  *  - Fields on non-root types that return another known table type produce CrudFieldResolvers.
  *  - The @fk(column: "...") directive on a field overrides the default FK column name.
  */
+private fun hasNonNullIdField(typeDef: ObjectTypeDefinition): Boolean =
+    typeDef.fieldDefinitions.any { fd ->
+        fd.name == "id" && fd.type is NonNullType &&
+            (fd.type as NonNullType).type.let { it is TypeName && it.name == "ID" }
+    }
+
+private fun hasResolverDirective(field: FieldDefinition): Boolean =
+    field.directives.any { it.name == "resolver" }
+
 class SchemaParser {
 
     fun parse(schemaContent: String): ParsedSchema {
         val document = Parser.parse(schemaContent)
 
-        // 1. Collect all non-root object type definitions
+        // 1. Collect non-root object types that have id: ID! (table types)
         val typeMap = mutableMapOf<String, ObjectTypeDefinition>()
         for (def in document.definitions) {
-            if (def is ObjectTypeDefinition && def.name !in ROOT_TYPES) {
+            if (def is ObjectTypeDefinition && def.name !in ROOT_TYPES && hasNonNullIdField(def)) {
                 typeMap[def.name] = def
             }
         }
 
-        // 2. Build CrudType list — only fields that are scalar/ID (leaf fields)
+        // 2. Build CrudType list — only scalar/ID leaf fields
         val crudTypes = typeMap.values.map { typeDef ->
             val fields = typeDef.fieldDefinitions
                 .filter { fd ->
@@ -154,12 +194,17 @@ class SchemaParser {
                         nullable = unwrapped.nullable,
                     )
                 }
-            CrudType(name = typeDef.name, fields = fields)
+            CrudType(
+                name = typeDef.name,
+                fields = fields,
+                tableName = toTableName(typeDef.name),
+            )
         }
 
         val tableTypeNames = typeMap.keys.toSet()
 
         // 3. Collect CrudOperations from Query / Mutation extension types
+        //    Skip fields with @resolver — those have hand-written resolvers.
         val operations = mutableListOf<CrudOperation>()
         for (def in document.definitions) {
             if (def !is ObjectTypeExtensionDefinition) continue
@@ -170,8 +215,8 @@ class SchemaParser {
             }
 
             for (field in def.fieldDefinitions) {
+                if (hasResolverDirective(field)) continue
                 val unwrapped = unwrapType(field.type)
-                // Only generate CRUD for fields returning known table types
                 if (unwrapped.name !in tableTypeNames) continue
 
                 val inputType = field.inputValueDefinitions
@@ -195,14 +240,14 @@ class SchemaParser {
         }
 
         // 4. Collect CrudFieldResolvers from non-root types
+        //    Skip fields with @resolver — those have hand-written resolvers.
         val fieldResolvers = mutableListOf<CrudFieldResolver>()
         for (typeDef in typeMap.values) {
             for (fd in typeDef.fieldDefinitions) {
+                if (hasResolverDirective(fd)) continue
                 val unwrapped = unwrapType(fd.type)
-                // Only fields returning known table types (not scalars)
                 if (unwrapped.name !in tableTypeNames) continue
 
-                // Determine FK column: look for @fk(column: "...") directive, else default
                 val fkColumn = fd.directives
                     .firstOrNull { it.name == "fk" }
                     ?.arguments

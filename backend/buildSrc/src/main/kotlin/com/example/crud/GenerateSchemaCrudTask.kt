@@ -2,7 +2,6 @@ package com.example.crud
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.*
 import java.io.File
@@ -38,8 +37,8 @@ private val jooqMetadataTemplate = stTemplate(
 
 abstract class GenerateSchemaCrudTask : DefaultTask() {
 
-    @get:InputFile
-    abstract val schemaFile: RegularFileProperty
+    @get:InputDirectory
+    abstract val schemaDir: DirectoryProperty
 
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
@@ -49,7 +48,16 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
     @TaskAction
     fun generate() {
-        val schema = schemaFile.get().asFile.readText()
+        val schemaFiles = schemaDir.get().asFile
+            .walkTopDown()
+            .filter { it.isFile && it.extension == "graphqls" }
+            .sortedBy { it.name }
+            .toList()
+        if (schemaFiles.isEmpty()) {
+            logger.warn("generateSchemaCrud: no .graphqls files found in ${schemaDir.get().asFile}")
+            return
+        }
+        val schema = schemaFiles.joinToString("\n\n") { it.readText() }
         val pkg = basePackage.get()
         val outRoot = outputDir.get().asFile
 
@@ -100,13 +108,13 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
     class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
         val tableEntries: List<TableEntry> = types.map {
-            TableEntry(it.name, "${toSnakeCase(it.name)}s")
+            TableEntry(it.name, it.tableName)
         }
         val columnEntries: List<ColumnEntry> = types.flatMap { t ->
             t.fields.map { f ->
                 ColumnEntry(
                     key = "${t.name}.${f.name}",
-                    tableName = "${toSnakeCase(t.name)}s",
+                    tableName = t.tableName,
                     colName = toSnakeCase(f.name),
                 )
             }

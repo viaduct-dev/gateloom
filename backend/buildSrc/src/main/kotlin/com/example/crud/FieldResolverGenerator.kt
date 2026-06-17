@@ -96,7 +96,7 @@ class FieldResolverGenerator(
         val className: String = "${fr.parentType}${fr.fieldName.replaceFirstChar { it.uppercaseChar() }}CrudResolver"
         val resolverBase: String = fr.fieldName.replaceFirstChar { it.uppercaseChar() }
         val fkColumn: String = fr.fkColumn
-        val childTableName: String = "${toSnakeCase(fr.returnType)}s"
+        val childTableName: String = typesByName[fr.returnType]?.tableName ?: toTableName(fr.returnType)
         val returnDecl: String = if (fr.returnNullable) "${fr.returnType}?" else fr.returnType
 
         private val type = typesByName[fr.returnType] ?: error("Unknown type: ${fr.returnType}")
