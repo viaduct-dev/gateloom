@@ -221,8 +221,13 @@ if (project.hasProperty("includeFrontend")) {
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
 // ── Schema-driven CRUD generator ─────────────────────────────────────────────
-tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
+val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
     schemaDir.set(file("src/main/viaduct/schema"))
     outputDir.set(layout.buildDirectory.dir("generated/crud"))
     basePackage.set("com.example.resolvers")
 }
+
+// Add the generated sources to the main source set so they compile with the app.
+sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
+tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
+tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }

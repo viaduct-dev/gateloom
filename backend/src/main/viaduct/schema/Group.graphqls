@@ -10,7 +10,7 @@ type Group implements Node @scope(to: ["default"]) {
   """Audit metadata only — carries no permission weight."""
   createdBy: String!
   status: GroupStatus!
-  members: [GroupMember!]!
+  members: [GroupMember!]! @resolver
   """Cross-tenant view of all external service access this group has."""
   accessSummary: [PolicySummaryEntry!]!
   createdAt: String!
@@ -48,7 +48,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
 
 type GroupMember @scope(to: ["default"]) {
   id: ID!
-  person: Person!
+  person: Person! @resolver
   joinedAt: String!
 }
 

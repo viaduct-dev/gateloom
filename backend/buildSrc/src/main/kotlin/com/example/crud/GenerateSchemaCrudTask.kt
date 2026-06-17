@@ -6,6 +6,19 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.*
 import java.io.File
 
+private val koinModuleTemplate = stTemplate(
+    """
+    package <mdl.packageName>
+
+    import org.koin.core.module.dsl.singleOf
+    import org.koin.dsl.module
+
+    val generatedCrudModule = module {
+        <mdl.resolverClassNames: { name | singleOf(::<name>)}; separator="\n">
+    }
+    """
+)
+
 private val jooqMetadataTemplate = stTemplate(
     """
     package <mdl.packageName>
@@ -16,19 +29,19 @@ private val jooqMetadataTemplate = stTemplate(
 
     object GeneratedJooqMetadata {
 
-        private val tables: Map\<String, Table\<*\>\> = mapOf(
+        private val tables: <mdl.tablesType> = mapOf(
             <mdl.tableEntries: { e | "<e.typeName>" to DSL.table(DSL.name("<e.tableName>"))}; separator=",\n">
         )
 
-        private val columns: Map\<String, Field\<Any\>\> = mapOf(
+        private val columns: <mdl.columnsType> = mapOf(
             <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
         )
 
-        fun getTable(typeName: String): Table\<*\> =
+        fun getTable(typeName: String): <mdl.tableReturnType> =
             tables[typeName] ?: error("No table mapping for type '${"$"}{typeName}'")
 
         @Suppress("UNCHECKED_CAST")
-        fun getColumn(typeName: String, fieldName: String): Field\<Any\> =
+        fun getColumn(typeName: String, fieldName: String): <mdl.columnReturnType> =
             columns["${"$"}{typeName}.${"$"}{fieldName}"]
                 ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
     }
@@ -48,6 +61,9 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
     @TaskAction
     fun generate() {
+        // Wipe the output dir first so stale files from removed schema types don't persist.
+        outputDir.get().asFile.deleteRecursively()
+
         val schemaFiles = schemaDir.get().asFile
             .walkTopDown()
             .filter { it.isFile && it.extension == "graphqls" }
@@ -92,11 +108,21 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
             .write(outFile(outRoot, pkg, "GeneratedJooqMetadata"))
         logger.lifecycle("  wrote GeneratedJooqMetadata.kt")
 
+        val allResolverNames = buildList {
+            for (op in parsed.operations)
+                add("Default${op.fieldName.replaceFirstChar { it.uppercaseChar() }}CrudResolver")
+            for (fr in parsed.fieldResolvers)
+                add("Default${fr.parentType}${fr.fieldName.replaceFirstChar { it.uppercaseChar() }}CrudResolver")
+        }
+        STContents(koinModuleTemplate, KoinModuleModel(pkg, allResolverNames))
+            .write(outFile(outRoot, pkg, "GeneratedKoinModule"))
+        logger.lifecycle("  wrote GeneratedKoinModule.kt")
+
         logger.lifecycle(
             "generateSchemaCrud: generated ${parsed.types.size} DBO(s), " +
             "${parsed.operations.size} resolver(s), " +
             "${parsed.fieldResolvers.size} field resolver(s), " +
-            "and GeneratedJooqMetadata"
+            "and GeneratedJooqMetadata + GeneratedKoinModule"
         )
     }
 
@@ -106,7 +132,15 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         return File(dir, "$className.kt")
     }
 
+    class KoinModuleModel(val packageName: String, resolverClassNames: List<String>) {
+        val resolverClassNames: List<String> = resolverClassNames
+    }
+
     class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
+        val tablesType = "Map<String, Table<*>>"
+        val columnsType = "Map<String, Field<Any>>"
+        val tableReturnType = "Table<*>"
+        val columnReturnType = "Field<Any>"
         val tableEntries: List<TableEntry> = types.map {
             TableEntry(it.name, it.tableName)
         }

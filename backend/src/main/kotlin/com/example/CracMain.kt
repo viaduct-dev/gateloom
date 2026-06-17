@@ -77,7 +77,7 @@ fun main() {
     val cracInjector = DelegatingTenantCodeInjector()
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"))
+        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"), com.example.resolvers.generatedCrudModule)
     }.koin
 
     // Eagerly resolve all singletons to force class loading and object creation
