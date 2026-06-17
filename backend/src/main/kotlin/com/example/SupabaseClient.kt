@@ -410,6 +410,16 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString(jsonString)
     }
 
+    suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$memberId")
+            parameter("select", "*")
+        }
+        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
         if (groupIds.isEmpty()) return emptyList()
         val inClause = groupIds.joinToString(",") { "\"$it\"" }

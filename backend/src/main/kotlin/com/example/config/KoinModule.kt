@@ -82,6 +82,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
+    singleOf(::GroupMembersResolver)
+    singleOf(::GroupMemberPersonResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
