@@ -40,10 +40,12 @@ class DatabaseConfig {
     }
 
     private fun buildDataSource(): HikariDataSource {
-        val url = jdbcUrl()
-        logger.info("Connecting to database: ${url.replace(Regex(":[^:@]+@"), ":***@")}")
+        val parsed = parseConnectionInfo()
+        logger.info("Connecting to database: ${parsed.jdbcUrl.replace(Regex("password=[^&]+"), "password=***")}")
         val config = HikariConfig().apply {
-            jdbcUrl = url
+            jdbcUrl = parsed.jdbcUrl
+            username = parsed.user
+            password = parsed.password
             driverClassName = "org.postgresql.Driver"
             maximumPoolSize = 5
             minimumIdle = 1
@@ -55,28 +57,53 @@ class DatabaseConfig {
         return HikariDataSource(config)
     }
 
-    private fun jdbcUrl(): String {
-        System.getenv("DATABASE_URL")?.let { return toJdbcUrl(it) }
+    data class ConnectionInfo(val jdbcUrl: String, val user: String?, val password: String?)
+
+    private fun parseConnectionInfo(): ConnectionInfo {
+        val databaseUrl = System.getenv("DATABASE_URL")
+        if (!databaseUrl.isNullOrBlank()) {
+            return parsePostgresUrl(databaseUrl)
+        }
 
         val projectId = System.getenv("SUPABASE_PROJECT_ID")
         val password = System.getenv("SUPABASE_DB_PASSWORD")
-
         if (!projectId.isNullOrBlank() && !password.isNullOrBlank()) {
-            return "jdbc:postgresql://db.$projectId.supabase.co:5432/postgres?sslmode=require&user=postgres&password=$password"
+            return ConnectionInfo(
+                jdbcUrl = "jdbc:postgresql://db.$projectId.supabase.co:5432/postgres?sslmode=require",
+                user = "postgres",
+                password = password,
+            )
         }
 
-        // Local Supabase (dev/test) — no password required
         logger.warn("No DATABASE_URL or SUPABASE_PROJECT_ID+SUPABASE_DB_PASSWORD set — using local Supabase")
-        return "jdbc:postgresql://127.0.0.1:54322/postgres?user=postgres&password=postgres"
+        return ConnectionInfo(
+            jdbcUrl = "jdbc:postgresql://127.0.0.1:54322/postgres",
+            user = "postgres",
+            password = "postgres",
+        )
     }
 
     companion object {
-        // Convert a postgres:// URL (as used in run-migrations.sh / Render) to a jdbc: URL.
-        fun toJdbcUrl(url: String): String = when {
-            url.startsWith("jdbc:") -> url
-            url.startsWith("postgres://") || url.startsWith("postgresql://") ->
-                "jdbc:" + url.replaceFirst("postgres://", "postgresql://")
-            else -> url
+        /**
+         * Parse a postgres:// or postgresql:// URI into JDBC URL + separate credentials.
+         * Handles Supabase pooler URLs where the username contains dots
+         * (e.g. postgres.projectref:password@host).
+         */
+        fun parsePostgresUrl(url: String): ConnectionInfo {
+            if (url.startsWith("jdbc:")) {
+                return ConnectionInfo(jdbcUrl = url, user = null, password = null)
+            }
+            val uri = java.net.URI(url.replaceFirst(Regex("^postgres://"), "postgresql://"))
+            val userInfo = uri.userInfo
+            val (user, password) = when {
+                userInfo == null -> null to null
+                ":" in userInfo -> userInfo.substringBefore(":") to userInfo.substringAfter(":")
+                else -> userInfo to null
+            }
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            val query = if (!uri.query.isNullOrBlank()) "?${uri.query}" else "?sslmode=require"
+            val jdbcUrl = "jdbc:postgresql://${uri.host}$port${uri.path}$query"
+            return ConnectionInfo(jdbcUrl = jdbcUrl, user = user, password = password)
         }
     }
 }
