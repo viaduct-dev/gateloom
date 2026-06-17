@@ -1,0 +1,231 @@
+package com.example.crud
+
+import graphql.language.*
+import graphql.parser.Parser
+
+/**
+ * Represents a field on a table type (simple scalar or ID field).
+ */
+data class CrudField(
+    val name: String,
+    val typeName: String,
+    val nullable: Boolean,
+)
+
+/**
+ * Represents a table type parsed from the schema (non-root object type).
+ */
+data class CrudType(
+    val name: String,
+    val fields: List<CrudField>,
+)
+
+/**
+ * Represents a root query or mutation operation that targets a known table type.
+ */
+data class CrudOperation(
+    val operationKind: OperationKind,  // QUERY or MUTATION
+    val fieldName: String,             // e.g. "getNote", "getNotes", "createNote"
+    val returnType: String,            // e.g. "Note"
+    val returnNullable: Boolean,       // whether the return type itself is nullable
+    val isList: Boolean,               // true when the return type is wrapped in ListType
+    val inputType: String?,            // e.g. "CreateNoteInput" for mutations
+    val idArgName: String?,            // e.g. "id" for single-fetch queries
+)
+
+enum class OperationKind { QUERY, MUTATION }
+
+/**
+ * Represents a field on a non-root object type that should have its own resolver
+ * because it returns another known table type (or a list thereof).
+ */
+data class CrudFieldResolver(
+    val parentType: String,     // e.g. "Note"
+    val fieldName: String,      // e.g. "comments"
+    val returnType: String,     // e.g. "NoteComment"
+    val isList: Boolean,
+    val returnNullable: Boolean,
+    val fkColumn: String,       // FK column in the child table, e.g. "note_id"
+)
+
+/**
+ * The full parsed result of a schema file.
+ */
+data class ParsedSchema(
+    val types: List<CrudType>,
+    val operations: List<CrudOperation>,
+    val fieldResolvers: List<CrudFieldResolver>,
+)
+
+private val ROOT_TYPES = setOf("Query", "Mutation", "Subscription")
+
+/** Scalar / built-in types we treat as simple leaf fields, not relation types. */
+private val SCALAR_TYPES = setOf(
+    "String", "Boolean", "Int", "Float", "ID",
+    "Long", "Double", "BigDecimal",
+)
+
+/**
+ * Unwrap NonNullType / ListType wrappers and return the leaf named type,
+ * along with nullability of the outermost wrapper and whether a ListType was present.
+ */
+private data class UnwrappedType(
+    val name: String,
+    val nullable: Boolean,
+    val isList: Boolean,
+)
+
+private fun unwrapType(type: Type<*>): UnwrappedType {
+    return when (type) {
+        is NonNullType -> {
+            val inner = unwrapInner(type.type)
+            UnwrappedType(inner.name, nullable = false, isList = inner.isList)
+        }
+        is ListType -> {
+            val inner = unwrapInner(type.type)
+            UnwrappedType(inner.name, nullable = true, isList = true)
+        }
+        is TypeName -> UnwrappedType((type as TypeName).name, nullable = true, isList = false)
+        else -> throw IllegalArgumentException("Unknown type wrapper: $type")
+    }
+}
+
+/** Walk through wrappers to find the base name and whether there's a list. */
+private data class InnerResult(val name: String, val isList: Boolean)
+
+private fun unwrapInner(type: Type<*>): InnerResult {
+    return when (type) {
+        is NonNullType -> unwrapInner(type.type)
+        is ListType -> {
+            val deeper = unwrapInner(type.type)
+            InnerResult(deeper.name, isList = true)
+        }
+        is TypeName -> InnerResult((type as TypeName).name, isList = false)
+        else -> throw IllegalArgumentException("Unknown type: $type")
+    }
+}
+
+/**
+ * Convert a PascalCase type name to snake_case.
+ * e.g. "DiscordServer" -> "discord_server"
+ */
+fun toSnakeCase(name: String): String {
+    return name
+        .replace(Regex("([A-Z]+)([A-Z][a-z])"), "$1_$2")
+        .replace(Regex("([a-z0-9])([A-Z])"), "$1_$2")
+        .lowercase()
+}
+
+/**
+ * Parse a .graphqls file and extract CRUD-relevant information.
+ *
+ * Rules:
+ *  - Non-root object types (not Query/Mutation/Subscription) without a @scope directive
+ *    or with known table-like structure become CrudTypes.
+ *  - Root Query/Mutation fields that return a known table type produce CrudOperations.
+ *  - Fields on non-root types that return another known table type produce CrudFieldResolvers.
+ *  - The @fk(column: "...") directive on a field overrides the default FK column name.
+ */
+class SchemaParser {
+
+    fun parse(schemaContent: String): ParsedSchema {
+        val document = Parser.parse(schemaContent)
+
+        // 1. Collect all non-root object type definitions
+        val typeMap = mutableMapOf<String, ObjectTypeDefinition>()
+        for (def in document.definitions) {
+            if (def is ObjectTypeDefinition && def.name !in ROOT_TYPES) {
+                typeMap[def.name] = def
+            }
+        }
+
+        // 2. Build CrudType list — only fields that are scalar/ID (leaf fields)
+        val crudTypes = typeMap.values.map { typeDef ->
+            val fields = typeDef.fieldDefinitions
+                .filter { fd ->
+                    val unwrapped = unwrapType(fd.type)
+                    unwrapped.name in SCALAR_TYPES
+                }
+                .map { fd ->
+                    val unwrapped = unwrapType(fd.type)
+                    CrudField(
+                        name = fd.name,
+                        typeName = unwrapped.name,
+                        nullable = unwrapped.nullable,
+                    )
+                }
+            CrudType(name = typeDef.name, fields = fields)
+        }
+
+        val tableTypeNames = typeMap.keys.toSet()
+
+        // 3. Collect CrudOperations from Query / Mutation extension types
+        val operations = mutableListOf<CrudOperation>()
+        for (def in document.definitions) {
+            if (def !is ObjectTypeExtensionDefinition) continue
+            val operationKind = when (def.name) {
+                "Query" -> OperationKind.QUERY
+                "Mutation" -> OperationKind.MUTATION
+                else -> continue
+            }
+
+            for (field in def.fieldDefinitions) {
+                val unwrapped = unwrapType(field.type)
+                // Only generate CRUD for fields returning known table types
+                if (unwrapped.name !in tableTypeNames) continue
+
+                val inputType = field.inputValueDefinitions
+                    .firstOrNull { it.name == "input" }
+                    ?.let { unwrapType(it.type).name }
+
+                val idArgName = field.inputValueDefinitions
+                    .firstOrNull { it.name == "id" }
+                    ?.name
+
+                operations += CrudOperation(
+                    operationKind = operationKind,
+                    fieldName = field.name,
+                    returnType = unwrapped.name,
+                    returnNullable = unwrapped.nullable,
+                    isList = unwrapped.isList,
+                    inputType = inputType,
+                    idArgName = idArgName,
+                )
+            }
+        }
+
+        // 4. Collect CrudFieldResolvers from non-root types
+        val fieldResolvers = mutableListOf<CrudFieldResolver>()
+        for (typeDef in typeMap.values) {
+            for (fd in typeDef.fieldDefinitions) {
+                val unwrapped = unwrapType(fd.type)
+                // Only fields returning known table types (not scalars)
+                if (unwrapped.name !in tableTypeNames) continue
+
+                // Determine FK column: look for @fk(column: "...") directive, else default
+                val fkColumn = fd.directives
+                    .firstOrNull { it.name == "fk" }
+                    ?.arguments
+                    ?.firstOrNull { it.name == "column" }
+                    ?.value
+                    ?.let { (it as? StringValue)?.value }
+                    ?: "${toSnakeCase(typeDef.name)}_id"
+
+                fieldResolvers += CrudFieldResolver(
+                    parentType = typeDef.name,
+                    fieldName = fd.name,
+                    returnType = unwrapped.name,
+                    isList = unwrapped.isList,
+                    returnNullable = unwrapped.nullable,
+                    fkColumn = fkColumn,
+                )
+            }
+        }
+
+        return ParsedSchema(
+            types = crudTypes,
+            operations = operations,
+            fieldResolvers = fieldResolvers,
+        )
+    }
+}

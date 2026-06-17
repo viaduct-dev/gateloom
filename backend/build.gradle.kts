@@ -1,4 +1,5 @@
 import java.io.ByteArrayOutputStream
+import com.example.crud.GenerateSchemaCrudTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -206,4 +207,11 @@ if (project.hasProperty("includeFrontend")) {
     tasks.named("processResources") {
         dependsOn(buildFrontend)
     }
+}
+
+// ── Schema-driven CRUD generator ─────────────────────────────────────────────
+tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
+    schemaFile.set(file("src/main/viaduct/crud/Note.graphqls"))
+    outputDir.set(layout.buildDirectory.dir("generated/crud"))
+    basePackage.set("com.example.resolvers")
 }

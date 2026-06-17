@@ -1,0 +1,26 @@
+type Note {
+  id: ID!
+  title: String!
+  body: String
+  comments: [NoteComment]
+}
+
+type NoteComment {
+  id: ID!
+  noteId: String!
+  body: String!
+}
+
+extend type Query {
+  getNote(id: ID!): Note
+  getNotes: [Note]
+}
+
+extend type Mutation {
+  createNote(input: CreateNoteInput!): Note
+}
+
+input CreateNoteInput {
+  title: String!
+  body: String
+}

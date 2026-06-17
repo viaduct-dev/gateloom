@@ -1,0 +1,118 @@
+package com.example.crud
+
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.*
+import java.io.File
+
+private val jooqMetadataTemplate = stTemplate(
+    """
+    package <mdl.packageName>
+
+    import org.jooq.Field
+    import org.jooq.Table
+    import org.jooq.impl.DSL
+
+    object GeneratedJooqMetadata {
+
+        private val tables: Map\<String, Table\<*\>\> = mapOf(
+            <mdl.tableEntries: { e | "<e.typeName>" to DSL.table(DSL.name("<e.tableName>"))}; separator=",\n">
+        )
+
+        private val columns: Map\<String, Field\<Any\>\> = mapOf(
+            <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
+        )
+
+        fun getTable(typeName: String): Table\<*\> =
+            tables[typeName] ?: error("No table mapping for type '${"$"}{typeName}'")
+
+        @Suppress("UNCHECKED_CAST")
+        fun getColumn(typeName: String, fieldName: String): Field\<Any\> =
+            columns["${"$"}{typeName}.${"$"}{fieldName}"]
+                ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
+    }
+    """
+)
+
+abstract class GenerateSchemaCrudTask : DefaultTask() {
+
+    @get:InputFile
+    abstract val schemaFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @get:Input
+    abstract val basePackage: Property<String>
+
+    @TaskAction
+    fun generate() {
+        val schema = schemaFile.get().asFile.readText()
+        val pkg = basePackage.get()
+        val outRoot = outputDir.get().asFile
+
+        val parsed = SchemaParser().parse(schema)
+
+        if (parsed.types.isEmpty() && parsed.operations.isEmpty()) {
+            logger.warn("generateSchemaCrud: no CRUD types or operations found in schema")
+            return
+        }
+
+        val dboGen = DboGenerator(pkg)
+        for (type in parsed.types) {
+            dboGen.generate(type).write(outFile(outRoot, pkg, "${type.name}Dbo"))
+            logger.lifecycle("  wrote ${type.name}Dbo.kt")
+        }
+
+        val resolverGen = ResolverGenerator(pkg, parsed.types)
+        for (op in parsed.operations) {
+            val className = "${op.fieldName.replaceFirstChar { it.uppercaseChar() }}CrudResolver"
+            resolverGen.generate(op).write(outFile(outRoot, pkg, className))
+            logger.lifecycle("  wrote $className.kt")
+        }
+
+        val fieldGen = FieldResolverGenerator(pkg, parsed.types)
+        for (fr in parsed.fieldResolvers) {
+            val className = "${fr.parentType}${fr.fieldName.replaceFirstChar { it.uppercaseChar() }}CrudResolver"
+            fieldGen.generate(fr).write(outFile(outRoot, pkg, className))
+            logger.lifecycle("  wrote $className.kt")
+        }
+
+        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed.types))
+            .write(outFile(outRoot, pkg, "GeneratedJooqMetadata"))
+        logger.lifecycle("  wrote GeneratedJooqMetadata.kt")
+
+        logger.lifecycle(
+            "generateSchemaCrud: generated ${parsed.types.size} DBO(s), " +
+            "${parsed.operations.size} resolver(s), " +
+            "${parsed.fieldResolvers.size} field resolver(s), " +
+            "and GeneratedJooqMetadata"
+        )
+    }
+
+    private fun outFile(outRoot: File, pkg: String, className: String): File {
+        val dir = File(outRoot, pkg.replace('.', '/'))
+        dir.mkdirs()
+        return File(dir, "$className.kt")
+    }
+
+    class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
+        val tableEntries: List<TableEntry> = types.map {
+            TableEntry(it.name, "${toSnakeCase(it.name)}s")
+        }
+        val columnEntries: List<ColumnEntry> = types.flatMap { t ->
+            t.fields.map { f ->
+                ColumnEntry(
+                    key = "${t.name}.${f.name}",
+                    tableName = "${toSnakeCase(t.name)}s",
+                    colName = toSnakeCase(f.name),
+                )
+            }
+        }
+
+        class TableEntry(val typeName: String, val tableName: String)
+        class ColumnEntry(val key: String, val tableName: String, val colName: String)
+    }
+}
