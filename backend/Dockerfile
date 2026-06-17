@@ -90,28 +90,22 @@ FROM azul/zulu-openjdk:21-jdk-crac
 
 WORKDIR /app
 
-# Install PostgreSQL client and Pulumi CLI into /usr/bin
+# Install Pulumi CLI into /usr/bin
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    postgresql-client \
     curl \
     && curl -fsSL https://get.pulumi.com | sh \
     && mv /root/.pulumi/bin/pulumi /usr/bin/pulumi \
     && rm -rf /root/.pulumi /var/lib/apt/lists/*
 
-
 # Copy the full application distribution (needed for classpath jars)
+# Migrations are bundled inside the JAR under migrations/ — no separate copy needed.
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
 
 # Copy the CRaC checkpoint image
 COPY --from=checkpoint /app/cr/ /app/cr/
 
-# Copy migrations and runner script
-COPY schema/migrations/ /app/migrations/
-COPY backend/scripts/run-migrations.sh /app/scripts/run-migrations.sh
-RUN chmod +x /app/scripts/run-migrations.sh
-
-# Copy entrypoint that runs migrations then restores from checkpoint
+# Copy entrypoint that runs migrations (via FlywayMigrate) then restores from checkpoint
 COPY backend/scripts/entrypoint.sh /app/scripts/entrypoint.sh
 RUN chmod +x /app/scripts/entrypoint.sh
 

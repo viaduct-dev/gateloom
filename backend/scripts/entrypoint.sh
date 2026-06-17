@@ -8,7 +8,7 @@ unset JAVA_OPTS
 unset JDK_JAVA_OPTIONS
 
 echo "[Entrypoint] Running database migrations..."
-/app/scripts/run-migrations.sh
+java -cp "/app/lib/*" com.example.FlywayMigrateKt
 
 echo "[Entrypoint] Restoring from CRaC checkpoint..."
 exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr

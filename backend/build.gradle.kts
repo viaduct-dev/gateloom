@@ -70,6 +70,13 @@ dependencies {
     implementation("com.pulumi:pulumi:1.13.2")
     implementation("com.pulumi:github:6.7.2")
 
+    // jOOQ, Flyway, HikariCP, PostgreSQL JDBC
+    implementation(libs.jooq)
+    implementation(libs.flyway.core)
+    implementation(libs.flyway.database.postgresql)
+    implementation(libs.hikaricp)
+    implementation(libs.postgresql.jdbc)
+
     // Jakarta Mail for SMTP email sending (Mailpit in dev, Resend in prod)
     implementation("org.eclipse.angus:angus-mail:2.0.3")
 
@@ -208,6 +215,10 @@ if (project.hasProperty("includeFrontend")) {
         dependsOn(buildFrontend)
     }
 }
+
+// Bundle migrations into the JAR under db/migration so Flyway can load them
+// from the classpath without needing the files on disk at runtime.
+sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
 // ── Schema-driven CRUD generator ─────────────────────────────────────────────
 tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {

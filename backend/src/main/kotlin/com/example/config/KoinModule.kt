@@ -1,5 +1,6 @@
 package com.example.config
 
+import com.example.DatabaseConfig
 import com.example.SupabaseService
 import com.example.resolvers.*
 
@@ -39,6 +40,11 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
             }
         }
     }
+
+    // Database (lazy DataSource — credentials read after CRaC restore)
+    single { DatabaseConfig() }
+    // DSLContext is a factory: each call creates a new context backed by the shared pool
+    factory { get<DatabaseConfig>().dslContext() }
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
