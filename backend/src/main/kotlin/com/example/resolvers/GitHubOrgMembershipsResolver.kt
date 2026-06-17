@@ -2,7 +2,6 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.GitHubOrgResolvers
 import com.example.services.GitHubOrgMembershipEntity
-import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GitHubOrgMembership
 import viaduct.api.grts.GitHubTeamPermission
@@ -10,12 +9,11 @@ import viaduct.api.grts.PolicySyncStatus
 
 @Resolver(objectValueFragment = "fragment _ on GitHubOrg { id }")
 class GitHubOrgMembershipsResolver(
-    private val viaAccessService: ViaAccessService
+    private val platform: GitHubOrgPlatform,
 ) : GitHubOrgResolvers.Memberships() {
     override suspend fun resolve(ctx: Context): List<GitHubOrgMembership> {
         val externalGroupId = ctx.getObjectValue().getId().internalID
-        return viaAccessService.getGitHubOrgMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
-            .map { it.toGrt(ctx) }
+        return platform.listMemberships(ctx.authenticatedClient, ctx, externalGroupId)
     }
 }
 

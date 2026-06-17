@@ -2,7 +2,6 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.AsanaProjectResolvers
 import com.example.services.AsanaProjectMembershipEntity
-import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AsanaPermission
 import viaduct.api.grts.AsanaProjectMembership
@@ -10,12 +9,11 @@ import viaduct.api.grts.PolicySyncStatus
 
 @Resolver(objectValueFragment = "fragment _ on AsanaProject { id }")
 class AsanaProjectPoliciesResolver(
-    private val viaAccessService: ViaAccessService
+    private val platform: AsanaPlatform,
 ) : AsanaProjectResolvers.Memberships() {
     override suspend fun resolve(ctx: Context): List<AsanaProjectMembership> {
         val externalGroupId = ctx.getObjectValue().getId().internalID
-        return viaAccessService.getAsanaProjectMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
-            .map { it.toGrt(ctx) }
+        return platform.listMemberships(ctx.authenticatedClient, ctx, externalGroupId)
     }
 }
 

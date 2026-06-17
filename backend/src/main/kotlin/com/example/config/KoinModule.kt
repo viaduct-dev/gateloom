@@ -100,6 +100,13 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::PersonsQueryResolver)
     singleOf(::MergePersonsResolver)
 
+    // Platform implementations (shared by multiple resolvers in each tenant)
+    singleOf(::GitHubTeamPlatform)
+    singleOf(::GitHubOrgPlatform)
+    singleOf(::DiscordPlatform)
+    singleOf(::GooglePlatform)
+    singleOf(::AsanaPlatform)
+
     // Resolvers - GitHub tenant
     singleOf(::GitHubOrgGroupsQueryResolver)
     singleOf(::RegisterGitHubOrgResolver)

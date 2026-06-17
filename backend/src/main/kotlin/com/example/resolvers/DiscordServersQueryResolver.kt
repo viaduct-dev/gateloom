@@ -10,12 +10,10 @@ import viaduct.api.grts.DiscordServer
 
 @Resolver
 class DiscordServersQueryResolver(
-    private val viaAccessService: ViaAccessService
+    private val platform: DiscordPlatform,
 ) : QueryResolvers.DiscordServers() {
-    override suspend fun resolve(ctx: Context): List<DiscordServer> {
-        return viaAccessService.getDiscordOrgGroups(ctx.authenticatedClient)
-            .map { (group, discord) -> discord.toGrt(ctx, group) }
-    }
+    override suspend fun resolve(ctx: Context) =
+        platform.listAssets(ctx.authenticatedClient, ctx)
 }
 
 @Resolver
@@ -25,9 +23,7 @@ class DiscordGuildsQueryResolver(
 ) : QueryResolvers.DiscordGuilds() {
     override suspend fun resolve(ctx: Context): List<DiscordServer> {
         val client = discordClient ?: return emptyList()
-        // Fetch all guilds the bot is a member of from Discord API
         val botGuilds = client.listGuilds()
-        // Filter out already-registered ones
         val registeredGuildIds = viaAccessService.getDiscordOrgGroups(ctx.authenticatedClient)
             .map { (_, discord) -> discord.guild_id }.toSet()
         return botGuilds

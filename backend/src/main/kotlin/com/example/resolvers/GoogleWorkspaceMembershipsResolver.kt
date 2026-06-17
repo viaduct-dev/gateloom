@@ -2,19 +2,17 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.GoogleWorkspaceResolvers
 import com.example.services.GoogleOrgMembershipEntity
-import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GoogleWorkspaceMembership
 import viaduct.api.grts.PolicySyncStatus
 
 @Resolver(objectValueFragment = "fragment _ on GoogleWorkspace { id }")
 class GoogleWorkspaceMembershipsResolver(
-    private val viaAccessService: ViaAccessService
+    private val platform: GooglePlatform,
 ) : GoogleWorkspaceResolvers.Memberships() {
     override suspend fun resolve(ctx: Context): List<GoogleWorkspaceMembership> {
         val externalGroupId = ctx.getObjectValue().getId().internalID
-        return viaAccessService.getGoogleOrgMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
-            .map { it.toGrt(ctx) }
+        return platform.listMemberships(ctx.authenticatedClient, ctx, externalGroupId)
     }
 }
 
