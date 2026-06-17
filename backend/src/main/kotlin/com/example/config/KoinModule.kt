@@ -3,8 +3,10 @@ package com.example.config
 import com.example.SupabaseService
 import com.example.resolvers.*
 
+import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
+import com.example.services.ImportRequestService
 import com.example.services.PostgresAuthorizationService
 import com.example.services.UserService
 import com.example.services.ViaAccessAuthorizationService
@@ -44,6 +46,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::UserService)
     singleOf(::GroupService)
     singleOf(::ViaAccessService)
+    singleOf(::AccessRequestService)
+    singleOf(::ImportRequestService)
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
