@@ -25,6 +25,9 @@ COPY backend/build.gradle.kts build.gradle.kts
 COPY backend/settings.gradle.kts settings.gradle.kts
 COPY backend/gradle.properties gradle.properties
 
+# Copy buildSrc before dependency resolution — build.gradle.kts imports GenerateSchemaCrudTask from it
+COPY backend/buildSrc/ buildSrc/
+
 # Make gradlew executable
 RUN chmod +x gradlew
 
@@ -33,9 +36,6 @@ RUN ./gradlew dependencies --no-daemon || true
 
 # Copy source code (includes src/main/viaduct/ schema files)
 COPY backend/src/ src/
-
-# Copy buildSrc (contains the schema-driven CRUD generator Gradle task)
-COPY backend/buildSrc/ buildSrc/
 
 # Copy schema/migrations — bundled into the JAR as classpath resources by Gradle.
 # rootProject.projectDir.parentFile inside Docker resolves to /schema (WORKDIR=/app -> parent=/).
