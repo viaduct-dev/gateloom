@@ -26,6 +26,7 @@ class DiscordClient(
     data class GuildMember(
         val user: DiscordUser? = null,
         val nick: String? = null,
+        val roles: List<String> = emptyList(),
     )
 
     @Serializable
@@ -33,6 +34,15 @@ class DiscordClient(
 
     @Serializable
     data class Invite(val code: String, val url: String? = null)
+
+    @Serializable
+    data class Role(
+        val id: String,
+        val name: String,
+        val color: Int = 0,
+        val position: Int = 0,
+        val managed: Boolean = false,
+    )
 
     suspend fun listGuilds(): List<Guild> {
         val response = httpClient.get("$baseUrl/users/@me/guilds") { authHeader() }
@@ -75,6 +85,25 @@ class DiscordClient(
         }
         val invite = json.decodeFromString<Invite>(response.bodyAsText())
         return invite.copy(url = "https://discord.gg/${invite.code}")
+    }
+
+    suspend fun listRoles(guildId: String): List<Role> {
+        val response = httpClient.get("$baseUrl/guilds/$guildId/roles") { authHeader() }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun addRoleToMember(guildId: String, userId: String, roleId: String) {
+        httpClient.put("$baseUrl/guilds/$guildId/members/$userId/roles/$roleId") { authHeader() }
+    }
+
+    suspend fun removeRoleFromMember(guildId: String, userId: String, roleId: String) {
+        httpClient.delete("$baseUrl/guilds/$guildId/members/$userId/roles/$roleId") { authHeader() }
+    }
+
+    suspend fun getMember(guildId: String, userId: String): GuildMember? {
+        val response = httpClient.get("$baseUrl/guilds/$guildId/members/$userId") { authHeader() }
+        if (response.status.value == 404) return null
+        return json.decodeFromString(response.bodyAsText())
     }
 
     suspend fun kickMember(guildId: String, userId: String): Boolean {

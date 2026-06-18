@@ -185,10 +185,14 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::DiscordServersQueryResolver)
     singleOf(::DiscordGuildsQueryResolver)
     singleOf(::DiscordServerMembershipsResolver)
+    singleOf(::DiscordRolePoliciesResolver)
+    singleOf(::DiscordRolesQueryResolver)
     singleOf(::RegisterDiscordServerResolver)
     singleOf(::CreateDiscordServerMembershipResolver)
     singleOf(::DeleteDiscordServerMembershipResolver)
     singleOf(::SyncDiscordServerResolver)
+    singleOf(::CreateDiscordRolePolicyResolver)
+    singleOf(::DeleteDiscordRolePolicyResolver)
 
     // Resolvers - Google tenant
     singleOf(::GoogleWorkspacesQueryResolver)

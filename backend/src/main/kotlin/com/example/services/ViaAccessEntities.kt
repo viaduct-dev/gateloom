@@ -90,6 +90,17 @@ data class DiscordOrgMembershipEntity(
 )
 
 @Serializable
+data class DiscordRolePolicyEntity(
+    val id: String,
+    val external_group_id: String,
+    val group_id: String,
+    val role_id: String,
+    val role_name: String,
+    val sync_status: String,
+    val created_at: String
+)
+
+@Serializable
 data class GoogleOrgMembershipEntity(
     val id: String,
     val external_group_id: String,

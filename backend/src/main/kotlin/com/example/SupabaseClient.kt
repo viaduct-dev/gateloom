@@ -1210,6 +1210,63 @@ class AuthenticatedSupabaseClient(
         }
     }
 
+    // ── Discord role policies ───────────────────────────────────────────────────
+
+    suspend fun getDiscordRolePoliciesByServer(externalGroupId: String): List<com.example.services.DiscordRolePolicyEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_role_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("external_group_id", "eq.$externalGroupId")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun createDiscordRolePolicy(
+        externalGroupId: String,
+        groupId: String,
+        roleId: String,
+        roleName: String,
+    ): com.example.services.DiscordRolePolicyEntity {
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_role_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"external_group_id":"$externalGroupId","group_id":"$groupId","role_id":"$roleId","role_name":${json.encodeToString(roleName)}}""")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordRolePolicyEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun getDiscordRolePolicyById(id: String): com.example.services.DiscordRolePolicyEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_role_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordRolePolicyEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun deleteDiscordRolePolicy(id: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/discord_role_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
+        return true
+    }
+
+    suspend fun updateDiscordRolePolicySyncStatus(externalGroupId: String, syncStatus: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/discord_role_policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("external_group_id", "eq.$externalGroupId")
+            contentType(ContentType.Application.Json)
+            setBody("""{"sync_status":"$syncStatus"}""")
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ViaAccess: Google Workspace org groups and memberships
     // -------------------------------------------------------------------------

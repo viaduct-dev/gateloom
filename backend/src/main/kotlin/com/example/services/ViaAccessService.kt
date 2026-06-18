@@ -179,6 +179,25 @@ open class ViaAccessService(
     open suspend fun deleteDiscordOrgMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
         client.deleteDiscordOrgMembership(id)
 
+    // ── Discord role policies ───────────────────────────────────────────────
+
+    open suspend fun getDiscordRolePoliciesByServer(client: AuthenticatedSupabaseClient, externalGroupId: String): List<DiscordRolePolicyEntity> =
+        client.getDiscordRolePoliciesByServer(externalGroupId)
+
+    open suspend fun createDiscordRolePolicy(
+        client: AuthenticatedSupabaseClient,
+        externalGroupId: String,
+        groupId: String,
+        roleId: String,
+        roleName: String,
+    ): DiscordRolePolicyEntity = client.createDiscordRolePolicy(externalGroupId, groupId, roleId, roleName)
+
+    open suspend fun deleteDiscordRolePolicy(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteDiscordRolePolicy(id)
+
+    open suspend fun getDiscordRolePolicyById(client: AuthenticatedSupabaseClient, id: String): DiscordRolePolicyEntity? =
+        client.getDiscordRolePolicyById(id)
+
     // ── Google Workspace org groups ─────────────────────────────────────────
 
     open suspend fun getGoogleOrgGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, GoogleOrgGroupEntity>> =

@@ -43,10 +43,13 @@ class DiscordSyncExecutor(
                     client.updateDiscordMembershipSyncStatus(job.external_group_id, "HEALTHY")
                 }
                 else -> {
-                    // RECONCILE_ASSET or similar: check who's in the guild
+                    // RECONCILE_ASSET: ensure guild membership and role assignments are correct
                     val guildMembers = discordClient.listGuildMembers(guildId)
-                    val guildMemberIds = guildMembers.mapNotNull { it.user?.id }.toSet()
+                    val guildMembersByDiscordId = guildMembers
+                        .filter { it.user != null }
+                        .associateBy { it.user!!.id }
 
+                    // ── Server membership reconcile ──────────────────────────
                     val memberships = client.getDiscordOrgMembershipsByGroup(job.external_group_id)
                     val missingInvites = mutableListOf<String>()
                     var healthy = 0
@@ -56,12 +59,56 @@ class DiscordSyncExecutor(
                         for (m in members) {
                             val identities = client.getExternalIdentitiesForPerson(m.person_id)
                             val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
-                            if (discordId != null && guildMemberIds.contains(discordId)) {
+                            if (discordId != null && guildMembersByDiscordId.containsKey(discordId)) {
                                 healthy++
                             } else if (discordId != null) {
-                                // Not in guild — generate invite
                                 val invite = runCatching { discordClient.createInvite(guildId) }.getOrNull()
                                 if (invite?.url != null) missingInvites += invite.url!!
+                            }
+                        }
+                    }
+
+                    // ── Role policy reconcile ────────────────────────────────
+                    val rolePolicies = client.getDiscordRolePoliciesByServer(job.external_group_id)
+                    var rolesAssigned = 0
+                    var rolesRevoked = 0
+
+                    // Build expected role assignments: discordUserId -> set of roleIds they should have
+                    val expectedRoles = mutableMapOf<String, MutableSet<String>>()
+                    for (policy in rolePolicies) {
+                        val members = client.getGroupMembersForGroups(listOf(policy.group_id))
+                        for (m in members) {
+                            val identities = client.getExternalIdentitiesForPerson(m.person_id)
+                            val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
+                                ?: continue
+                            expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(policy.role_id)
+                        }
+                    }
+
+                    // Assign missing roles to guild members
+                    for ((discordId, roleIds) in expectedRoles) {
+                        val member = guildMembersByDiscordId[discordId] ?: continue
+                        val currentRoles = member.roles.toSet()
+                        for (roleId in roleIds) {
+                            if (roleId !in currentRoles) {
+                                runCatching { discordClient.addRoleToMember(guildId, discordId, roleId) }
+                                    .onSuccess { rolesAssigned++ }
+                                    .onFailure { log.warn("Failed to assign role $roleId to $discordId: ${it.message}") }
+                            }
+                        }
+                    }
+
+                    // Collect all role IDs managed by any policy on this server
+                    val managedRoleIds = rolePolicies.map { it.role_id }.toSet()
+
+                    // Revoke managed roles from members who are no longer in a group that grants them
+                    for ((discordId, member) in guildMembersByDiscordId) {
+                        val shouldHave = expectedRoles[discordId] ?: emptySet()
+                        for (roleId in member.roles) {
+                            if (roleId in managedRoleIds && roleId !in shouldHave) {
+                                runCatching { discordClient.removeRoleFromMember(guildId, discordId, roleId) }
+                                    .onSuccess { rolesRevoked++ }
+                                    .onFailure { log.warn("Failed to revoke role $roleId from $discordId: ${it.message}") }
                             }
                         }
                     }
@@ -71,10 +118,13 @@ class DiscordSyncExecutor(
                         if (missingInvites.isNotEmpty()) {
                             append("; ${missingInvites.size} invite(s) generated: ${missingInvites.joinToString()}")
                         }
+                        if (rolesAssigned > 0) append("; $rolesAssigned role(s) assigned")
+                        if (rolesRevoked > 0) append("; $rolesRevoked role(s) revoked")
                     }
                     log.info("Discord RECONCILE job ${job.id} complete: $summary")
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
                     client.updateDiscordMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                    client.updateDiscordRolePolicySyncStatus(job.external_group_id, "HEALTHY")
                 }
             }
         } catch (e: Exception) {
