@@ -134,26 +134,15 @@ Gateloom can sync Discord server membership and assign Discord roles to members 
 4. Click **Reset Token**, confirm, then copy the token. This is your `DISCORD_BOT_TOKEN`.
 5. Under **Privileged Gateway Intents**, enable **Server Members Intent** (required to list guild members).
 
-### Step 2: Enable Manage Roles on the bot role
+### Step 2: Invite the bot to your server
 
-Before inviting the bot, grant the `Manage Roles` permission to its role in the Developer Portal:
+Open this URL to invite the ViaAccess bot to your Discord server:
 
-1. In the left sidebar, click **Bot**.
-2. Scroll down to **Bot Permissions** and check **Manage Roles**.
+**[Invite ViaAccess to your server](https://discord.com/oauth2/authorize?client_id=1511430913739853985&permissions=268435462&integration_type=0&scope=bot)**
 
-This ensures the ViaAccess role in your Discord server automatically has the `Manage Roles` permission when the bot joins.
+This link pre-selects the required permissions (Manage Roles, Create Instant Invite, Kick Members). Authorize it for the server you want Gateloom to manage.
 
-### Step 3: Invite the bot to your server
-
-1. In the left sidebar, click **OAuth2**.
-2. Under **Scopes**, check `bot`.
-3. Under **Bot Permissions**, check:
-   - `Manage Roles` — required to assign/revoke roles
-   - `Create Instant Invite` — required to generate invite links for new members
-   - `Kick Members` — required to remove members during a CLEAR sync
-4. Copy the generated URL and open it in your browser to invite the bot to your server.
-
-### Step 4: Position the bot role above any roles it should manage
+### Step 3: Position the bot role above any roles it should manage
 
 Discord only allows a bot to assign roles that are **below its own role** in the server hierarchy. After inviting the bot, you must drag its role above any roles you want Gateloom to manage:
 
@@ -166,7 +155,7 @@ Discord only allows a bot to assign roles that are **below its own role** in the
 
 > **Important:** If the bot role is not above the target roles, all role assignment attempts will fail with a 403 error. This is a Discord requirement — the hierarchy must be set correctly before running any sync.
 
-### Step 5: Add the bot token to Render
+### Step 4: Add the bot token to Render
 
 In the [Render Dashboard](https://dashboard.render.com), click **gateloom-backend** → **Environment** and add:
 
