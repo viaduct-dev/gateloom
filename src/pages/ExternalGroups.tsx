@@ -730,6 +730,7 @@ function ExternalGroupCard({
   const [selectedRolePolicyGroupId, setSelectedRolePolicyGroupId] = useState("");
   const [selectedRoleId, setSelectedRoleId] = useState("");
 
+  console.log("[DiscordRoles] serverId=", serverId, "isEditor=", isEditor, "enabled=", !!serverId && isEditor);
   const { data: rolesData } = useQuery({
     queryKey: ["discordRoles", serverId],
     queryFn: () => executeGraphQL<{ discordRoles: DiscordRole[] }>(GET_DISCORD_ROLES, { serverId }),
