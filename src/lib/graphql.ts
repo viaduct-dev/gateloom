@@ -688,6 +688,7 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
     discordServers {
       id name guildId createdAt
       memberships { id groupId externalGroupId syncStatus }
+      rolePolicies { id groupId externalGroupId roleId roleName syncStatus }
     }
     googleWorkspaces {
       id name domain createdAt
@@ -990,6 +991,26 @@ export const DELETE_DISCORD_SERVER_MEMBERSHIP = `
 export const SYNC_DISCORD_SERVER = `
   mutation SyncDiscordServer($externalGroupId: ID!) {
     syncDiscordServer(externalGroupId: $externalGroupId) { id status }
+  }
+`;
+
+export const GET_DISCORD_ROLES = `
+  query GetDiscordRoles($serverId: ID!) {
+    discordRoles(serverId: $serverId) { roleId name color position }
+  }
+`;
+
+export const CREATE_DISCORD_ROLE_POLICY = `
+  mutation CreateDiscordRolePolicy($input: CreateDiscordRolePolicyInput!) {
+    createDiscordRolePolicy(input: $input) {
+      id groupId externalGroupId roleId roleName syncStatus
+    }
+  }
+`;
+
+export const DELETE_DISCORD_ROLE_POLICY = `
+  mutation DeleteDiscordRolePolicy($input: DeleteDiscordRolePolicyInput!) {
+    deleteDiscordRolePolicy(input: $input)
   }
 `;
 

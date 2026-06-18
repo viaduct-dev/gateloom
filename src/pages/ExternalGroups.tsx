@@ -13,10 +13,13 @@ import {
   DELETE_GITHUB_ORG_MEMBERSHIP,
   SYNC_EXTERNAL_GROUP,
   GET_DISCORD_GUILDS,
+  GET_DISCORD_ROLES,
   CREATE_DISCORD_SERVER_MEMBERSHIP,
   DELETE_DISCORD_SERVER_MEMBERSHIP,
   SYNC_DISCORD_SERVER,
   REGISTER_DISCORD_SERVER,
+  CREATE_DISCORD_ROLE_POLICY,
+  DELETE_DISCORD_ROLE_POLICY,
   CREATE_GOOGLE_WORKSPACE_MEMBERSHIP,
   DELETE_GOOGLE_WORKSPACE_MEMBERSHIP,
   SYNC_GOOGLE_WORKSPACE,
@@ -48,12 +51,29 @@ interface GitHubOrg {
   memberships: Membership[];
 }
 
+interface RolePolicy {
+  id: string;
+  groupId: string;
+  externalGroupId: string;
+  roleId: string;
+  roleName: string;
+  syncStatus: string;
+}
+
+interface DiscordRole {
+  roleId: string;
+  name: string;
+  color: number;
+  position: number;
+}
+
 interface DiscordServer {
   id: string;
   name: string;
   guildId: string;
   createdAt: string;
   memberships?: Membership[];
+  rolePolicies?: RolePolicy[];
 }
 
 interface GoogleWorkspace {
@@ -266,6 +286,18 @@ export default function ExternalGroups() {
     onSuccess: invalidatePage,
   });
 
+  const createDiscordRolePolicy = useMutation({
+    mutationFn: (vars: { externalGroupId: string; groupId: string; roleId: string }) =>
+      executeGraphQL(CREATE_DISCORD_ROLE_POLICY, { input: vars }),
+    onSuccess: invalidatePage,
+  });
+
+  const deleteDiscordRolePolicy = useMutation({
+    mutationFn: (policyId: string) =>
+      executeGraphQL(DELETE_DISCORD_ROLE_POLICY, { input: { policyId } }),
+    onSuccess: invalidatePage,
+  });
+
   // Google mutations
   const syncGoogle = useMutation({
     mutationFn: (externalGroupId: string) =>
@@ -327,10 +359,14 @@ export default function ExternalGroups() {
     name: string;
     description: string;
     memberships: Membership[];
+    rolePolicies?: RolePolicy[];
+    serverId?: string;
     onSync: () => void;
     syncing: boolean;
     onAddGroup: (groupId: string) => void;
     onRemoveMembership: (id: string) => void;
+    onAddRolePolicy?: (groupId: string, roleId: string) => void;
+    onRemoveRolePolicy?: (policyId: string) => void;
     onViewUsers: () => void;
   };
 
@@ -444,10 +480,14 @@ export default function ExternalGroups() {
       name: server.name,
       description: `Guild ID: ${server.guildId}`,
       memberships: server.memberships ?? [],
+      rolePolicies: server.rolePolicies ?? [],
+      serverId: server.id,
       onSync: () => syncDiscord.mutate(server.id),
       syncing: (server.memberships ?? []).some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING"),
       onAddGroup: (groupId) => createDiscordMembership.mutate({ groupId, externalGroupId: server.id }),
       onRemoveMembership: (id) => deleteDiscordMembership.mutate(id),
+      onAddRolePolicy: (groupId, roleId) => createDiscordRolePolicy.mutate({ externalGroupId: server.id, groupId, roleId }),
+      onRemoveRolePolicy: (policyId) => deleteDiscordRolePolicy.mutate(policyId),
       onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
     });
   });
@@ -529,11 +569,15 @@ export default function ExternalGroups() {
               name={card.name}
               description={card.description}
               memberships={card.memberships}
+              rolePolicies={card.rolePolicies}
+              serverId={card.serverId}
               groups={groups}
               onSync={card.onSync}
-              syncing={card.syncing}
+              syncing={card.syncing ?? false}
               onAddGroup={card.onAddGroup}
               onRemoveMembership={card.onRemoveMembership}
+              onAddRolePolicy={card.onAddRolePolicy}
+              onRemoveRolePolicy={card.onRemoveRolePolicy}
               onViewUsers={card.onViewUsers}
               isEditor={isEditor}
             />
@@ -652,11 +696,15 @@ function ExternalGroupCard({
   name,
   description,
   memberships,
+  rolePolicies,
+  serverId,
   groups,
   onSync,
   syncing,
   onAddGroup,
   onRemoveMembership,
+  onAddRolePolicy,
+  onRemoveRolePolicy,
   onViewUsers,
   isEditor = false,
 }: {
@@ -664,16 +712,29 @@ function ExternalGroupCard({
   name: string;
   description: string;
   memberships: Membership[];
+  rolePolicies?: RolePolicy[];
+  serverId?: string;
   groups: Group[];
   onSync: () => void;
   syncing: boolean;
   onAddGroup: (groupId: string) => void;
   onRemoveMembership: (membershipId: string) => void;
+  onAddRolePolicy?: (groupId: string, roleId: string) => void;
+  onRemoveRolePolicy?: (policyId: string) => void;
   onViewUsers: () => void;
   isEditor?: boolean;
 }) {
   const [addingGroup, setAddingGroup] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState("");
+  const [addingRolePolicy, setAddingRolePolicy] = useState(false);
+  const [selectedRolePolicyGroupId, setSelectedRolePolicyGroupId] = useState("");
+  const [selectedRoleId, setSelectedRoleId] = useState("");
+
+  const { data: rolesData } = useQuery({
+    queryKey: ["discordRoles", serverId],
+    queryFn: () => executeGraphQL<{ discordRoles: DiscordRole[] }>(GET_DISCORD_ROLES, { serverId }),
+    enabled: !!serverId && addingRolePolicy,
+  });
 
   const linkedGroupIds = new Set(memberships.map((m) => m.groupId));
   const availableGroups = groups.filter((g) => !linkedGroupIds.has(g.id));
@@ -784,6 +845,89 @@ function ExternalGroupCard({
           </div>
         )}
       </div>
+
+      {/* Role policies (Discord only) */}
+      {rolePolicies !== undefined && (
+        <div className="mt-5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
+              Role Policies
+            </span>
+            {isEditor && onAddRolePolicy && (
+              <button
+                onClick={() => { setAddingRolePolicy(true); setSelectedRolePolicyGroupId(""); setSelectedRoleId(""); }}
+                className="text-xs text-blue-400 hover:text-blue-300"
+              >
+                + Add
+              </button>
+            )}
+          </div>
+
+          {rolePolicies.length === 0 && !addingRolePolicy && (
+            <p className="text-sm text-slate-600">No role policies configured.</p>
+          )}
+
+          <div className="flex flex-wrap gap-2">
+            {rolePolicies.map((p) => (
+              <div key={p.id} className="group flex items-center gap-1 rounded-full bg-indigo-600/20 px-3 py-1">
+                <span className="text-sm text-indigo-300">
+                  {groupName(p.groupId)} → @{p.roleName}
+                </span>
+                {isEditor && onRemoveRolePolicy && (
+                  <button
+                    onClick={() => onRemoveRolePolicy(p.id)}
+                    className="ml-1 text-xs text-indigo-400/50 opacity-0 transition group-hover:opacity-100 hover:text-red-400"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {addingRolePolicy && isEditor && onAddRolePolicy && (
+            <div className="mt-3 space-y-2">
+              <select
+                value={selectedRolePolicyGroupId}
+                onChange={(e) => setSelectedRolePolicyGroupId(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">Select a group…</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+              <select
+                value={selectedRoleId}
+                onChange={(e) => setSelectedRoleId(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-white focus:border-blue-500 focus:outline-none"
+              >
+                <option value="">Select a Discord role…</option>
+                {(rolesData?.discordRoles ?? []).map((r) => (
+                  <option key={r.roleId} value={r.roleId}>{r.name}</option>
+                ))}
+              </select>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => {
+                    if (selectedRolePolicyGroupId && selectedRoleId) {
+                      onAddRolePolicy(selectedRolePolicyGroupId, selectedRoleId);
+                      setAddingRolePolicy(false);
+                    }
+                  }}
+                  disabled={!selectedRolePolicyGroupId || !selectedRoleId}
+                  className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
+                >
+                  Add Policy
+                </button>
+                <button onClick={() => setAddingRolePolicy(false)} className="text-sm text-slate-400 hover:text-white">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Footer */}
       <div className="mt-5 flex items-center justify-between border-t border-slate-800 pt-4">
