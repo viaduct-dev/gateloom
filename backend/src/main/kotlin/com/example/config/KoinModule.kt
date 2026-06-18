@@ -117,6 +117,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GitHubTeamPlatform)
     singleOf(::GitHubOrgPlatform)
     singleOf(::DiscordPlatform)
+    singleOf(::DiscordServerRolePlatform)
     singleOf(::GooglePlatform)
     singleOf(::AsanaPlatform)
 
@@ -188,14 +189,16 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     factoryOf(::DiscordServersQueryResolver)
     factoryOf(::DiscordGuildsQueryResolver)
     factoryOf(::DiscordServerMembershipsResolver)
-    factoryOf(::DiscordRolePoliciesResolver)
-    factoryOf(::DiscordRolesQueryResolver)
+    factoryOf(::DiscordServerRolesQueryResolver)
+    factoryOf(::DiscordRolesForServerQueryResolver)
+    factoryOf(::DiscordServerRoleMembershipsResolver)
     factoryOf(::RegisterDiscordServerResolver)
+    factoryOf(::RegisterDiscordServerRoleResolver)
     factoryOf(::CreateDiscordServerMembershipResolver)
     factoryOf(::DeleteDiscordServerMembershipResolver)
+    factoryOf(::CreateDiscordServerRoleMembershipResolver)
+    factoryOf(::DeleteDiscordServerRoleMembershipResolver)
     factoryOf(::SyncDiscordServerResolver)
-    factoryOf(::CreateDiscordRolePolicyResolver)
-    factoryOf(::DeleteDiscordRolePolicyResolver)
 
     // Resolvers - Google tenant
     singleOf(::GoogleWorkspacesQueryResolver)

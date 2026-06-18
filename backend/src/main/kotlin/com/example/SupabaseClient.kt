@@ -450,7 +450,7 @@ class AuthenticatedSupabaseClient(
         // Delete all external membership tables (they reference policies)
         for (table in listOf(
             "github_team_memberships", "github_org_memberships",
-            "discord_org_memberships", "google_org_memberships", "asana_project_memberships"
+            "discord_org_memberships", "discord_server_role_memberships", "google_org_memberships", "asana_project_memberships"
         )) {
             httpClient.delete("$supabaseUrl/rest/v1/$table") {
                 header("Authorization", "Bearer $accessToken")
@@ -1210,10 +1210,51 @@ class AuthenticatedSupabaseClient(
         }
     }
 
-    // ── Discord role policies ───────────────────────────────────────────────────
+    // ── Discord server roles ────────────────────────────────────────────────────
 
-    suspend fun getDiscordRolePoliciesByServer(externalGroupId: String): List<com.example.services.DiscordRolePolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_role_policies") {
+    suspend fun getDiscordServerRoleGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
+        val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_SERVER_ROLE" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "*")
+                parameter("id", "eq.${group.id}")
+            }
+            val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
+        }
+    }
+
+    suspend fun getDiscordServerRoleGroupsByServer(serverId: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("server_id", "eq.$serverId")
+        }
+        val details = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText())
+        return details.mapNotNull { detail ->
+            val group = getExternalGroupById(detail.id)
+            group?.let { it to detail }
+        }
+    }
+
+    suspend fun createDiscordServerRoleGroup(serverId: String, roleId: String, roleName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity> {
+        val group = createExternalGroup("DISCORD_SERVER_ROLE", "discord", roleId, roleName)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
+        }
+        val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
+    }
+
+    suspend fun getDiscordServerRoleMembershipsByGroup(externalGroupId: String): List<com.example.services.DiscordServerRoleMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
@@ -1222,34 +1263,37 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString(response.bodyAsText())
     }
 
-    suspend fun createDiscordRolePolicy(
-        externalGroupId: String,
-        groupId: String,
-        roleId: String,
-        roleName: String,
-    ): com.example.services.DiscordRolePolicyEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_role_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"external_group_id":"$externalGroupId","group_id":"$groupId","role_id":"$roleId","role_name":${json.encodeToString(roleName)}}""")
-        }
-        return json.decodeFromString<List<com.example.services.DiscordRolePolicyEntity>>(response.bodyAsText()).first()
-    }
-
-    suspend fun getDiscordRolePolicyById(id: String): com.example.services.DiscordRolePolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_role_policies") {
+    suspend fun getDiscordServerRoleMembershipById(id: String): com.example.services.DiscordServerRoleMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
             parameter("id", "eq.$id")
         }
-        return json.decodeFromString<List<com.example.services.DiscordRolePolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).firstOrNull()
     }
 
-    suspend fun deleteDiscordRolePolicy(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/discord_role_policies") {
+    suspend fun createDiscordServerRoleMembership(externalGroupId: String, groupId: String): com.example.services.DiscordServerRoleMembershipEntity {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId"}""")
+        }
+        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"MEMBER"}""")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun deleteDiscordServerRoleMembership(id: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1257,8 +1301,8 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
-    suspend fun updateDiscordRolePolicySyncStatus(externalGroupId: String, syncStatus: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/discord_role_policies") {
+    suspend fun updateDiscordServerRoleMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/discord_server_role_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("external_group_id", "eq.$externalGroupId")

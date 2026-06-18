@@ -688,7 +688,10 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
     discordServers {
       id name guildId createdAt
       memberships { id groupId externalGroupId syncStatus }
-      rolePolicies { id groupId externalGroupId roleId roleName syncStatus }
+    }
+    discordServerRoles {
+      id name roleId serverId createdAt
+      memberships { id groupId externalGroupId syncStatus }
     }
     googleWorkspaces {
       id name domain createdAt
@@ -994,23 +997,31 @@ export const SYNC_DISCORD_SERVER = `
   }
 `;
 
-export const GET_DISCORD_ROLES = `
-  query GetDiscordRoles($serverId: ID!) {
-    discordRoles(serverId: $serverId) { roleId name color position }
+export const GET_DISCORD_ROLES_FOR_SERVER = `
+  query DiscordRolesForServer($serverId: ID!) {
+    discordRolesForServer(serverId: $serverId) { id roleId name serverId }
   }
 `;
 
-export const CREATE_DISCORD_ROLE_POLICY = `
-  mutation CreateDiscordRolePolicy($input: CreateDiscordRolePolicyInput!) {
-    createDiscordRolePolicy(input: $input) {
-      id groupId externalGroupId roleId roleName syncStatus
+export const REGISTER_DISCORD_SERVER_ROLE = `
+  mutation RegisterDiscordServerRole($input: RegisterDiscordServerRoleInput!) {
+    registerDiscordServerRole(input: $input) {
+      id name roleId serverId createdAt
     }
   }
 `;
 
-export const DELETE_DISCORD_ROLE_POLICY = `
-  mutation DeleteDiscordRolePolicy($input: DeleteDiscordRolePolicyInput!) {
-    deleteDiscordRolePolicy(input: $input)
+export const CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
+  mutation CreateDiscordServerRoleMembership($input: CreateDiscordServerRoleMembershipInput!) {
+    createDiscordServerRoleMembership(input: $input) {
+      id groupId externalGroupId syncStatus
+    }
+  }
+`;
+
+export const DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
+  mutation DeleteDiscordServerRoleMembership($input: DeleteDiscordServerRoleMembershipInput!) {
+    deleteDiscordServerRoleMembership(input: $input)
   }
 `;
 

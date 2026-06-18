@@ -4,27 +4,17 @@ type DiscordServer implements Node @scope(to: ["discord"]) {
   name: String!
   guildId: String!
   memberships: [DiscordServerMembership!]! @resolver
-  rolePolicies: [DiscordRolePolicy!]! @resolver
   createdAt: String!
 }
 
-"""A Discord role as reported by the Discord API."""
-type DiscordRole @scope(to: ["discord"]) {
-  roleId: String!
-  name: String!
-  color: Int!
-  position: Int!
-}
-
-"""Links a ViaAccess group to a Discord role within a server.
-Every member of the group will be assigned the role during sync."""
-type DiscordRolePolicy implements Node @scope(to: ["discord"]) {
+"""A Discord role within a registered server, managed as an external group."""
+type DiscordServerRole implements Node @scope(to: ["discord"]) {
   id: ID!
-  groupId: String!
-  externalGroupId: String!
+  name: String!
   roleId: String!
-  roleName: String!
-  syncStatus: PolicySyncStatus!
+  serverId: String!
+  memberships: [DiscordServerRoleMembership!]! @resolver
+  createdAt: String!
 }
 
 """Grants a ViaAccess group membership in a Discord server."""
@@ -35,8 +25,22 @@ type DiscordServerMembership implements Node @scope(to: ["discord"]) {
   syncStatus: PolicySyncStatus!
 }
 
+"""Grants a ViaAccess group membership in a Discord server role."""
+type DiscordServerRoleMembership implements Node @scope(to: ["discord"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  syncStatus: PolicySyncStatus!
+}
+
 input RegisterDiscordServerInput @scope(to: ["discord"]) {
   guildId: String!
+  name: String!
+}
+
+input RegisterDiscordServerRoleInput @scope(to: ["discord"]) {
+  serverId: ID! @idOf(type: "DiscordServer")
+  roleId: String!
   name: String!
 }
 
@@ -49,30 +53,35 @@ input DeleteDiscordServerMembershipInput @scope(to: ["discord"]) {
   membershipId: ID! @idOf(type: "DiscordServerMembership")
 }
 
-input CreateDiscordRolePolicyInput @scope(to: ["discord"]) {
-  externalGroupId: ID! @idOf(type: "DiscordServer")
+input CreateDiscordServerRoleMembershipInput @scope(to: ["discord"]) {
+  externalGroupId: ID! @idOf(type: "DiscordServerRole")
   groupId: ID! @idOf(type: "Group")
-  roleId: String!
 }
 
-input DeleteDiscordRolePolicyInput @scope(to: ["discord"]) {
-  policyId: ID! @idOf(type: "DiscordRolePolicy")
+input DeleteDiscordServerRoleMembershipInput @scope(to: ["discord"]) {
+  membershipId: ID! @idOf(type: "DiscordServerRoleMembership")
 }
 
 extend type Query @scope(to: ["discord"]) {
   """List all registered Discord servers."""
   discordServers: [DiscordServer!]! @resolver
 
-  """List all guilds the bot is a member of."""
+  """List all guilds the bot is a member of (unregistered ones only)."""
   discordGuilds: [DiscordServer!]! @resolver
 
+  """List all registered Discord server roles."""
+  discordServerRoles: [DiscordServerRole!]! @resolver
+
   """List all roles in a Discord server (fetched live from Discord API)."""
-  discordRoles(serverId: ID! @idOf(type: "DiscordServer")): [DiscordRole!]! @resolver
+  discordRolesForServer(serverId: ID! @idOf(type: "DiscordServer")): [DiscordServerRole!]! @resolver
 }
 
 extend type Mutation @scope(to: ["discord"]) {
   """Register a Discord server."""
   registerDiscordServer(input: RegisterDiscordServerInput!): DiscordServer! @resolver
+
+  """Register a Discord role as an external group."""
+  registerDiscordServerRole(input: RegisterDiscordServerRoleInput!): DiscordServerRole! @resolver
 
   """Grant a ViaAccess group membership in a Discord server."""
   createDiscordServerMembership(input: CreateDiscordServerMembershipInput!): DiscordServerMembership! @resolver
@@ -80,12 +89,12 @@ extend type Mutation @scope(to: ["discord"]) {
   """Remove a ViaAccess group from a Discord server."""
   deleteDiscordServerMembership(input: DeleteDiscordServerMembershipInput!): Boolean! @resolver
 
-  """Enqueue a sync for a Discord server. (Use /graphql/discord endpoint)"""
+  """Grant a ViaAccess group membership in a Discord server role."""
+  createDiscordServerRoleMembership(input: CreateDiscordServerRoleMembershipInput!): DiscordServerRoleMembership! @resolver
+
+  """Remove a ViaAccess group from a Discord server role."""
+  deleteDiscordServerRoleMembership(input: DeleteDiscordServerRoleMembershipInput!): Boolean! @resolver
+
+  """Enqueue a sync for a Discord server."""
   syncDiscordServer(externalGroupId: ID! @idOf(type: "DiscordServer")): SyncJob! @resolver
-
-  """Link a ViaAccess group to a Discord role. Members will be assigned the role during the next sync."""
-  createDiscordRolePolicy(input: CreateDiscordRolePolicyInput!): DiscordRolePolicy! @resolver
-
-  """Remove a group-to-role link."""
-  deleteDiscordRolePolicy(input: DeleteDiscordRolePolicyInput!): Boolean! @resolver
 }

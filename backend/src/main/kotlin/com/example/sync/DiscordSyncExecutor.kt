@@ -68,20 +68,23 @@ class DiscordSyncExecutor(
                         }
                     }
 
-                    // ── Role policy reconcile ────────────────────────────────
-                    val rolePolicies = client.getDiscordRolePoliciesByServer(job.external_group_id)
+                    // ── Role assignment reconcile ────────────────────────────
+                    val serverRoles = client.getDiscordServerRoleGroupsByServer(job.external_group_id)
                     var rolesAssigned = 0
                     var rolesRevoked = 0
 
                     // Build expected role assignments: discordUserId -> set of roleIds they should have
                     val expectedRoles = mutableMapOf<String, MutableSet<String>>()
-                    for (policy in rolePolicies) {
-                        val members = client.getGroupMembersForGroups(listOf(policy.group_id))
-                        for (m in members) {
-                            val identities = client.getExternalIdentitiesForPerson(m.person_id)
-                            val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
-                                ?: continue
-                            expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(policy.role_id)
+                    for ((_, roleGroup) in serverRoles) {
+                        val memberships = client.getDiscordServerRoleMembershipsByGroup(roleGroup.id)
+                        for (membership in memberships) {
+                            val members = client.getGroupMembersForGroups(listOf(membership.group_id))
+                            for (m in members) {
+                                val identities = client.getExternalIdentitiesForPerson(m.person_id)
+                                val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
+                                    ?: continue
+                                expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(roleGroup.role_id)
+                            }
                         }
                     }
 
@@ -98,8 +101,8 @@ class DiscordSyncExecutor(
                         }
                     }
 
-                    // Collect all role IDs managed by any policy on this server
-                    val managedRoleIds = rolePolicies.map { it.role_id }.toSet()
+                    // Collect all role IDs managed by any registered role on this server
+                    val managedRoleIds = serverRoles.map { (_, r) -> r.role_id }.toSet()
 
                     // Revoke managed roles from members who are no longer in a group that grants them
                     for ((discordId, member) in guildMembersByDiscordId) {
@@ -124,7 +127,6 @@ class DiscordSyncExecutor(
                     log.info("Discord RECONCILE job ${job.id} complete: $summary")
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
                     client.updateDiscordMembershipSyncStatus(job.external_group_id, "HEALTHY")
-                    client.updateDiscordRolePolicySyncStatus(job.external_group_id, "HEALTHY")
                 }
             }
         } catch (e: Exception) {

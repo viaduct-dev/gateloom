@@ -113,6 +113,42 @@ class DiscordPlatform(private val svc: ViaAccessService) :
     }
 }
 
+// ── Discord Server Roles ───────────────────────────────────────────────────
+
+class DiscordServerRolePlatform(private val svc: ViaAccessService) :
+    ExternalPlatform<DiscordServerRole, DiscordServerRoleMembership> {
+
+    override val tenantName = "discord"
+
+    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
+        svc.getDiscordServerRoleGroups(client).map { (group, role) -> role.toGrt(ctx, group) }
+
+    override suspend fun listMemberships(
+        client: AuthenticatedSupabaseClient,
+        ctx: ExecutionContext,
+        externalGroupId: String,
+    ) = svc.getDiscordServerRoleMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
+
+    override suspend fun createMembership(
+        client: AuthenticatedSupabaseClient,
+        ctx: ExecutionContext,
+        externalGroupId: String,
+        groupId: String,
+        permission: String,
+    ) = svc.createDiscordServerRoleMembership(client, externalGroupId, groupId).toGrt(ctx)
+
+    override suspend fun deleteMembership(
+        client: AuthenticatedSupabaseClient,
+        ctx: ExecutionContext,
+        membershipId: String,
+    ): Boolean {
+        val externalGroupId = client.getDiscordServerRoleMembershipById(membershipId)?.external_group_id
+        val result = svc.deleteDiscordServerRoleMembership(client, membershipId)
+        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
+        return result
+    }
+}
+
 // ── Google ────────────────────────────────────────────────────────────────────
 
 class GooglePlatform(private val svc: ViaAccessService) :
