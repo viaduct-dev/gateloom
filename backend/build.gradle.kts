@@ -80,6 +80,9 @@ dependencies {
     // Jakarta Mail for SMTP email sending (Mailpit in dev, Resend in prod)
     implementation("org.eclipse.angus:angus-mail:2.0.3")
 
+    // WireMock for record/replay HTTP tests
+    testImplementation("org.wiremock:wiremock:3.13.0")
+
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
 

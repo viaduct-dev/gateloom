@@ -11,9 +11,9 @@ import kotlinx.serialization.json.Json
 class DiscordClient(
     private val botToken: String,
     private val httpClient: HttpClient,
+    private val baseUrl: String = "https://discord.com/api/v10",
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val baseUrl = "https://discord.com/api/v10"
 
     private fun HttpRequestBuilder.authHeader() {
         header("Authorization", "Bot $botToken")
