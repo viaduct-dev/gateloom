@@ -122,6 +122,53 @@ You can also check the Blueprints page to confirm the blueprint is synced:
 
 ---
 
+## Part 3: Connect Discord (optional)
+
+Gateloom can sync Discord server membership and assign Discord roles to members based on their Gateloom group memberships. This requires a Discord bot in your server.
+
+### Step 1: Create a Discord application and bot
+
+1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) and click **New Application**.
+2. Give it a name (e.g., `ViaAccess`) and click **Create**.
+3. In the left sidebar, click **Bot**.
+4. Click **Reset Token**, confirm, then copy the token. This is your `DISCORD_BOT_TOKEN`.
+5. Under **Privileged Gateway Intents**, enable **Server Members Intent** (required to list guild members).
+
+### Step 2: Invite the bot to your server
+
+1. In the left sidebar, click **OAuth2**.
+2. Under **Scopes**, check `bot`.
+3. Under **Bot Permissions**, check:
+   - `Manage Roles` — required to assign/revoke roles
+   - `Create Instant Invite` — required to generate invite links for new members
+   - `Kick Members` — required to remove members during a CLEAR sync
+4. Copy the generated URL and open it in your browser to invite the bot to your server.
+
+### Step 3: Position the bot role above any roles it should manage
+
+Discord only allows a bot to assign roles that are **below its own role** in the server hierarchy. After inviting the bot, you must drag its role above any roles you want Gateloom to manage:
+
+1. In your Discord server, click the server name at the top of the channel list.
+2. Select **Server Settings** from the dropdown.
+3. Click **Roles** in the left sidebar.
+4. Find the bot's role (e.g., **ViaAccess**) in the list.
+5. Drag it **above** any roles you want Gateloom to be able to assign (e.g., `member`, `airbnb`).
+6. Click **Save Changes**.
+
+> **Important:** If the bot role is not above the target roles, all role assignment attempts will fail with a 403 error. This is a Discord requirement — the hierarchy must be set correctly before running any sync.
+
+### Step 4: Add the bot token to Render
+
+In the [Render Dashboard](https://dashboard.render.com), click **gateloom-backend** → **Environment** and add:
+
+| Variable | Value |
+|----------|-------|
+| `DISCORD_BOT_TOKEN` | The token you copied in Step 1 |
+
+Click **Save Changes**. Render will redeploy the backend automatically.
+
+---
+
 ## Troubleshooting
 
 ### Backend deploy fails
