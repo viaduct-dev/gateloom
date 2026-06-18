@@ -733,7 +733,7 @@ function ExternalGroupCard({
   const { data: rolesData } = useQuery({
     queryKey: ["discordRoles", serverId],
     queryFn: () => executeGraphQL<{ discordRoles: DiscordRole[] }>(GET_DISCORD_ROLES, { serverId }),
-    enabled: !!serverId && addingRolePolicy,
+    enabled: !!serverId && isEditor,
   });
 
   const linkedGroupIds = new Set(memberships.map((m) => m.groupId));
