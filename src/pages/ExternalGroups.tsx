@@ -285,7 +285,10 @@ export default function ExternalGroups() {
   const registerDiscordServerRole = useMutation({
     mutationFn: (vars: { serverId: string; roleId: string; name: string }) =>
       executeGraphQL(REGISTER_DISCORD_SERVER_ROLE, { input: vars }),
-    onSuccess: invalidatePage,
+    onSuccess: (_, vars) => {
+      invalidatePage();
+      queryClient.invalidateQueries({ queryKey: ["discordRolesForServer", vars.serverId] });
+    },
   });
 
   const createDiscordServerRoleMembership = useMutation({
