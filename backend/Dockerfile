@@ -34,9 +34,6 @@ RUN ./gradlew dependencies --no-daemon || true
 # Copy source code (includes src/main/viaduct/ schema files)
 COPY backend/src/ src/
 
-# Copy Viaduct API files at root level
-COPY backend/viaduct/ viaduct/
-
 # Build the application distribution
 RUN ./gradlew installDist --no-daemon -x test
 
