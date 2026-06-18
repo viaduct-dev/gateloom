@@ -19,6 +19,7 @@ import com.example.sync.GitHubSyncExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
+import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 
@@ -182,17 +183,19 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::PersonExternalIdentitiesResolver)
 
     // Resolvers - Discord tenant
-    singleOf(::DiscordServersQueryResolver)
-    singleOf(::DiscordGuildsQueryResolver)
-    singleOf(::DiscordServerMembershipsResolver)
-    singleOf(::DiscordRolePoliciesResolver)
-    singleOf(::DiscordRolesQueryResolver)
-    singleOf(::RegisterDiscordServerResolver)
-    singleOf(::CreateDiscordServerMembershipResolver)
-    singleOf(::DeleteDiscordServerMembershipResolver)
-    singleOf(::SyncDiscordServerResolver)
-    singleOf(::CreateDiscordRolePolicyResolver)
-    singleOf(::DeleteDiscordRolePolicyResolver)
+    // These are factories (not singletons) because they inject DiscordClient? which
+    // is itself a factory — singletons would freeze a null client from checkpoint time.
+    factoryOf(::DiscordServersQueryResolver)
+    factoryOf(::DiscordGuildsQueryResolver)
+    factoryOf(::DiscordServerMembershipsResolver)
+    factoryOf(::DiscordRolePoliciesResolver)
+    factoryOf(::DiscordRolesQueryResolver)
+    factoryOf(::RegisterDiscordServerResolver)
+    factoryOf(::CreateDiscordServerMembershipResolver)
+    factoryOf(::DeleteDiscordServerMembershipResolver)
+    factoryOf(::SyncDiscordServerResolver)
+    factoryOf(::CreateDiscordRolePolicyResolver)
+    factoryOf(::DeleteDiscordRolePolicyResolver)
 
     // Resolvers - Google tenant
     singleOf(::GoogleWorkspacesQueryResolver)
