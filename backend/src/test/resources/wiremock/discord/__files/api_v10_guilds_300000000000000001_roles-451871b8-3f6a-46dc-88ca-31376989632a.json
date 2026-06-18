@@ -1,0 +1,141 @@
+[
+  {
+    "id": "300000000000000001",
+    "name": "@everyone",
+    "description": null,
+    "permissions": "2222085186637377",
+    "position": 0,
+    "color": 0,
+    "colors": {
+      "primary_color": 0,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": false,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "flags": 0
+  },
+  {
+    "id": "200000000000000001",
+    "name": "role_one",
+    "description": null,
+    "permissions": "3234758712098803",
+    "position": 6,
+    "color": 0,
+    "colors": {
+      "primary_color": 0,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": false,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "flags": 0
+  },
+  {
+    "id": "200000000000000002",
+    "name": "role_two",
+    "description": null,
+    "permissions": "515463564353",
+    "position": 4,
+    "color": 1146986,
+    "colors": {
+      "primary_color": 1146986,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": false,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "flags": 0
+  },
+  {
+    "id": "200000000000000003",
+    "name": "role_three",
+    "description": null,
+    "permissions": "0",
+    "position": 3,
+    "color": 0,
+    "colors": {
+      "primary_color": 0,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": false,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "flags": 0
+  },
+  {
+    "id": "200000000000000004",
+    "name": "carl-bot",
+    "description": null,
+    "permissions": "10191763926258",
+    "position": 2,
+    "color": 0,
+    "colors": {
+      "primary_color": 0,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": true,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "tags": {
+      "bot_id": "100000000000000002"
+    },
+    "flags": 0
+  },
+  {
+    "id": "200000000000000005",
+    "name": "role_four",
+    "description": null,
+    "permissions": "0",
+    "position": 1,
+    "color": 15277667,
+    "colors": {
+      "primary_color": 15277667,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": false,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "flags": 0
+  },
+  {
+    "id": "200000000000000006",
+    "name": "ViaAccess",
+    "description": null,
+    "permissions": "268435458",
+    "position": 5,
+    "color": 0,
+    "colors": {
+      "primary_color": 0,
+      "secondary_color": null,
+      "tertiary_color": null
+    },
+    "hoist": false,
+    "managed": true,
+    "mentionable": false,
+    "icon": null,
+    "unicode_emoji": null,
+    "tags": {
+      "bot_id": "100000000000000011"
+    },
+    "flags": 0
+  }
+]

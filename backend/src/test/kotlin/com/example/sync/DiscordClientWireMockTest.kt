@@ -94,4 +94,38 @@ class DiscordClientWireMockTest : FunSpec({
         filtered.none { it.name == "@everyone" }.also { it shouldBe true }
         filtered.none { it.managed }.also { it shouldBe true }
     }
+
+    test("addRoleToMember and removeRoleFromMember round-trip") {
+        val c = client()
+        val guild = guildId()
+        // In replay mode use the IDs baked into the recorded stubs.
+        // In record mode discover them dynamically (or override via env vars).
+        val userId = System.getenv("DISCORD_TEST_USER_ID") ?: if (record) {
+            runBlocking { c.listGuildMembers(guild) }
+                .first { it.user != null && !it.user!!.username.contains("bot", ignoreCase = true) }
+                .user!!.id
+        } else {
+            "100000000000000003" // user_bravo in replay stubs
+        }
+        val roleId = System.getenv("DISCORD_TEST_ROLE_ID") ?: if (record) {
+            runBlocking { c.listRoles(guild) }
+                .first { !it.managed && it.name != "@everyone" }
+                .id
+        } else {
+            "200000000000000005" // role_four in replay stubs
+        }
+
+        // Ensure the user doesn't have the role before we start
+        runBlocking { c.removeRoleFromMember(guild, userId, roleId) }
+
+        // Add role and verify
+        runBlocking { c.addRoleToMember(guild, userId, roleId) }
+        val afterAdd = runBlocking { c.getMember(guild, userId) }
+        afterAdd?.roles?.contains(roleId) shouldBe true
+
+        // Remove role and verify
+        runBlocking { c.removeRoleFromMember(guild, userId, roleId) }
+        val afterRemove = runBlocking { c.getMember(guild, userId) }
+        afterRemove?.roles?.contains(roleId) shouldBe false
+    }
 })
