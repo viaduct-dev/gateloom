@@ -1,1 +1,17 @@
-[{"id":"1435266683613741201","name":"Viaduct","icon":"0a1181d6df6cffc1ea4f475a55c0c5d6","banner":null,"owner":false,"permissions":"2222085186637379","features":["NEWS","COMMUNITY","MEMBER_VERIFICATION_GATE_ENABLED","MEMBER_VERIFICATION_MANUAL_APPROVAL","AUTO_MODERATION"]}]
+[
+  {
+    "id": "300000000000000001",
+    "name": "TestGuild",
+    "icon": null,
+    "banner": null,
+    "owner": false,
+    "permissions": "2222085186637379",
+    "features": [
+      "NEWS",
+      "COMMUNITY",
+      "MEMBER_VERIFICATION_GATE_ENABLED",
+      "MEMBER_VERIFICATION_MANUAL_APPROVAL",
+      "AUTO_MODERATION"
+    ]
+  }
+]
