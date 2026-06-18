@@ -13,16 +13,14 @@ class AllAssetsQueryResolver(
         val client = ctx.authenticatedClient
         val results = mutableListOf<AdminAssetView>()
 
-        viaAccessService.getGitHubTeamGroups(client).forEach { (group, _) ->
-            results += AdminAssetView.Builder(ctx)
-                .id(group.id)
-                .assetType(group.group_type)
-                .externalId(group.external_id)
-                .tenantName(group.tenant_name)
-                .name(group.name)
-                .build()
+        val allGroups = buildList {
+            addAll(viaAccessService.getGitHubTeamGroups(client).map { (g, _) -> g })
+            addAll(viaAccessService.getGitHubOrgGroups(client).map { (g, _) -> g })
+            addAll(viaAccessService.getAsanaProjectGroups(client).map { (g, _) -> g })
+            addAll(viaAccessService.getDiscordOrgGroups(client).map { (g, _) -> g })
+            addAll(viaAccessService.getGoogleOrgGroups(client).map { (g, _) -> g })
         }
-        viaAccessService.getAsanaProjectGroups(client).forEach { (group, _) ->
+        allGroups.forEach { group ->
             results += AdminAssetView.Builder(ctx)
                 .id(group.id)
                 .assetType(group.group_type)
