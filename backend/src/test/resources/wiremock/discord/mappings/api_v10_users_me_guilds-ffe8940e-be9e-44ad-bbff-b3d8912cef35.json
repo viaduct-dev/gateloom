@@ -1,0 +1,38 @@
+{
+  "id" : "ffe8940e-be9e-44ad-bbff-b3d8912cef35",
+  "name" : "api_v10_users_me_guilds",
+  "request" : {
+    "url" : "/api/v10/users/@me/guilds",
+    "method" : "GET"
+  },
+  "response" : {
+    "status" : 200,
+    "bodyFileName" : "api_v10_users_me_guilds-ffe8940e-be9e-44ad-bbff-b3d8912cef35.json",
+    "headers" : {
+      "CF-RAY" : "a0dac2bc6d691799-ATL",
+      "Server" : "cloudflare",
+      "vary" : "Accept-Encoding",
+      "x-ratelimit-limit" : "1",
+      "X-Content-Type-Options" : "nosniff",
+      "x-ratelimit-bucket" : "b353d78ff3f98f77197d13d44ed4c164",
+      "cf-cache-status" : "BYPASS",
+      "Reporting-Endpoints" : "csp-sentry=\"https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable\"",
+      "x-ratelimit-reset" : "1781790602.731",
+      "x-ratelimit-remaining" : "0",
+      "strict-transport-security" : "max-age=31536000; includeSubDomains; preload",
+      "Date" : "Thu, 18 Jun 2026 13:50:01 GMT",
+      "via" : "1.1 google",
+      "x-ratelimit-reset-after" : "1.000",
+      "set-cookie" : [ "_cfuvid=DdHGdSnOzNj.qImSJ8llroa1V_upk7NUyOA3_O_uJf4-1781790601.6618552-1.0.1.1-gbn6siEYMuLpiaEdhrbeOLNXdOQHHHjQITeezu75n40; HttpOnly; SameSite=None; Secure; Path=/; Domain=discord.com", "__dcfduid=9a5692206b1c11f19e4145a95594d96f; Expires=Tue, 17-Jun-2031 13:50:01 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax", "__sdcfduid=9a5692206b1c11f19e4145a95594d96fbf436043bd71210691c02918a561256c88a7047afc9d984ba1914a7be2c3beeb; Expires=Tue, 17-Jun-2031 13:50:01 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax" ],
+      "Nel" : "{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}",
+      "x-discord-features" : "chat",
+      "Report-To" : "{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=1zw%2FIx7lTZCqF26xmrzD%2FacJB%2Bh0XEkQppMap0wo8VZVSeFyxbwc58jRKBUcPD91xELChALWZyZfyF9y7L23HWWumIYrsMW5Lo%2FjlwH3LIM696X4%2Fi2b5M59ELZk\"}]}",
+      "Content-Security-Policy" : "frame-ancestors 'none'; default-src https://o64374.ingest.sentry.io; report-to csp-sentry; report-uri https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable",
+      "alt-svc" : "h3=\":443\"; ma=86400",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "ffe8940e-be9e-44ad-bbff-b3d8912cef35",
+  "persistent" : true,
+  "insertionIndex" : 4
+}

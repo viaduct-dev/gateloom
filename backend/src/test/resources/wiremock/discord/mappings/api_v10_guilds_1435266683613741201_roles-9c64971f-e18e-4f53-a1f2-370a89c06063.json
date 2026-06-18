@@ -1,0 +1,41 @@
+{
+  "id" : "9c64971f-e18e-4f53-a1f2-370a89c06063",
+  "name" : "api_v10_guilds_1435266683613741201_roles",
+  "request" : {
+    "url" : "/api/v10/guilds/1435266683613741201/roles",
+    "method" : "GET"
+  },
+  "response" : {
+    "status" : 200,
+    "bodyFileName" : "api_v10_guilds_1435266683613741201_roles-9c64971f-e18e-4f53-a1f2-370a89c06063.json",
+    "headers" : {
+      "CF-RAY" : "a0dac2be1a5f12be-ATL",
+      "Server" : "cloudflare",
+      "vary" : "Accept-Encoding",
+      "x-ratelimit-limit" : "1000",
+      "X-Content-Type-Options" : "nosniff",
+      "x-ratelimit-bucket" : "2951e786d0cd1190d546dc81cfaff41b",
+      "cf-cache-status" : "BYPASS",
+      "Reporting-Endpoints" : "csp-sentry=\"https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable\"",
+      "x-ratelimit-reset" : "1781790601.971",
+      "x-ratelimit-remaining" : "999",
+      "strict-transport-security" : "max-age=31536000; includeSubDomains; preload",
+      "Date" : "Thu, 18 Jun 2026 13:50:02 GMT",
+      "via" : "1.1 google",
+      "x-ratelimit-reset-after" : "0.001",
+      "set-cookie" : [ "_cfuvid=x1SpeYX6sSwE.zZMYXEdBBrmxDS7reyxbxA4vQYMIAg-1781790601.9325964-1.0.1.1-EAN5EajzqGnKiTbw0AHH7inBAnUMXSb4ZrayJh887_E; HttpOnly; SameSite=None; Secure; Path=/; Domain=discord.com", "__dcfduid=9a7688c86b1c11f18b22ff7c4ad10ac9; Expires=Tue, 17-Jun-2031 13:50:01 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax", "__sdcfduid=9a7688c86b1c11f18b22ff7c4ad10ac982a01e06ceb0b7caff1d5f50ee84565ad4ee8291400f5f13de6be64eec49d3b7; Expires=Tue, 17-Jun-2031 13:50:01 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax" ],
+      "Nel" : "{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}",
+      "x-discord-features" : "roles",
+      "Report-To" : "{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=vhJZY5CRqwfk%2FhRaQGKvN9gNMP4lO6%2B3RKhdzS%2BpqCgp1Ac9A10vtI6Gzc6TA4PDgSDisD4A6g7ljbYt3BJpAFE7zmkHdQl8r1d9mtCzeata6x1ZIdBYZ%2FT4zYLa\"}]}",
+      "Content-Security-Policy" : "frame-ancestors 'none'; default-src https://o64374.ingest.sentry.io; report-to csp-sentry; report-uri https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable",
+      "alt-svc" : "h3=\":443\"; ma=86400",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "9c64971f-e18e-4f53-a1f2-370a89c06063",
+  "persistent" : true,
+  "scenarioName" : "scenario-1-api-v10-guilds-1435266683613741201-roles",
+  "requiredScenarioState" : "Started",
+  "newScenarioState" : "scenario-1-api-v10-guilds-1435266683613741201-roles-2",
+  "insertionIndex" : 3
+}
