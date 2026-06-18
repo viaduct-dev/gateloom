@@ -49,7 +49,7 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
 
     // Logging
-    implementation("ch.qos.logback:logback-classic:1.4.11")
+    implementation("ch.qos.logback:logback-classic:1.5.21")
 
     // Koin for dependency injection (upgraded to 4.1.1)
     implementation("io.insert-koin:koin-core:4.1.1")
