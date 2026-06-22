@@ -45,9 +45,14 @@ class DiscordSyncExecutor(
                 else -> {
                     // RECONCILE_ASSET: ensure guild membership and role assignments are correct
                     val guildMembers = discordClient.listGuildMembers(guildId)
+                    // Index by both snowflake ID and username so external_identities
+                    // stored as either form can match guild members.
                     val guildMembersByDiscordId = guildMembers
                         .filter { it.user != null }
                         .associateBy { it.user!!.id }
+                    val guildMembersByUsername = guildMembers
+                        .filter { it.user != null }
+                        .associateBy { it.user!!.username }
 
                     // ── Server membership reconcile ──────────────────────────
                     val memberships = client.getDiscordOrgMembershipsByGroup(job.external_group_id)
@@ -59,7 +64,7 @@ class DiscordSyncExecutor(
                         for (m in members) {
                             val identities = client.getExternalIdentitiesForPerson(m.person_id)
                             val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
-                            if (discordId != null && guildMembersByDiscordId.containsKey(discordId)) {
+                            if (discordId != null && (guildMembersByDiscordId.containsKey(discordId) || guildMembersByUsername.containsKey(discordId))) {
                                 healthy++
                             } else if (discordId != null) {
                                 val invite = runCatching { discordClient.createInvite(guildId) }.getOrNull()
@@ -98,13 +103,14 @@ class DiscordSyncExecutor(
 
                     // Assign missing roles to guild members
                     for ((discordId, roleIds) in expectedRoles) {
-                        val member = guildMembersByDiscordId[discordId] ?: continue
+                        val member = guildMembersByDiscordId[discordId] ?: guildMembersByUsername[discordId] ?: continue
+                        val snowflake = member.user!!.id  // use snowflake for API calls regardless of how identity was stored
                         val currentRoles = member.roles.toSet()
                         for (roleId in roleIds) {
                             if (roleId !in currentRoles) {
-                                runCatching { discordClient.addRoleToMember(guildId, discordId, roleId) }
+                                runCatching { discordClient.addRoleToMember(guildId, snowflake, roleId) }
                                     .onSuccess { rolesAssigned++ }
-                                    .onFailure { log.warn("Failed to assign role $roleId to $discordId: ${it.message}") }
+                                    .onFailure { log.warn("Failed to assign role $roleId to $snowflake ($discordId): ${it.message}") }
                             }
                         }
                     }
@@ -112,7 +118,8 @@ class DiscordSyncExecutor(
                     // Collect all role IDs managed by any registered role on this server
                     val managedRoleIds = serverRoles.map { (_, r) -> r.role_id }.toSet()
 
-                    // Revoke managed roles from members who are no longer in a group that grants them
+                    // Revoke managed roles from members who are no longer in a group that grants them.
+                    // Use snowflake-keyed map only — usernames are not unique enough for revocation.
                     for ((discordId, member) in guildMembersByDiscordId) {
                         val shouldHave = expectedRoles[discordId] ?: emptySet()
                         for (roleId in member.roles) {
