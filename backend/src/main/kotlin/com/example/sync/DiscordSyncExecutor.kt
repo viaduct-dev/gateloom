@@ -73,17 +73,25 @@ class DiscordSyncExecutor(
                     var rolesAssigned = 0
                     var rolesRevoked = 0
 
+                    log.info("Discord RECONCILE job ${job.id}: found ${serverRoles.size} registered role(s) for server ${job.external_group_id}")
+
                     // Build expected role assignments: discordUserId -> set of roleIds they should have
                     val expectedRoles = mutableMapOf<String, MutableSet<String>>()
                     for ((_, roleGroup) in serverRoles) {
                         val memberships = client.getDiscordServerRoleMembershipsByGroup(roleGroup.id)
+                        log.info("Discord RECONCILE job ${job.id}: role ${roleGroup.role_id} (${roleGroup.role_name}) has ${memberships.size} membership(s)")
                         for (membership in memberships) {
                             val members = client.getGroupMembersForGroups(listOf(membership.group_id))
+                            log.info("Discord RECONCILE job ${job.id}: membership group ${membership.group_id} has ${members.size} member(s)")
                             for (m in members) {
                                 val identities = client.getExternalIdentitiesForPerson(m.person_id)
                                 val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
-                                    ?: continue
-                                expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(roleGroup.role_id)
+                                if (discordId == null) {
+                                    log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} has no discord identity, skipping")
+                                } else {
+                                    log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} -> discord $discordId, granting role ${roleGroup.role_id}")
+                                    expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(roleGroup.role_id)
+                                }
                             }
                         }
                     }
