@@ -167,6 +167,51 @@ Click **Save Changes**. Render will redeploy the backend automatically.
 
 ---
 
+## Part 4: Connect GitHub (optional)
+
+Gateloom can sync GitHub organization and team memberships — listing teams, reading members, and adding or removing members to keep teams in sync with Gateloom groups. This requires a GitHub personal access token (PAT) with org write permissions.
+
+> **Note:** GitHub App support is planned for a future release. Apps are better suited for deployments that need to manage multiple GitHub organizations, since each org installs the App independently rather than sharing a single token. For now, a PAT is the recommended approach.
+
+### Step 1: Create a personal access token
+
+You can use either a **classic PAT** or a **fine-grained PAT**. A dedicated machine account (a GitHub account that exists solely for Gateloom, added as an org member) is recommended so the token isn't tied to a personal account.
+
+**Classic PAT (simpler):**
+
+1. Go to [github.com/settings/tokens](https://github.com/settings/tokens) and click **Generate new token (classic)**.
+2. Give it a descriptive name (e.g., `gateloom`).
+3. Set an expiration that matches your rotation policy.
+4. Under **Select scopes**, check **`write:org`** (this includes `read:org`).
+5. Click **Generate token** and copy it immediately — GitHub will not show it again.
+
+**Fine-grained PAT (more restrictive):**
+
+1. Go to [github.com/settings/tokens](https://github.com/settings/tokens) and click **Generate new token (Fine-grained)**.
+2. Set **Resource owner** to the GitHub organization you want to manage.
+3. Under **Organization permissions**, set **Members** to **Read and write**.
+4. Click **Generate token** and copy it.
+
+### Step 2: Add the token and org to Render
+
+In the [Render Dashboard](https://dashboard.render.com), click **gateloom-backend** → **Environment** and add:
+
+| Variable | Value |
+|----------|-------|
+| `GITHUB_TOKEN` | The PAT you generated in Step 1 |
+| `GITHUB_ORG` | Your GitHub organization slug (e.g., `my-org`) |
+
+If you manage **multiple organizations** with one token, use `GITHUB_ORGS` instead of `GITHUB_ORG`:
+
+| Variable | Value |
+|----------|-------|
+| `GITHUB_TOKEN` | The PAT (must be authorized for all listed orgs) |
+| `GITHUB_ORGS` | Comma-separated org slugs (e.g., `my-org,another-org`) |
+
+Click **Save Changes**. Render will redeploy the backend automatically.
+
+---
+
 ## Troubleshooting
 
 ### Backend deploy fails
