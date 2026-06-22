@@ -2,8 +2,11 @@ package com.example.resolvers
 
 import com.example.AuthenticatedSupabaseClient
 import com.example.services.ViaAccessService
+import org.slf4j.LoggerFactory
 import viaduct.api.context.ExecutionContext
 import viaduct.api.grts.*
+
+private val log = LoggerFactory.getLogger("ExternalPlatform")
 
 // ── GitHub Team ───────────────────────────────────────────────────────────────
 

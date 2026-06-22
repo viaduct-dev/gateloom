@@ -194,6 +194,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     factoryOf(::DiscordServerRoleMembershipsResolver)
     factoryOf(::RegisterDiscordServerResolver)
     factoryOf(::RegisterDiscordServerRoleResolver)
+    factoryOf(::UnregisterDiscordServerRoleResolver)
     factoryOf(::CreateDiscordServerMembershipResolver)
     factoryOf(::DeleteDiscordServerMembershipResolver)
     factoryOf(::CreateDiscordServerRoleMembershipResolver)

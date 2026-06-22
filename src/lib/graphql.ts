@@ -1000,6 +1000,12 @@ export const REGISTER_DISCORD_SERVER_ROLE = `
   }
 `;
 
+export const UNREGISTER_DISCORD_SERVER_ROLE = `
+  mutation UnregisterDiscordServerRole($id: ID!) {
+    unregisterDiscordServerRole(id: $id)
+  }
+`;
+
 export const CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
   mutation CreateDiscordServerRoleMembership($input: CreateDiscordServerRoleMembershipInput!) {
     createDiscordServerRoleMembership(input: $input) {

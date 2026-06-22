@@ -775,6 +775,14 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
     }
 
+    suspend fun deleteExternalGroup(id: String) {
+        httpClient.delete("$supabaseUrl/rest/v1/external_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
+    }
+
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
         val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
