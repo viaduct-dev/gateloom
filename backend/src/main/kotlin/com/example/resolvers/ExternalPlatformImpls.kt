@@ -135,7 +135,13 @@ class DiscordServerRolePlatform(private val svc: ViaAccessService) :
         externalGroupId: String,
         groupId: String,
         permission: String,
-    ) = svc.createDiscordServerRoleMembership(client, externalGroupId, groupId).toGrt(ctx)
+    ): DiscordServerRoleMembership {
+        val membership = svc.createDiscordServerRoleMembership(client, externalGroupId, groupId)
+        // Reconcile runs at the server level — role sync is handled by server-level jobs
+        val serverId = client.getDiscordServerRoleGroupById(externalGroupId)?.server_id
+        if (serverId != null) enqueueReconcile(client, serverId)
+        return membership.toGrt(ctx)
+    }
 
     override suspend fun deleteMembership(
         client: AuthenticatedSupabaseClient,
@@ -144,7 +150,10 @@ class DiscordServerRolePlatform(private val svc: ViaAccessService) :
     ): Boolean {
         val externalGroupId = client.getDiscordServerRoleMembershipById(membershipId)?.external_group_id
         val result = svc.deleteDiscordServerRoleMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
+        if (externalGroupId != null) {
+            val serverId = client.getDiscordServerRoleGroupById(externalGroupId)?.server_id
+            if (serverId != null) enqueueReconcile(client, serverId)
+        }
         return result
     }
 }

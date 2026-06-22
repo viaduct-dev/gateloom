@@ -1226,6 +1226,17 @@ class AuthenticatedSupabaseClient(
         }
     }
 
+    suspend fun getDiscordServerRoleGroupById(id: String): com.example.services.DiscordServerRoleGroupEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+            parameter("limit", "1")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
     suspend fun getDiscordServerRoleGroupsByServer(serverId: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
             header("Authorization", "Bearer $accessToken")
