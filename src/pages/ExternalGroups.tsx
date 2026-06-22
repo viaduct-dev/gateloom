@@ -355,7 +355,7 @@ export default function ExternalGroups() {
     registeredTeams.length + registeredOrgs.length + discordServers.length + discordServerRoles.length + googleWorkspaces.length;
   const connectedProviders = [
     registeredTeams.length + registeredOrgs.length > 0 ? "GitHub" : null,
-    discordServers.length + discordServerRoles.length > 0 ? "Discord" : null,
+    discordServers.length > 0 ? "Discord" : null,
     googleWorkspaces.length > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
   const mappedRelationships =

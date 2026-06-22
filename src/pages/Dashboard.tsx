@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
 
@@ -43,14 +42,27 @@ export default function Dashboard() {
     queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
   });
 
+  // Subscribe to the externalGroupsPage cache (owned by ExternalGroups) to
+  // count registered providers — not inferred from membership data.
+  const { data: externalGroupsPageData } = useQuery<{
+    githubTeams?: unknown[];
+    githubOrgs?: unknown[];
+    discordServers?: unknown[];
+    discordServerRoles?: unknown[];
+    googleWorkspaces?: unknown[];
+  }>({ queryKey: ["externalGroupsPage"], enabled: false });
+
   const groups = groupsData?.groups ?? [];
   const health = computeSyncHealth(groups);
 
   const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
 
+  const eg = externalGroupsPageData;
   const providers = [
-    ...new Set(groups.flatMap((g) => (g.accessSummary ?? []).map((e) => e.groupType))),
-  ];
+    (eg?.githubTeams?.length ?? 0) + (eg?.githubOrgs?.length ?? 0) > 0 ? "GitHub" : null,
+    (eg?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
+    (eg?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
+  ].filter(Boolean) as string[];
 
   const failedSyncs = groups.flatMap((g) =>
     (g.accessSummary ?? []).filter((e) => e.syncStatus === "FAILED" || e.syncStatus === "EXHAUSTED")
