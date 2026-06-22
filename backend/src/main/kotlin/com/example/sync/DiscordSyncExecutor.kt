@@ -127,17 +127,27 @@ class DiscordSyncExecutor(
                     log.info("Discord RECONCILE job ${job.id} complete: $summary")
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
                     client.updateDiscordMembershipSyncStatus(job.external_group_id, "HEALTHY")
+                    for ((_, roleGroup) in serverRoles) {
+                        client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "HEALTHY")
+                    }
                 }
             }
         } catch (e: Exception) {
             log.error("Discord sync job ${job.id} failed (attempt $newAttempt)", e)
+            val serverRolesForError = runCatching { client.getDiscordServerRoleGroupsByServer(job.external_group_id) }.getOrElse { emptyList() }
             if (newAttempt >= DISCORD_MAX_ATTEMPTS) {
                 client.updateSyncJob(job.id, "EXHAUSTED", lastError = e.message?.take(2000), attemptCount = newAttempt)
                 client.updateDiscordMembershipSyncStatus(job.external_group_id, "FAILED")
+                for ((_, roleGroup) in serverRolesForError) {
+                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "FAILED")
+                }
             } else {
                 val retryAt = Instant.now().plus((newAttempt * 5).toLong(), ChronoUnit.MINUTES).toString()
                 client.updateSyncJob(job.id, "FAILED", lastError = e.message?.take(2000), attemptCount = newAttempt, nextRetryAt = retryAt)
                 client.updateDiscordMembershipSyncStatus(job.external_group_id, "DEGRADED")
+                for ((_, roleGroup) in serverRolesForError) {
+                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "DEGRADED")
+                }
             }
         }
     }
