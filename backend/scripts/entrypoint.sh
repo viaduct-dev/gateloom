@@ -11,4 +11,4 @@ echo "[Entrypoint] Running database migrations..."
 java -cp "/app/lib/*" com.example.FlywayMigrateKt
 
 echo "[Entrypoint] Restoring from CRaC checkpoint..."
-exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr
+exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr -XX:CPUFeatures=0x21461805ddfbf7,0xfe6
