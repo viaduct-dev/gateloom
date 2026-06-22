@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
