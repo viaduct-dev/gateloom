@@ -1706,6 +1706,20 @@ class AuthenticatedSupabaseClient(
             ))
         }
 
+        val discordRoleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordRoleResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_SERVER_ROLE", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
         // Enrich non-healthy rows with the last_error from the most recent failed/blocked sync job
         val allRows = result.values.flatten()
         val unhealthyEgIds = allRows

@@ -76,7 +76,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
-      <aside className="flex w-72 flex-col border-r border-slate-800 bg-slate-950/80 p-6 backdrop-blur-xl">
+      <aside className="sticky top-0 flex h-screen w-72 flex-col overflow-y-auto border-r border-slate-800 bg-slate-950/80 p-6 backdrop-blur-xl">
         <div className="mb-10 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold text-white">
             V
