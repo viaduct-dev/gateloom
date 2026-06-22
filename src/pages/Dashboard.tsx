@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, GET_EXTERNAL_GROUPS_PAGE } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -43,15 +43,17 @@ export default function Dashboard() {
     queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  // Subscribe to the externalGroupsPage cache (owned by ExternalGroups) to
-  // count registered providers — not inferred from membership data.
   const { data: externalGroupsPageData } = useQuery<{
     githubTeams?: unknown[];
     githubOrgs?: unknown[];
     discordServers?: unknown[];
     discordServerRoles?: unknown[];
     googleWorkspaces?: unknown[];
-  }>({ queryKey: ["externalGroupsPage"], enabled: false });
+  }>({
+    queryKey: ["externalGroupsPage"],
+    queryFn: () => executeGraphQL(GET_EXTERNAL_GROUPS_PAGE),
+    staleTime: 30_000,
+  });
 
   const groups = groupsData?.groups ?? [];
   const health = computeSyncHealth(groups);
