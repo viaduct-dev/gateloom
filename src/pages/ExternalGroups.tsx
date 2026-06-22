@@ -19,6 +19,7 @@ import {
   SYNC_DISCORD_SERVER,
   REGISTER_DISCORD_SERVER,
   REGISTER_DISCORD_SERVER_ROLE,
+  UNREGISTER_DISCORD_SERVER_ROLE,
   CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP,
   DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP,
   CREATE_GOOGLE_WORKSPACE_MEMBERSHIP,
@@ -291,6 +292,17 @@ export default function ExternalGroups() {
     },
   });
 
+  const unregisterDiscordServerRole = useMutation({
+    mutationFn: (id: string) =>
+      executeGraphQL(UNREGISTER_DISCORD_SERVER_ROLE, { id }),
+    onSuccess: (_, vars) => {
+      invalidatePage();
+      // The role is gone — also refresh the per-server unregistered roles list
+      const role = discordServerRoles.find((r) => r.id === vars);
+      if (role) queryClient.invalidateQueries({ queryKey: ["discordRolesForServer", role.serverId] });
+    },
+  });
+
   const createDiscordServerRoleMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: vars }),
@@ -343,7 +355,7 @@ export default function ExternalGroups() {
     registeredTeams.length + registeredOrgs.length + discordServers.length + discordServerRoles.length + googleWorkspaces.length;
   const connectedProviders = [
     registeredTeams.length + registeredOrgs.length > 0 ? "GitHub" : null,
-    discordServers.length > 0 ? "Discord" : null,
+    discordServers.length + discordServerRoles.length > 0 ? "Discord" : null,
     googleWorkspaces.length > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
   const mappedRelationships =
