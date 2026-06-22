@@ -294,19 +294,13 @@ export default function ExternalGroups() {
   const createDiscordServerRoleMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
       executeGraphQL(CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: vars }),
-    onSuccess: () => {
-      invalidatePage();
-      queryClient.invalidateQueries({ queryKey: ["groups"] });
-    },
+    onSuccess: invalidatePage,
   });
 
   const deleteDiscordServerRoleMembership = useMutation({
     mutationFn: (membershipId: string) =>
       executeGraphQL(DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: { membershipId } }),
-    onSuccess: () => {
-      invalidatePage();
-      queryClient.invalidateQueries({ queryKey: ["groups"] });
-    },
+    onSuccess: invalidatePage,
   });
 
   // Google mutations

@@ -368,17 +368,6 @@ export const GET_APP_SHELL = `
   query GetAppShell {
     myPerson { id displayName email }
     myOnboardingRequest { id status submittedAt }
-    groups {
-      id name description status createdAt
-      members {
-        id
-        person { id displayName email }
-        joinedAt
-      }
-      accessSummary {
-        id externalGroupId groupType groupName externalId permission syncStatus lastError
-      }
-    }
   }
 `;
 
