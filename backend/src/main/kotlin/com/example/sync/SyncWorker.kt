@@ -10,6 +10,7 @@ import org.slf4j.LoggerFactory
 
 private val log = LoggerFactory.getLogger("SyncWorker")
 private const val POLL_INTERVAL_MS = 5_000L
+private const val STALE_RECOVERY_EVERY_N_POLLS = 12  // ~60s
 
 /**
  * Background coroutine that polls sync_jobs for PENDING work and dispatches it.
@@ -33,14 +34,35 @@ fun startSyncWorker(
     }
     CoroutineScope(Dispatchers.IO).launch {
         log.info("SyncWorker started (poll interval ${POLL_INTERVAL_MS}ms)")
+        var pollCount = 0
         while (true) {
             try {
                 drainOnce(serviceClient, githubSyncExecutor, discordSyncExecutor, googleSyncExecutor)
+                if (++pollCount % STALE_RECOVERY_EVERY_N_POLLS == 0) {
+                    recoverStalePendingRoleMemberships(serviceClient)
+                }
             } catch (e: Exception) {
                 log.error("SyncWorker poll error: ${e.message}", e)
             }
             delay(POLL_INTERVAL_MS)
         }
+    }
+}
+
+private suspend fun recoverStalePendingRoleMemberships(
+    serviceClient: com.example.AuthenticatedSupabaseClient,
+) {
+    try {
+        val serverIds = serviceClient.getServerIdsWithStalePendingRoleMemberships()
+        for (serverId in serverIds) {
+            if (!serviceClient.hasPendingReconcileJobsForExternalGroup(serverId)) {
+                val eg = serviceClient.getExternalGroupById(serverId) ?: continue
+                serviceClient.createSyncJob(eg.id, eg.group_type, eg.tenant_name, "RECONCILE_ASSET")
+                log.info("SyncWorker: re-enqueued stale reconcile for Discord server $serverId")
+            }
+        }
+    } catch (e: Exception) {
+        log.warn("SyncWorker: stale recovery pass failed: ${e.message}")
     }
 }
 

@@ -1491,6 +1491,35 @@ class AuthenticatedSupabaseClient(
         return groupIds.toList()
     }
 
+    suspend fun getServerIdsWithStalePendingRoleMemberships(): List<String> {
+        // Find all discord role memberships stuck in PENDING with no active server reconcile job.
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "external_group_id")
+            parameter("sync_status", "eq.PENDING")
+        }
+        val roleGroupIds = json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+            .mapNotNull { it["external_group_id"] }
+            .toSet()
+        if (roleGroupIds.isEmpty()) return emptyList()
+
+        // Map role external_group_id -> server_id
+        val serverIds = mutableSetOf<String>()
+        for (roleGroupId in roleGroupIds) {
+            val roleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "server_id")
+                parameter("id", "eq.$roleGroupId")
+                parameter("limit", "1")
+            }
+            json.decodeFromString<List<Map<String, String>>>(roleResponse.bodyAsText())
+                .firstOrNull()?.get("server_id")?.let { serverIds.add(it) }
+        }
+        return serverIds.toList()
+    }
+
     suspend fun hasPendingReconcileJobsForExternalGroup(externalGroupId: String): Boolean {
         // FAILED jobs that have a future next_retry_at are still "live" — they will be
         // retried by the worker. Include them so maybeArchiveDeletingGroups doesn't fire
