@@ -80,7 +80,9 @@ class DiscordSyncExecutor(
 
                     log.info("Discord RECONCILE job ${job.id}: found ${serverRoles.size} registered role(s) for server ${job.external_group_id}")
 
-                    // Build expected role assignments: discordUserId -> set of roleIds they should have
+                    // Build expected role assignments: snowflake -> set of roleIds they should have.
+                    // Resolve stored identity (may be username or snowflake) to snowflake immediately
+                    // so that both the assignment and revocation loops use a consistent key.
                     val expectedRoles = mutableMapOf<String, MutableSet<String>>()
                     for ((_, roleGroup) in serverRoles) {
                         val memberships = client.getDiscordServerRoleMembershipsByGroup(roleGroup.id)
@@ -93,24 +95,28 @@ class DiscordSyncExecutor(
                                 val discordId = identities.firstOrNull { it.provider == "discord" }?.external_user_id
                                 if (discordId == null) {
                                     log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} has no discord identity, skipping")
-                                } else {
-                                    log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} -> discord $discordId, granting role ${roleGroup.role_id}")
-                                    expectedRoles.getOrPut(discordId) { mutableSetOf() }.add(roleGroup.role_id)
+                                    continue
                                 }
+                                val snowflake = (guildMembersByDiscordId[discordId] ?: guildMembersByUsername[discordId])?.user?.id
+                                if (snowflake == null) {
+                                    log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} (discord=$discordId) not in guild, skipping")
+                                    continue
+                                }
+                                log.info("Discord RECONCILE job ${job.id}: person ${m.person_id} -> snowflake $snowflake, granting role ${roleGroup.role_id}")
+                                expectedRoles.getOrPut(snowflake) { mutableSetOf() }.add(roleGroup.role_id)
                             }
                         }
                     }
 
                     // Assign missing roles to guild members
-                    for ((discordId, roleIds) in expectedRoles) {
-                        val member = guildMembersByDiscordId[discordId] ?: guildMembersByUsername[discordId] ?: continue
-                        val snowflake = member.user!!.id  // use snowflake for API calls regardless of how identity was stored
+                    for ((snowflake, roleIds) in expectedRoles) {
+                        val member = guildMembersByDiscordId[snowflake] ?: continue
                         val currentRoles = member.roles.toSet()
                         for (roleId in roleIds) {
                             if (roleId !in currentRoles) {
                                 runCatching { discordClient.addRoleToMember(guildId, snowflake, roleId) }
                                     .onSuccess { rolesAssigned++ }
-                                    .onFailure { log.warn("Failed to assign role $roleId to $snowflake ($discordId): ${it.message}") }
+                                    .onFailure { log.warn("Failed to assign role $roleId to $snowflake: ${it.message}") }
                             }
                         }
                     }
