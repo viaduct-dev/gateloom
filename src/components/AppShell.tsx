@@ -27,6 +27,10 @@ export default function AppShell() {
     }>(GET_APP_SHELL),
     enabled: !!session,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+    refetchInterval: (query) => {
+      const h = computeSyncHealth(query.state.data?.groups ?? []);
+      return h === "syncing" ? 3000 : false;
+    },
   });
 
   const health = computeSyncHealth(shellData?.groups ?? []);
