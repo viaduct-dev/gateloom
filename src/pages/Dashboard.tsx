@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, GET_EXTERNAL_GROUPS_PAGE } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -38,33 +38,26 @@ const SYNC_BADGE: Record<SyncHealth, { label: string; cls: string }> = {
 export default function Dashboard() {
   const { isAdmin } = useImpersonation();
 
-  const { data: groupsData } = useQuery({
-    queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
+  const { data } = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: () => executeGraphQL<{
+      groups: Group[];
+      githubTeams: { id: string }[];
+      githubOrgs: { id: string }[];
+      discordServers: { id: string }[];
+      googleWorkspaces: { id: string }[];
+    }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  const { data: externalGroupsPageData } = useQuery<{
-    githubTeams?: unknown[];
-    githubOrgs?: unknown[];
-    discordServers?: unknown[];
-    discordServerRoles?: unknown[];
-    googleWorkspaces?: unknown[];
-  }>({
-    queryKey: ["externalGroupsPage"],
-    queryFn: () => executeGraphQL(GET_EXTERNAL_GROUPS_PAGE),
-    staleTime: 30_000,
-  });
-
-  const groups = groupsData?.groups ?? [];
+  const groups = data?.groups ?? [];
   const health = computeSyncHealth(groups);
 
   const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
 
-  const eg = externalGroupsPageData;
   const providers = [
-    (eg?.githubTeams?.length ?? 0) + (eg?.githubOrgs?.length ?? 0) > 0 ? "GitHub" : null,
-    (eg?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
-    (eg?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
+    ((data?.githubTeams?.length ?? 0) + (data?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
+    (data?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
+    (data?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
 
   const failedSyncs = groups.flatMap((g) =>

@@ -399,6 +399,10 @@ export const GET_GROUPS_WITH_SUMMARY = `
         lastError
       }
     }
+    githubTeams { id }
+    githubOrgs { id }
+    discordServers { id }
+    googleWorkspaces { id }
   }
 `;
 
