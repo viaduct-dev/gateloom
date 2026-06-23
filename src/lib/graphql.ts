@@ -368,6 +368,7 @@ export const GET_APP_SHELL = `
   query GetAppShell {
     myPerson { id displayName email }
     myOnboardingRequest { id status submittedAt }
+    myGroups { id name }
   }
 `;
 

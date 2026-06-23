@@ -5,7 +5,7 @@ import { getSupabase } from "@/integrations/supabase/client";
 import { executeGraphQL, GET_APP_SHELL, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
-import { getNavItems } from "@/lib/plugin-registry";
+import { getNavItems, type NavContext } from "@/lib/plugin-registry";
 import type { Session } from "@supabase/supabase-js";
 
 const CORE_NAV = [
@@ -24,6 +24,7 @@ export default function AppShell() {
     queryFn: () => executeGraphQL<{
       myPerson: { id: string; displayName?: string; email?: string } | null;
       myOnboardingRequest: { id: string; status: string; submittedAt?: string } | null;
+      myGroups: { id: string; name: string }[];
     }>(GET_APP_SHELL),
     enabled: !!session,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
@@ -110,7 +111,10 @@ export default function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-2">
-          {[...CORE_NAV, ...getNavItems()].map(({ to, label, end }) => (
+          {[...CORE_NAV, ...getNavItems({
+            isAdmin: !!session?.user?.app_metadata?.is_admin,
+            groupNames: (shellData?.myGroups ?? []).map((g) => g.name),
+          } satisfies NavContext)].map(({ to, label, end }) => (
             <NavLink
               key={to}
               to={to}

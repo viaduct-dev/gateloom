@@ -3,7 +3,11 @@ import { registerPlugin } from "@/lib/plugin-registry";
 
 registerPlugin({
   id: "buffer",
-  navItems: [{ label: "Social", to: "/social" }],
+  navItems: [{
+    label: "Social",
+    to: "/social",
+    visibleTo: (ctx) => ctx.isAdmin || ctx.groupNames.includes("Ambassadors"),
+  }],
   routes: [
     {
       path: "/social",
