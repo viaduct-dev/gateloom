@@ -5,10 +5,11 @@ import { getSupabase } from "@/integrations/supabase/client";
 import { executeGraphQL, GET_APP_SHELL, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+import { getNavItems } from "@/lib/plugin-registry";
 import type { Session } from "@supabase/supabase-js";
 
-const NAV = [
-  { to: "/", label: "Dashboard" },
+const CORE_NAV = [
+  { to: "/", label: "Dashboard", end: true },
   { to: "/people", label: "People" },
   { to: "/groups", label: "Groups" },
   { to: "/external-groups", label: "External Groups" },
@@ -109,11 +110,11 @@ export default function AppShell() {
         </div>
 
         <nav className="flex-1 space-y-2">
-          {NAV.map(({ to, label }) => (
+          {[...CORE_NAV, ...getNavItems()].map(({ to, label, end }) => (
             <NavLink
               key={to}
               to={to}
-              end={to === "/"}
+              end={end}
               className={({ isActive }) =>
                 `flex w-full items-center rounded-2xl px-4 py-3 font-medium transition ${
                   isActive
