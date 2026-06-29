@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -19,6 +19,8 @@ import ExternalGroups from "./pages/ExternalGroups";
 import MyGroups from "./pages/MyGroups";
 import Onboard from "./pages/Onboard";
 import { initSupabase, supabaseConfigured } from "@/integrations/supabase/client";
+import { getRoutes } from "@/lib/plugin-registry";
+import "@/modules/buffer";
 
 const queryClient = new QueryClient();
 const routerFuture = {
@@ -92,7 +94,14 @@ const App = () => {
                 <Route path="/import" element={<Import />} />
                 <Route path="/provisioning" element={<Provisioning />} />
                 <Route path="/external-groups" element={<ExternalGroups />} />
-              <Route path="/my-groups" element={<MyGroups />} />
+                <Route path="/my-groups" element={<MyGroups />} />
+                {getRoutes().map(({ path, component: Component }) => (
+                  <Route
+                    key={path}
+                    path={path}
+                    element={<Suspense fallback={null}><Component /></Suspense>}
+                  />
+                ))}
               </Route>
               <Route path="*" element={<NotFound />} />
             </Routes>
