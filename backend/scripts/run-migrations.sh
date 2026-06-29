@@ -1,123 +1,81 @@
 #!/bin/bash
-# Run Supabase migrations on startup
-# This script runs before the main application starts
+# Run Flyway migrations for core and all installed modules.
+#
+# Flyway is available in the builder Docker stage only. This script is called
+# during the Docker build (not at runtime) so the runtime image needs no
+# database tooling.
+#
+# Each module has a conf file in /app/flyway/<module>.conf that points Flyway
+# at /app/migrations/<module>/ and scopes it to its own schema. Modules whose
+# migration directory doesn't exist are silently skipped — this is how optional
+# modules stay optional.
+#
+# First-deploy safety: baselineOnMigrate=true in every conf file means Flyway
+# will stamp the current DB state as "already applied" rather than trying to
+# re-run migrations that were applied by the old bash runner.
 
 set -e
 
-MIGRATIONS_DIR="/app/migrations"
-MIGRATION_TABLE="schema_migrations"
+FLYWAY_BIN="${FLYWAY_HOME:+${FLYWAY_HOME}/flyway}"
+FLYWAY_BIN="${FLYWAY_BIN:-flyway}"
+FLYWAY_CONF_DIR="${FLYWAY_CONF_DIR:-/app/flyway}"
+MIGRATIONS_DIR="${MIGRATIONS_DIR:-/app/migrations}"
 
-SUPABASE_KEY="$SUPABASE_ANON_KEY"
-SUPABASE_SECRET="$SUPABASE_SERVICE_ROLE_KEY"
+if [ -z "$DATABASE_URL" ]; then
+    echo "[Migrations] DATABASE_URL not set — skipping"
+    exit 0
+fi
 
-# Extract project ref from JWT key (the "ref" claim in the JWT payload)
-extract_project_ref() {
-    local key="$1"
-    # JWT is base64url encoded, split by dots: header.payload.signature
-    local payload=$(echo "$key" | cut -d'.' -f2)
-    # Add padding if needed and decode
-    local padded_payload="$payload"
-    case $((${#payload} % 4)) in
-        2) padded_payload="${payload}==" ;;
-        3) padded_payload="${payload}=" ;;
-    esac
-    # Decode and extract "ref" field
-    echo "$padded_payload" | base64 -d 2>/dev/null | grep -o '"ref":"[^"]*"' | cut -d'"' -f4
+# Flyway requires a JDBC URL with user/password passed separately.
+# DATABASE_URL format: postgresql://user:password@host:port/db?params
+# Extract components so JDBC doesn't choke on dotted usernames (Supabase pooler).
+_url_no_scheme="${DATABASE_URL#postgresql://}"
+_url_no_scheme="${_url_no_scheme#postgres://}"
+DB_USER="${_url_no_scheme%%:*}"
+_rest="${_url_no_scheme#*:}"
+DB_PASSWORD="${_rest%%@*}"
+_rest="${_rest#*@}"
+DB_HOST="${_rest%%/*}"
+_rest="${_rest#*/}"
+DB_NAME="${_rest%%\?*}"
+DB_PARAMS="${_rest#*\?}"
+# If no query params, DB_PARAMS == DB_NAME; clear it
+[ "$DB_PARAMS" = "$DB_NAME" ] && DB_PARAMS="sslmode=require"
+JDBC_URL="jdbc:postgresql://${DB_HOST}/${DB_NAME}?${DB_PARAMS}"
+
+if ! command -v "$FLYWAY_BIN" &>/dev/null && ! "$FLYWAY_BIN" --version &>/dev/null 2>&1; then
+    echo "[Migrations] Flyway not found at $FLYWAY_BIN — skipping"
+    exit 0
+fi
+
+run_module() {
+    local module="$1"
+    local conf="$FLYWAY_CONF_DIR/${module}.conf"
+    local dir="$MIGRATIONS_DIR/$module"
+
+    if [ ! -d "$dir" ] || [ -z "$(ls -A "$dir"/*.sql 2>/dev/null)" ]; then
+        echo "[Migrations] [$module] No migration files — skipping"
+        return
+    fi
+
+    if [ ! -f "$conf" ]; then
+        echo "[Migrations] [$module] No conf file at $conf — skipping"
+        return
+    fi
+
+    echo "[Migrations] [$module] Running Flyway migrate..."
+    "$FLYWAY_BIN" -configFiles="$conf" -url="$JDBC_URL" -user="$DB_USER" -password="$DB_PASSWORD" migrate
+    echo "[Migrations] [$module] Done."
 }
 
-# Construct DATABASE_URL from Supabase credentials if not explicitly set
-if [ -z "$DATABASE_URL" ]; then
-    if [ -n "$SUPABASE_SECRET" ]; then
-        # Prefer SUPABASE_PROJECT_ID directly, then fall back to extracting from URL or anon key
-        if [ -n "$SUPABASE_PROJECT_ID" ]; then
-            PROJECT_REF="$SUPABASE_PROJECT_ID"
-            echo "[Migrations] Using project ref from SUPABASE_PROJECT_ID"
-        elif [ -n "$SUPABASE_URL" ]; then
-            PROJECT_REF=$(echo "$SUPABASE_URL" | sed -E 's|https?://([^.]+)\.supabase\.co.*|\1|')
-        elif [ -n "$SUPABASE_KEY" ]; then
-            PROJECT_REF=$(extract_project_ref "$SUPABASE_KEY")
-            echo "[Migrations] Extracted project ref from publishable key"
-        fi
+# Core always runs first
+run_module "core"
 
-        if [ -n "$PROJECT_REF" ] && [ "$PROJECT_REF" != "$SUPABASE_URL" ]; then
-            # Use SUPABASE_DB_PASSWORD (postgres user password) for direct DB connection.
-            # The service role JWT is NOT a valid postgres password.
-            DB_PASS="${SUPABASE_DB_PASSWORD}"
-            if [ -z "$DB_PASS" ]; then
-                echo "[Migrations] SUPABASE_DB_PASSWORD not set — skipping migrations"
-                exit 0
-            fi
-            DATABASE_URL="postgresql://postgres:${DB_PASS}@db.${PROJECT_REF}.supabase.co:5432/postgres?sslmode=require"
-            echo "[Migrations] Constructed database URL from Supabase credentials"
-        else
-            echo "[Migrations] Could not extract project ref from credentials"
-            echo "[Migrations] Skipping migrations"
-            exit 0
-        fi
-    else
-        echo "[Migrations] SUPABASE_SECRET_KEY not set"
-        echo "[Migrations] Skipping migrations - run manually with: supabase db push"
-        exit 0
-    fi
-fi
-
-echo "[Migrations] Starting migration check..."
-
-# Check if psql is available
-if ! command -v psql &> /dev/null; then
-    echo "[Migrations] psql not found - skipping migrations"
-    echo "[Migrations] Migrations should be run manually: supabase db push"
-    exit 0
-fi
-
-# Check if migrations directory exists and has files
-if [ ! -d "$MIGRATIONS_DIR" ] || [ -z "$(ls -A $MIGRATIONS_DIR/*.sql 2>/dev/null)" ]; then
-    echo "[Migrations] No migration files found in $MIGRATIONS_DIR"
-    exit 0
-fi
-
-# Test database connection
-echo "[Migrations] Testing database connection..."
-if ! psql "$DATABASE_URL" -c "SELECT 1;" > /dev/null 2>&1; then
-    echo "[Migrations] WARNING: Could not connect to database"
-    echo "[Migrations] Skipping migrations - run manually with: supabase db push"
-    exit 0
-fi
-
-# Create migrations tracking table if it doesn't exist
-echo "[Migrations] Ensuring migration tracking table exists..."
-psql "$DATABASE_URL" -q <<EOF
-CREATE TABLE IF NOT EXISTS $MIGRATION_TABLE (
-    version VARCHAR(255) PRIMARY KEY,
-    applied_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-EOF
-
-# Get list of applied migrations
-APPLIED=$(psql "$DATABASE_URL" -t -A -c "SELECT version FROM $MIGRATION_TABLE ORDER BY version;")
-
-# Run each migration file in order
-for migration_file in $(ls -1 "$MIGRATIONS_DIR"/*.sql 2>/dev/null | sort); do
-    filename=$(basename "$migration_file")
-    version="${filename%.sql}"
-
-    # Check if already applied
-    if echo "$APPLIED" | grep -q "^${version}$"; then
-        echo "[Migrations] Already applied: $filename"
-        continue
-    fi
-
-    echo "[Migrations] Applying: $filename"
-
-    # Run the migration
-    if psql "$DATABASE_URL" -q -f "$migration_file"; then
-        # Record successful migration
-        psql "$DATABASE_URL" -q -c "INSERT INTO $MIGRATION_TABLE (version) VALUES ('$version');"
-        echo "[Migrations] Successfully applied: $filename"
-    else
-        echo "[Migrations] ERROR: Failed to apply $filename"
-        exit 1
-    fi
+# Auto-discover all other modules
+for conf_file in "$FLYWAY_CONF_DIR"/*.conf; do
+    module=$(basename "$conf_file" .conf)
+    [ "$module" = "core" ] && continue
+    run_module "$module"
 done
 
-echo "[Migrations] All migrations complete!"
+echo "[Migrations] All modules complete."

@@ -1,14 +1,16 @@
 #!/bin/bash
-set -e
 
-# Unset all JVM env var variants — flags like UseContainerSupport are not
-# restore-settable and will crash the JVM if present during CRaC restore.
 unset JAVA_TOOL_OPTIONS
 unset JAVA_OPTS
 unset JDK_JAVA_OPTIONS
 
-echo "[Entrypoint] Running database migrations..."
-/app/scripts/run-migrations.sh
+echo "[Entrypoint] Attempting CRaC restore..."
+java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr
+RESTORE_EXIT=$?
 
-echo "[Entrypoint] Restoring from CRaC checkpoint..."
-exec java -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr
+if [ $RESTORE_EXIT -eq 0 ]; then
+    exit 0
+fi
+
+echo "[Entrypoint] CRaC restore failed (exit $RESTORE_EXIT), falling back to normal startup..."
+exec /app/bin/viaduct-backend

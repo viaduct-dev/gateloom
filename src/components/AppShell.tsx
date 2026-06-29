@@ -19,17 +19,38 @@ export default function AppShell() {
   const navigate = useNavigate();
 
   const { data: shellData, isLoading: checkingShell } = useQuery({
-    queryKey: ["groups"],
+    queryKey: ["appShell"],
     queryFn: () => executeGraphQL<{
       myPerson: { id: string; displayName?: string; email?: string } | null;
       myOnboardingRequest: { id: string; status: string; submittedAt?: string } | null;
-      groups: any[];
     }>(GET_APP_SHELL),
     enabled: !!session,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  const health = computeSyncHealth(shellData?.groups ?? []);
+  // Derive sync health from the shared externalGroupsPage cache.
+  // `enabled: false` means this never fetches — it just subscribes to whatever
+  // ExternalGroups writes to this key, re-rendering AppShell whenever it changes.
+  const { data: externalGroupsPageData } = useQuery<{
+    githubTeams?: Array<{ memberships: Array<{ syncStatus: string }> }>;
+    githubOrgs?: Array<{ memberships: Array<{ syncStatus: string }> }>;
+    discordServers?: Array<{ memberships?: Array<{ syncStatus: string }> }>;
+    discordServerRoles?: Array<{ memberships?: Array<{ syncStatus: string }> }>;
+    googleWorkspaces?: Array<{ memberships: Array<{ syncStatus: string }> }>;
+  }>({
+    queryKey: ["externalGroupsPage"],
+    enabled: false,
+  });
+
+  const allMemberships = [
+    ...(externalGroupsPageData?.githubTeams ?? []).flatMap((t) => t.memberships),
+    ...(externalGroupsPageData?.githubOrgs ?? []).flatMap((o) => o.memberships),
+    ...(externalGroupsPageData?.discordServers ?? []).flatMap((s) => s.memberships ?? []),
+    ...(externalGroupsPageData?.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
+    ...(externalGroupsPageData?.googleWorkspaces ?? []).flatMap((w) => w.memberships),
+  ];
+
+  const health = computeSyncHealth(allMemberships.map((m) => ({ accessSummary: [{ syncStatus: m.syncStatus }] })));
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -76,7 +97,7 @@ export default function AppShell() {
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-white">
-      <aside className="flex w-72 flex-col border-r border-slate-800 bg-slate-950/80 p-6 backdrop-blur-xl">
+      <aside className="sticky top-0 flex h-screen w-72 flex-col overflow-y-auto border-r border-slate-800 bg-slate-950/80 p-6 backdrop-blur-xl">
         <div className="mb-10 flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold text-white">
             V

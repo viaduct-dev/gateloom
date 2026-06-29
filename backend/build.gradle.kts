@@ -1,4 +1,5 @@
 import java.io.ByteArrayOutputStream
+import com.example.crud.GenerateSchemaCrudTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -48,7 +49,7 @@ dependencies {
     implementation(libs.jackson.module.kotlin)
 
     // Logging
-    implementation("ch.qos.logback:logback-classic:1.4.11")
+    implementation("ch.qos.logback:logback-classic:1.5.21")
 
     // Koin for dependency injection (upgraded to 4.1.1)
     implementation("io.insert-koin:koin-core:4.1.1")
@@ -69,8 +70,18 @@ dependencies {
     implementation("com.pulumi:pulumi:1.13.2")
     implementation("com.pulumi:github:6.7.2")
 
+    // jOOQ, Flyway, HikariCP, PostgreSQL JDBC
+    implementation(libs.jooq)
+    implementation(libs.flyway.core)
+    implementation(libs.flyway.database.postgresql)
+    implementation(libs.hikaricp)
+    implementation(libs.postgresql.jdbc)
+
     // Jakarta Mail for SMTP email sending (Mailpit in dev, Resend in prod)
     implementation("org.eclipse.angus:angus-mail:2.0.3")
+
+    // WireMock for record/replay HTTP tests
+    testImplementation("org.wiremock:wiremock:3.13.0")
 
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
@@ -207,3 +218,19 @@ if (project.hasProperty("includeFrontend")) {
         dependsOn(buildFrontend)
     }
 }
+
+// Bundle migrations into the JAR under db/migration so Flyway can load them
+// from the classpath without needing the files on disk at runtime.
+sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
+
+// ── Schema-driven CRUD generator ─────────────────────────────────────────────
+val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
+    schemaDir.set(file("src/main/viaduct/schema"))
+    outputDir.set(layout.buildDirectory.dir("generated/crud"))
+    basePackage.set("com.example.resolvers")
+}
+
+// Add the generated sources to the main source set so they compile with the app.
+sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
+tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
+tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }

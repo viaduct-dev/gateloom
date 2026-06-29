@@ -13,10 +13,15 @@ import {
   DELETE_GITHUB_ORG_MEMBERSHIP,
   SYNC_EXTERNAL_GROUP,
   GET_DISCORD_GUILDS,
+  GET_DISCORD_ROLES_FOR_SERVER,
   CREATE_DISCORD_SERVER_MEMBERSHIP,
   DELETE_DISCORD_SERVER_MEMBERSHIP,
   SYNC_DISCORD_SERVER,
   REGISTER_DISCORD_SERVER,
+  REGISTER_DISCORD_SERVER_ROLE,
+  UNREGISTER_DISCORD_SERVER_ROLE,
+  CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP,
+  DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP,
   CREATE_GOOGLE_WORKSPACE_MEMBERSHIP,
   DELETE_GOOGLE_WORKSPACE_MEMBERSHIP,
   SYNC_GOOGLE_WORKSPACE,
@@ -52,6 +57,15 @@ interface DiscordServer {
   id: string;
   name: string;
   guildId: string;
+  createdAt: string;
+  memberships?: Membership[];
+}
+
+interface DiscordServerRole {
+  id: string;
+  name: string;
+  roleId: string;
+  serverId: string;
   createdAt: string;
   memberships?: Membership[];
 }
@@ -109,6 +123,7 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
   "GitHub Org": "bg-slate-700 text-slate-200",
   "GitHub Team": "bg-slate-700 text-slate-200",
   "Discord": "bg-indigo-900/60 text-indigo-300",
+  "Discord Role": "bg-indigo-800/60 text-indigo-200",
   "Google": "bg-blue-900/40 text-blue-300",
   "Google Workspace": "bg-blue-900/40 text-blue-300",
 };
@@ -124,6 +139,7 @@ export default function ExternalGroups() {
       githubTeams: GitHubTeam[];
       githubOrgs: GitHubOrg[];
       discordServers: DiscordServer[];
+      discordServerRoles: DiscordServerRole[];
       googleWorkspaces: GoogleWorkspace[];
       groups: Group[];
     }>(GET_EXTERNAL_GROUPS_PAGE),
@@ -135,6 +151,7 @@ export default function ExternalGroups() {
         ...(data.githubTeams ?? []).flatMap((t) => t.memberships),
         ...(data.githubOrgs ?? []).flatMap((o) => o.memberships),
         ...(data.discordServers ?? []).flatMap((s) => s.memberships ?? []),
+        ...(data.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
         ...(data.googleWorkspaces ?? []).flatMap((w) => w.memberships),
       ];
       const anySyncing = allMemberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING");
@@ -266,6 +283,38 @@ export default function ExternalGroups() {
     onSuccess: invalidatePage,
   });
 
+  const registerDiscordServerRole = useMutation({
+    mutationFn: (vars: { serverId: string; roleId: string; name: string }) =>
+      executeGraphQL(REGISTER_DISCORD_SERVER_ROLE, { input: vars }),
+    onSuccess: (_, vars) => {
+      invalidatePage();
+      queryClient.invalidateQueries({ queryKey: ["discordRolesForServer", vars.serverId] });
+    },
+  });
+
+  const unregisterDiscordServerRole = useMutation({
+    mutationFn: (id: string) =>
+      executeGraphQL(UNREGISTER_DISCORD_SERVER_ROLE, { id }),
+    onSuccess: (_, vars) => {
+      invalidatePage();
+      // The role is gone — also refresh the per-server unregistered roles list
+      const role = discordServerRoles.find((r) => r.id === vars);
+      if (role) queryClient.invalidateQueries({ queryKey: ["discordRolesForServer", role.serverId] });
+    },
+  });
+
+  const createDiscordServerRoleMembership = useMutation({
+    mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
+      executeGraphQL(CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: vars }),
+    onSuccess: invalidatePage,
+  });
+
+  const deleteDiscordServerRoleMembership = useMutation({
+    mutationFn: (membershipId: string) =>
+      executeGraphQL(DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: { membershipId } }),
+    onSuccess: invalidatePage,
+  });
+
   // Google mutations
   const syncGoogle = useMutation({
     mutationFn: (externalGroupId: string) =>
@@ -296,13 +345,14 @@ export default function ExternalGroups() {
   const registeredSlugs = new Set(registeredTeams.map((t) => t.slug));
   const availableOrgs = availableOrgsData?.availableGitHubOrgs ?? [];
   const discordServers = pageData?.discordServers ?? [];
+  const discordServerRoles = pageData?.discordServerRoles ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
   const googleWorkspaces = pageData?.googleWorkspaces ?? [];
   const groups = pageData?.groups ?? [];
 
   // Stats
   const allRegisteredCount =
-    registeredTeams.length + registeredOrgs.length + discordServers.length + googleWorkspaces.length;
+    registeredTeams.length + registeredOrgs.length + discordServers.length + discordServerRoles.length + googleWorkspaces.length;
   const connectedProviders = [
     registeredTeams.length + registeredOrgs.length > 0 ? "GitHub" : null,
     discordServers.length > 0 ? "Discord" : null,
@@ -311,6 +361,7 @@ export default function ExternalGroups() {
   const mappedRelationships =
     [...registeredTeams, ...registeredOrgs].reduce((n, g) => n + g.memberships.length, 0) +
     discordServers.reduce((n, s) => n + (s.memberships?.length ?? 0), 0) +
+    discordServerRoles.reduce((n, r) => n + (r.memberships?.length ?? 0), 0) +
     googleWorkspaces.reduce((n, w) => n + w.memberships.length, 0);
 
   const syncAll = () => {
@@ -327,7 +378,7 @@ export default function ExternalGroups() {
     name: string;
     description: string;
     memberships: Membership[];
-    onSync: () => void;
+    onSync?: () => void;
     syncing: boolean;
     onAddGroup: (groupId: string) => void;
     onRemoveMembership: (id: string) => void;
@@ -451,6 +502,21 @@ export default function ExternalGroups() {
       onViewUsers: () => setViewUsersCard({ name: server.name, groupIds: (server.memberships ?? []).map((m) => m.groupId) }),
     });
   });
+
+  discordServerRoles.forEach((role) => {
+    registeredCards.push({
+      key: `discord-role-${role.id}`,
+      provider: "Discord Role",
+      name: role.name,
+      description: `Role ID: ${role.roleId}`,
+      memberships: role.memberships ?? [],
+      syncing: false,
+      onAddGroup: (groupId) => createDiscordServerRoleMembership.mutate({ groupId, externalGroupId: role.id }),
+      onRemoveMembership: (id) => deleteDiscordServerRoleMembership.mutate(id),
+      onViewUsers: () => setViewUsersCard({ name: role.name, groupIds: (role.memberships ?? []).map((m) => m.groupId) }),
+    });
+  });
+
   if (isEditor && !loadingDiscordGuilds) {
     discordGuilds.forEach((guild) => {
       unregisteredItems.push({
@@ -531,7 +597,7 @@ export default function ExternalGroups() {
               memberships={card.memberships}
               groups={groups}
               onSync={card.onSync}
-              syncing={card.syncing}
+              syncing={card.syncing ?? false}
               onAddGroup={card.onAddGroup}
               onRemoveMembership={card.onRemoveMembership}
               onViewUsers={card.onViewUsers}
@@ -542,12 +608,24 @@ export default function ExternalGroups() {
       )}
 
       {/* Available to register */}
-      {isEditor && unregisteredItems.length > 0 && (
+      {isEditor && (unregisteredItems.length > 0 || discordServers.length > 0) && (
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
             Available to Register
           </p>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {discordServers.map((server) => (
+              <DiscordRolesLoader
+                key={`roles-${server.id}`}
+                serverId={server.id}
+                serverName={server.name}
+                isEditor={isEditor}
+                onRegister={(roleId, name) =>
+                  registerDiscordServerRole.mutate({ serverId: server.id, roleId, name })
+                }
+                registering={registerDiscordServerRole.isPending}
+              />
+            ))}
             {unregisteredItems.map((item) => (
               <div
                 key={item.key}
@@ -665,7 +743,7 @@ function ExternalGroupCard({
   description: string;
   memberships: Membership[];
   groups: Group[];
-  onSync: () => void;
+  onSync?: () => void;
   syncing: boolean;
   onAddGroup: (groupId: string) => void;
   onRemoveMembership: (membershipId: string) => void;
@@ -704,16 +782,14 @@ function ExternalGroupCard({
               {SYNC_STATUS_LABELS[overallStatus]}
             </span>
           )}
-          {isEditor && (
-            <>
-              <button
-                onClick={onSync}
-                disabled={syncing}
-                className="rounded-lg bg-blue-600 px-3 py-1 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
-              >
-                {syncing ? "Syncing…" : "Sync"}
-              </button>
-            </>
+          {isEditor && onSync && (
+            <button
+              onClick={onSync}
+              disabled={syncing}
+              className="rounded-lg bg-blue-600 px-3 py-1 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
+            >
+              {syncing ? "Syncing…" : "Sync"}
+            </button>
           )}
         </div>
       </div>
@@ -798,5 +874,62 @@ function ExternalGroupCard({
         </button>
       </div>
     </div>
+  );
+}
+
+function DiscordRolesLoader({
+  serverId,
+  serverName,
+  isEditor,
+  onRegister,
+  registering,
+}: {
+  serverId: string;
+  serverName: string;
+  isEditor: boolean;
+  onRegister: (roleId: string, name: string) => void;
+  registering: boolean;
+}) {
+  const { data } = useQuery({
+    queryKey: ["discordRolesForServer", serverId],
+    queryFn: () =>
+      executeGraphQL<{ discordRolesForServer: { id: string; roleId: string; name: string }[] }>(
+        GET_DISCORD_ROLES_FOR_SERVER,
+        { serverId }
+      ),
+    enabled: isEditor,
+    staleTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const roles = data?.discordRolesForServer ?? [];
+  if (roles.length === 0) return null;
+
+  return (
+    <>
+      {roles.map((role) => (
+        <div
+          key={`unregistered-role-${role.roleId}`}
+          className="flex items-center justify-between rounded-3xl border border-dashed border-slate-700 bg-slate-950/50 px-5 py-4"
+        >
+          <div>
+            <div className="flex items-center gap-2">
+              <span className={`rounded-full px-3 py-1 text-sm font-medium ${PROVIDER_BADGE_COLORS["Discord Role"]}`}>
+                Discord Role
+              </span>
+            </div>
+            <div className="mt-2 font-medium text-slate-300">{role.name}</div>
+            <div className="mt-0.5 text-sm text-slate-500">{serverName}</div>
+          </div>
+          <button
+            onClick={() => onRegister(role.roleId, role.name)}
+            disabled={registering}
+            className="ml-4 shrink-0 rounded-lg border border-slate-700 px-3 py-1.5 text-sm text-slate-300 transition hover:border-blue-500 hover:text-white disabled:opacity-50"
+          >
+            Register
+          </button>
+        </div>
+      ))}
+    </>
   );
 }

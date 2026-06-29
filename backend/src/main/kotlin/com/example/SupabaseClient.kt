@@ -4,10 +4,7 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserInfo
-import io.github.jan.supabase.postgrest.Postgrest
-import io.github.jan.supabase.postgrest.from
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpTimeout
@@ -17,7 +14,6 @@ import io.ktor.client.call.*
 import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -147,36 +143,16 @@ open class SupabaseService(
      */
     fun createServiceClient(sharedHttpClient: HttpClient): AuthenticatedSupabaseClient? {
         if (serviceRoleKey == supabaseKey) return null  // SUPABASE_SERVICE_ROLE_KEY not set or equals anon key
-        // Use service role key for BOTH Authorization Bearer AND apikey header so PostgREST bypasses RLS
         return AuthenticatedSupabaseClient(
-            client = createSupabaseClient(supabaseUrl = supabaseUrl, supabaseKey = serviceRoleKey) {
-                accessToken = { serviceRoleKey }
-                install(io.github.jan.supabase.postgrest.Postgrest) { defaultSchema = "public" }
-            },
             httpClient = sharedHttpClient,
             accessToken = serviceRoleKey,
             supabaseUrl = supabaseUrl,
-            supabaseKey = serviceRoleKey  // service role key used as apikey — bypasses RLS
+            supabaseKey = serviceRoleKey  // service role key as apikey — bypasses RLS
         )
     }
 
     fun createAuthenticatedClient(userAccessToken: String, sharedHttpClient: HttpClient): AuthenticatedSupabaseClient {
-        // Create a client with the anon key for apikey header
-        // Use accessToken parameter to set Authorization header for all Postgrest requests
-        val client = createSupabaseClient(
-            supabaseUrl = supabaseUrl,
-            supabaseKey = supabaseKey // Use anon key for apikey header
-        ) {
-            // Provide the user's access token - this sets the Authorization header for Postgrest
-            // Note: Cannot use install(Auth) with custom accessToken provider per Supabase SDK
-            accessToken = { userAccessToken }
-
-            install(Postgrest) {
-                defaultSchema = "public"
-            }
-        }
-
-        return AuthenticatedSupabaseClient(client, sharedHttpClient, userAccessToken, supabaseUrl, supabaseKey)
+        return AuthenticatedSupabaseClient(sharedHttpClient, userAccessToken, supabaseUrl, supabaseKey)
     }
 
     /**
@@ -252,12 +228,7 @@ open class SupabaseService(
     }
 }
 
-/**
- * Wrapper for an authenticated Supabase client
- * This client uses the user's JWT token, so RLS policies will be enforced automatically
- */
 class AuthenticatedSupabaseClient(
-    private val client: SupabaseClient,
     private val httpClient: HttpClient,
     private val accessToken: String,
     private val supabaseUrl: String,
@@ -347,28 +318,23 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
-    /**
-     * Get all groups the user is a member of
-     * Uses the Supabase Postgrest client which properly handles RLS policies
-     */
     suspend fun getGroups(): List<com.example.services.CheckboxGroupEntity> {
-        return client.from("groups")
-            .select()
-            .decodeList<com.example.services.CheckboxGroupEntity>()
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+        }
+        return json.decodeFromString(response.bodyAsText())
     }
 
-    /**
-     * Get a specific group by ID
-     * Uses the Supabase Postgrest client which properly handles RLS policies
-     */
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
-        return client.from("groups")
-            .select {
-                filter {
-                    eq("id", groupId)
-                }
-            }
-            .decodeSingleOrNull<com.example.services.CheckboxGroupEntity>()
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$groupId")
+        }
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
 
     /**
@@ -410,6 +376,16 @@ class AuthenticatedSupabaseClient(
         return json.decodeFromString(jsonString)
     }
 
+    suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$memberId")
+            parameter("select", "*")
+        }
+        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
         if (groupIds.isEmpty()) return emptyList()
         val inClause = groupIds.joinToString(",") { "\"$it\"" }
@@ -440,7 +416,7 @@ class AuthenticatedSupabaseClient(
         // Delete all external membership tables (they reference policies)
         for (table in listOf(
             "github_team_memberships", "github_org_memberships",
-            "discord_org_memberships", "google_org_memberships", "asana_project_memberships"
+            "discord_org_memberships", "discord_server_role_memberships", "google_org_memberships", "asana_project_memberships"
         )) {
             httpClient.delete("$supabaseUrl/rest/v1/$table") {
                 header("Authorization", "Bearer $accessToken")
@@ -763,6 +739,14 @@ class AuthenticatedSupabaseClient(
             setBody("""{"group_type":"$groupType","tenant_name":"$tenantName","external_id":"$externalId","name":"$name"}""")
         }
         return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun deleteExternalGroup(id: String) {
+        httpClient.delete("$supabaseUrl/rest/v1/external_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
     }
 
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
@@ -1200,6 +1184,118 @@ class AuthenticatedSupabaseClient(
         }
     }
 
+    // ── Discord server roles ────────────────────────────────────────────────────
+
+    suspend fun getDiscordServerRoleGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
+        val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_SERVER_ROLE" }
+        return groups.mapNotNull { group ->
+            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "*")
+                parameter("id", "eq.${group.id}")
+            }
+            val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+            detail?.let { group to it }
+        }
+    }
+
+    suspend fun getDiscordServerRoleGroupById(id: String): com.example.services.DiscordServerRoleGroupEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+            parameter("limit", "1")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun getDiscordServerRoleGroupsByServer(serverId: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("server_id", "eq.$serverId")
+        }
+        val details = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText())
+        return details.mapNotNull { detail ->
+            val group = getExternalGroupById(detail.id)
+            group?.let { it to detail }
+        }
+    }
+
+    suspend fun createDiscordServerRoleGroup(serverId: String, roleId: String, roleName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity> {
+        val group = createExternalGroup("DISCORD_SERVER_ROLE", "discord", roleId, roleName)
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
+        }
+        val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).first()
+        return group to detail
+    }
+
+    suspend fun getDiscordServerRoleMembershipsByGroup(externalGroupId: String): List<com.example.services.DiscordServerRoleMembershipEntity> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("external_group_id", "eq.$externalGroupId")
+        }
+        return json.decodeFromString(response.bodyAsText())
+    }
+
+    suspend fun getDiscordServerRoleMembershipById(id: String): com.example.services.DiscordServerRoleMembershipEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$id")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).firstOrNull()
+    }
+
+    suspend fun createDiscordServerRoleMembership(externalGroupId: String, groupId: String): com.example.services.DiscordServerRoleMembershipEntity {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId"}""")
+        }
+        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            header("Prefer", "return=representation")
+            contentType(ContentType.Application.Json)
+            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"MEMBER"}""")
+        }
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).first()
+    }
+
+    suspend fun deleteDiscordServerRoleMembership(id: String): Boolean {
+        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+        }
+        return true
+    }
+
+    suspend fun updateDiscordServerRoleMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("external_group_id", "eq.$externalGroupId")
+            contentType(ContentType.Application.Json)
+            setBody("""{"sync_status":"$syncStatus"}""")
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ViaAccess: Google Workspace org groups and memberships
     // -------------------------------------------------------------------------
@@ -1367,6 +1463,35 @@ class AuthenticatedSupabaseClient(
                 .forEach { groupIds.add(it) }
         }
         return groupIds.toList()
+    }
+
+    suspend fun getServerIdsWithStalePendingRoleMemberships(): List<String> {
+        // Find all discord role memberships stuck in PENDING with no active server reconcile job.
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "external_group_id")
+            parameter("sync_status", "eq.PENDING")
+        }
+        val roleGroupIds = json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+            .mapNotNull { it["external_group_id"] }
+            .toSet()
+        if (roleGroupIds.isEmpty()) return emptyList()
+
+        // Map role external_group_id -> server_id
+        val serverIds = mutableSetOf<String>()
+        for (roleGroupId in roleGroupIds) {
+            val roleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
+                header("Authorization", "Bearer $accessToken")
+                header("apikey", supabaseKey)
+                parameter("select", "server_id")
+                parameter("id", "eq.$roleGroupId")
+                parameter("limit", "1")
+            }
+            json.decodeFromString<List<Map<String, String>>>(roleResponse.bodyAsText())
+                .firstOrNull()?.get("server_id")?.let { serverIds.add(it) }
+        }
+        return serverIds.toList()
     }
 
     suspend fun hasPendingReconcileJobsForExternalGroup(externalGroupId: String): Boolean {
@@ -1580,6 +1705,20 @@ class AuthenticatedSupabaseClient(
             val eg = p.external_groups ?: continue
             result[p.group_id]?.add(com.example.services.PolicySummaryRow(
                 id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
+                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
+            ))
+        }
+
+        val discordRoleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
+            parameter("group_id", "in.($idList)")
+        }
+        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordRoleResponse.bodyAsText())) {
+            val eg = p.external_groups ?: continue
+            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
+                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_SERVER_ROLE", group_name = eg.name,
                 external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
             ))
         }

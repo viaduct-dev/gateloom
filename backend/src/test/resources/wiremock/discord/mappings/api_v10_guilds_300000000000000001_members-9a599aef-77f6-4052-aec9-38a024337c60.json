@@ -1,0 +1,50 @@
+{
+  "id" : "9a599aef-77f6-4052-aec9-38a024337c60",
+  "name" : "api_v10_guilds_300000000000000001_members",
+  "request" : {
+    "urlPath" : "/api/v10/guilds/300000000000000001/members",
+    "method" : "GET",
+    "queryParameters" : {
+      "limit" : {
+        "hasExactly" : [ {
+          "equalTo" : "1000"
+        } ]
+      },
+      "after" : {
+        "hasExactly" : [ {
+          "equalTo" : "0"
+        } ]
+      }
+    }
+  },
+  "response" : {
+    "status" : 200,
+    "bodyFileName" : "api_v10_guilds_300000000000000001_members-9a599aef-77f6-4052-aec9-38a024337c60.json",
+    "headers" : {
+      "CF-RAY" : "a0dac2befad22c05-ATL",
+      "Server" : "cloudflare",
+      "vary" : "Accept-Encoding",
+      "x-ratelimit-limit" : "10",
+      "X-Content-Type-Options" : "nosniff",
+      "x-ratelimit-bucket" : "14bcf0781dad097b39d603c7d772f784",
+      "cf-cache-status" : "BYPASS",
+      "Reporting-Endpoints" : "csp-sentry=\"https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable\"",
+      "x-ratelimit-reset" : "1781790612.117",
+      "x-ratelimit-remaining" : "9",
+      "strict-transport-security" : "max-age=31536000; includeSubDomains; preload",
+      "Date" : "Thu, 18 Jun 2026 13:50:02 GMT",
+      "via" : "1.1 google",
+      "x-ratelimit-reset-after" : "10.000",
+      "set-cookie" : [ "_cfuvid=zjgE62k0ZjEC7a787b4dRXcmxPrbloOO01P9isZmVCs-1781790602.0734751-1.0.1.1-Ll0Y3qCQbWA15KU38YfZOt29MWOFOpqCQVTERSA.xFo; HttpOnly; SameSite=None; Secure; Path=/; Domain=discord.com", "__dcfduid=9a9a492a6b1c11f1bfe53135b7f4ffb2; Expires=Tue, 17-Jun-2031 13:50:02 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax", "__sdcfduid=9a9a492a6b1c11f1bfe53135b7f4ffb2e894695d09dae076f8ee5601d0c107e00ebff080cbdd60bb1db9e52344291575; Expires=Tue, 17-Jun-2031 13:50:02 GMT; Max-Age=157680000; Secure; HttpOnly; Path=/; SameSite=Lax" ],
+      "Nel" : "{\"report_to\":\"cf-nel\",\"success_fraction\":0.0,\"max_age\":604800}",
+      "x-discord-features" : "guilds",
+      "Report-To" : "{\"group\":\"cf-nel\",\"max_age\":604800,\"endpoints\":[{\"url\":\"https://a.nel.cloudflare.com/report/v4?s=PET2TlHjpvWF7w2IkrNM7M5%2BbCiW9f0go1SAq3FoaratEdhxrrbsDd5CChcZjUykQPOULDgxC00bgof8gnWgeBkugqV2M10y%2F86Lpw6uhF9AVwKsHZEp4QUT%2B9Sj\"}]}",
+      "Content-Security-Policy" : "frame-ancestors 'none'; default-src https://o64374.ingest.sentry.io; report-to csp-sentry; report-uri https://o64374.ingest.sentry.io/api/5441894/security/?sentry_key=8fbbce30bf5244ec9429546beef21870&sentry_environment=stable",
+      "alt-svc" : "h3=\":443\"; ma=86400",
+      "Content-Type" : "application/json"
+    }
+  },
+  "uuid" : "9a599aef-77f6-4052-aec9-38a024337c60",
+  "persistent" : true,
+  "insertionIndex" : 2
+}

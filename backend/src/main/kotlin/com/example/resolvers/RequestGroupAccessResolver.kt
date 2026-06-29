@@ -1,15 +1,16 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequest
-import viaduct.api.grts.AccessRequestStatus
 
 @Resolver
 class RequestGroupAccessResolver(
     private val authService: ViaAccessAuthorizationService,
+    private val accessRequestService: AccessRequestService,
 ) : MutationResolvers.RequestGroupAccess() {
     override suspend fun resolve(ctx: Context): AccessRequest {
         val input = ctx.arguments.input
@@ -31,8 +32,7 @@ class RequestGroupAccessResolver(
         val callerPersons = ctx.authenticatedClient.getPersonsByAuthUserId(listOf(ctx.userId))
         val callerPersonIds = callerPersons.map { it.id }.toSet()
         val groupMembers = ctx.authenticatedClient.getGroupMembers(groupId)
-        val isGroupMember = groupMembers.any { it.person_id in callerPersonIds }
-        if (!isGroupMember) {
+        if (groupMembers.none { it.person_id in callerPersonIds }) {
             error("You must be a member of the group to request access on its behalf")
         }
 
@@ -41,22 +41,13 @@ class RequestGroupAccessResolver(
             error("Invalid permission '${input.requestedPermission}' for group type ${externalGroup.group_type}. Valid: $available")
         }
 
-        val entity = ctx.authenticatedClient.createAccessRequest(
+        return accessRequestService.submit(
+            client = ctx.authenticatedClient,
             tenantName = externalGroup.tenant_name,
             externalGroupId = assetId,
             groupId = groupId,
             requestedPermission = input.requestedPermission,
             requestedBy = ctx.userId,
-        )
-
-        ctx.authenticatedClient.insertAuditEvent(
-            actorId = ctx.userId,
-            eventType = "ACCESS_REQUEST_CREATED",
-            targetType = "AccessRequest",
-            targetId = entity.id,
-            after = """{"status":"PENDING","requested_permission":"${input.requestedPermission}"}""",
-        )
-
-        return entity.toGrt(ctx)
+        ).toGrt(ctx)
     }
 }

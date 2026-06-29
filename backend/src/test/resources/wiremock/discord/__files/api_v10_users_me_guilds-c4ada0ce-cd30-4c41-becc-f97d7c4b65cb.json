@@ -1,0 +1,17 @@
+[
+  {
+    "id": "300000000000000001",
+    "name": "TestGuild",
+    "icon": null,
+    "banner": null,
+    "owner": false,
+    "permissions": "2222085455072835",
+    "features": [
+      "NEWS",
+      "MEMBER_VERIFICATION_MANUAL_APPROVAL",
+      "AUTO_MODERATION",
+      "COMMUNITY",
+      "MEMBER_VERIFICATION_GATE_ENABLED"
+    ]
+  }
+]

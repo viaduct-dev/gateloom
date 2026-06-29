@@ -368,17 +368,6 @@ export const GET_APP_SHELL = `
   query GetAppShell {
     myPerson { id displayName email }
     myOnboardingRequest { id status submittedAt }
-    groups {
-      id name description status createdAt
-      members {
-        id
-        person { id displayName email }
-        joinedAt
-      }
-      accessSummary {
-        id externalGroupId groupType groupName externalId permission syncStatus lastError
-      }
-    }
   }
 `;
 
@@ -410,6 +399,10 @@ export const GET_GROUPS_WITH_SUMMARY = `
         lastError
       }
     }
+    githubTeams { id }
+    githubOrgs { id }
+    discordServers { id }
+    googleWorkspaces { id }
   }
 `;
 
@@ -687,6 +680,10 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
     }
     discordServers {
       id name guildId createdAt
+      memberships { id groupId externalGroupId syncStatus }
+    }
+    discordServerRoles {
+      id name roleId serverId createdAt
       memberships { id groupId externalGroupId syncStatus }
     }
     googleWorkspaces {
@@ -990,6 +987,40 @@ export const DELETE_DISCORD_SERVER_MEMBERSHIP = `
 export const SYNC_DISCORD_SERVER = `
   mutation SyncDiscordServer($externalGroupId: ID!) {
     syncDiscordServer(externalGroupId: $externalGroupId) { id status }
+  }
+`;
+
+export const GET_DISCORD_ROLES_FOR_SERVER = `
+  query DiscordRolesForServer($serverId: ID!) {
+    discordRolesForServer(serverId: $serverId) { id roleId name serverId }
+  }
+`;
+
+export const REGISTER_DISCORD_SERVER_ROLE = `
+  mutation RegisterDiscordServerRole($input: RegisterDiscordServerRoleInput!) {
+    registerDiscordServerRole(input: $input) {
+      id name roleId serverId createdAt
+    }
+  }
+`;
+
+export const UNREGISTER_DISCORD_SERVER_ROLE = `
+  mutation UnregisterDiscordServerRole($id: ID!) {
+    unregisterDiscordServerRole(id: $id)
+  }
+`;
+
+export const CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
+  mutation CreateDiscordServerRoleMembership($input: CreateDiscordServerRoleMembershipInput!) {
+    createDiscordServerRoleMembership(input: $input) {
+      id groupId externalGroupId syncStatus
+    }
+  }
+`;
+
+export const DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
+  mutation DeleteDiscordServerRoleMembership($input: DeleteDiscordServerRoleMembershipInput!) {
+    deleteDiscordServerRoleMembership(input: $input)
   }
 `;
 

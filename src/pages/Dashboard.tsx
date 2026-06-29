@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -38,19 +38,27 @@ const SYNC_BADGE: Record<SyncHealth, { label: string; cls: string }> = {
 export default function Dashboard() {
   const { isAdmin } = useImpersonation();
 
-  const { data: groupsData } = useQuery({
-    queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
+  const { data } = useQuery({
+    queryKey: ["dashboard"],
+    queryFn: () => executeGraphQL<{
+      groups: Group[];
+      githubTeams: { id: string }[];
+      githubOrgs: { id: string }[];
+      discordServers: { id: string }[];
+      googleWorkspaces: { id: string }[];
+    }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  const groups = groupsData?.groups ?? [];
+  const groups = data?.groups ?? [];
   const health = computeSyncHealth(groups);
 
   const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
 
   const providers = [
-    ...new Set(groups.flatMap((g) => (g.accessSummary ?? []).map((e) => e.groupType))),
-  ];
+    ((data?.githubTeams?.length ?? 0) + (data?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
+    (data?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
+    (data?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
+  ].filter(Boolean) as string[];
 
   const failedSyncs = groups.flatMap((g) =>
     (g.accessSummary ?? []).filter((e) => e.syncStatus === "FAILED" || e.syncStatus === "EXHAUSTED")

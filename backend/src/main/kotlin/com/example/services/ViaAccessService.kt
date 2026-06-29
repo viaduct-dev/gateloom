@@ -179,6 +179,29 @@ open class ViaAccessService(
     open suspend fun deleteDiscordOrgMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
         client.deleteDiscordOrgMembership(id)
 
+    // ── Discord server roles ────────────────────────────────────────────────
+
+    open suspend fun getDiscordServerRoleGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, DiscordServerRoleGroupEntity>> =
+        client.getDiscordServerRoleGroups()
+
+    open suspend fun getDiscordServerRoleGroupsByServer(client: AuthenticatedSupabaseClient, serverId: String): List<Pair<ExternalGroupEntity, DiscordServerRoleGroupEntity>> =
+        client.getDiscordServerRoleGroupsByServer(serverId)
+
+    open suspend fun createDiscordServerRoleGroup(client: AuthenticatedSupabaseClient, serverId: String, roleId: String, roleName: String): Pair<ExternalGroupEntity, DiscordServerRoleGroupEntity> =
+        client.createDiscordServerRoleGroup(serverId, roleId, roleName)
+
+    open suspend fun getDiscordServerRoleMembershipsByGroup(client: AuthenticatedSupabaseClient, externalGroupId: String): List<DiscordServerRoleMembershipEntity> =
+        client.getDiscordServerRoleMembershipsByGroup(externalGroupId)
+
+    open suspend fun createDiscordServerRoleMembership(client: AuthenticatedSupabaseClient, externalGroupId: String, groupId: String): DiscordServerRoleMembershipEntity =
+        client.createDiscordServerRoleMembership(externalGroupId, groupId)
+
+    open suspend fun deleteDiscordServerRoleMembership(client: AuthenticatedSupabaseClient, id: String): Boolean =
+        client.deleteDiscordServerRoleMembership(id)
+
+    open suspend fun getDiscordServerRoleMembershipById(client: AuthenticatedSupabaseClient, id: String): DiscordServerRoleMembershipEntity? =
+        client.getDiscordServerRoleMembershipById(id)
+
     // ── Google Workspace org groups ─────────────────────────────────────────
 
     open suspend fun getGoogleOrgGroups(client: AuthenticatedSupabaseClient): List<Pair<ExternalGroupEntity, GoogleOrgGroupEntity>> =

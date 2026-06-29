@@ -3,18 +3,15 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.ExternalGroupEntity
 import com.example.services.GitHubOrgGroupEntity
-import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GitHubOrg
 
 @Resolver
 class GitHubOrgGroupsQueryResolver(
-    private val viaAccessService: ViaAccessService,
+    private val platform: GitHubOrgPlatform,
 ) : QueryResolvers.GithubOrgs() {
-    override suspend fun resolve(ctx: Context): List<GitHubOrg> {
-        return viaAccessService.getGitHubOrgGroups(ctx.authenticatedClient)
-            .map { (group, org) -> org.toGrt(ctx, group) }
-    }
+    override suspend fun resolve(ctx: Context) =
+        platform.listAssets(ctx.authenticatedClient, ctx)
 }
 
 internal fun GitHubOrgGroupEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, group: ExternalGroupEntity): GitHubOrg =

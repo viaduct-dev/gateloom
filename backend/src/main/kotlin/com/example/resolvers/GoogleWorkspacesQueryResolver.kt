@@ -1,30 +1,25 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.services.GoogleOrgGroupEntity
 import com.example.services.ExternalGroupEntity
-import com.example.services.ViaAccessService
+import com.example.services.GoogleOrgGroupEntity
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GoogleWorkspace
 
 @Resolver
 class GoogleWorkspacesQueryResolver(
-    private val viaAccessService: ViaAccessService
+    private val platform: GooglePlatform,
 ) : QueryResolvers.GoogleWorkspaces() {
-    override suspend fun resolve(ctx: Context): List<GoogleWorkspace> {
-        return viaAccessService.getGoogleOrgGroups(ctx.authenticatedClient)
-            .map { (group, google) -> google.toGrt(ctx, group) }
-    }
+    override suspend fun resolve(ctx: Context) =
+        platform.listAssets(ctx.authenticatedClient, ctx)
 }
 
 @Resolver
 class GoogleDomainsQueryResolver(
-    private val viaAccessService: ViaAccessService,
+    private val platform: GooglePlatform,
 ) : QueryResolvers.GoogleDomains() {
-    override suspend fun resolve(ctx: Context): List<GoogleWorkspace> {
-        return viaAccessService.getGoogleOrgGroups(ctx.authenticatedClient)
-            .map { (group, google) -> google.toGrt(ctx, group) }
-    }
+    override suspend fun resolve(ctx: Context) =
+        platform.listAssets(ctx.authenticatedClient, ctx)
 }
 
 internal fun GoogleOrgGroupEntity.toGrt(ctx: viaduct.api.context.ExecutionContext, group: ExternalGroupEntity): GoogleWorkspace =

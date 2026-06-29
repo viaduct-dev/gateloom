@@ -1,21 +1,25 @@
 package com.example.config
 
+import com.example.DatabaseConfig
 import com.example.SupabaseService
 import com.example.resolvers.*
-
+import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
+import com.example.services.ImportRequestService
 import com.example.services.PostgresAuthorizationService
 import com.example.services.UserService
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import com.example.sync.AsanaWorkspaceClient
+import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
+import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
 import org.koin.dsl.module
 
@@ -38,12 +42,19 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
         }
     }
 
+    // Database (lazy DataSource — credentials read after CRaC restore)
+    single { DatabaseConfig() }
+    // DSLContext is a factory: each call creates a new context backed by the shared pool
+    factory { get<DatabaseConfig>().dslContext() }
+
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
     singleOf(::AuthService)
     singleOf(::UserService)
     singleOf(::GroupService)
     singleOf(::ViaAccessService)
+    singleOf(::AccessRequestService)
+    singleOf(::ImportRequestService)
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
@@ -52,12 +63,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     factory<GitHubOrgClient?> { GitHubOrgClient.fromEnv(get()) }
     factory<AsanaWorkspaceClient?> { AsanaWorkspaceClient.fromEnv(get()) }
     factory<DiscordClient?> { DiscordClient.fromEnv(get()) }
+    factory<BufferClient?> { BufferClient.fromEnv(get()) }
 
     // Resolvers - Auth (public, no authentication required)
     singleOf(::SignInResolver)
     singleOf(::SignUpResolver)
     singleOf(::RefreshTokenResolver)
     singleOf(::SupabaseConfigResolver)
+
+    // Resolvers - Buffer
+    factoryOf(::BufferProfilesQueryResolver)
+    factoryOf(::BufferPendingPostsQueryResolver)
+    factoryOf(::BufferSentPostsQueryResolver)
 
     // Resolvers - Admin
     singleOf(::PingQueryResolver)
@@ -72,6 +89,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
+    singleOf(::GroupMembersResolver)
+    singleOf(::GroupMemberPersonResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
@@ -99,6 +118,14 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::MyExternalIdentitiesResolver)
     singleOf(::PersonsQueryResolver)
     singleOf(::MergePersonsResolver)
+
+    // Platform implementations (shared by multiple resolvers in each tenant)
+    singleOf(::GitHubTeamPlatform)
+    singleOf(::GitHubOrgPlatform)
+    singleOf(::DiscordPlatform)
+    singleOf(::DiscordServerRolePlatform)
+    singleOf(::GooglePlatform)
+    singleOf(::AsanaPlatform)
 
     // Resolvers - GitHub tenant
     singleOf(::GitHubOrgGroupsQueryResolver)
@@ -163,13 +190,22 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::PersonExternalIdentitiesResolver)
 
     // Resolvers - Discord tenant
-    singleOf(::DiscordServersQueryResolver)
-    singleOf(::DiscordGuildsQueryResolver)
-    singleOf(::DiscordServerMembershipsResolver)
-    singleOf(::RegisterDiscordServerResolver)
-    singleOf(::CreateDiscordServerMembershipResolver)
-    singleOf(::DeleteDiscordServerMembershipResolver)
-    singleOf(::SyncDiscordServerResolver)
+    // These are factories (not singletons) because they inject DiscordClient? which
+    // is itself a factory — singletons would freeze a null client from checkpoint time.
+    factoryOf(::DiscordServersQueryResolver)
+    factoryOf(::DiscordGuildsQueryResolver)
+    factoryOf(::DiscordServerMembershipsResolver)
+    factoryOf(::DiscordServerRolesQueryResolver)
+    factoryOf(::DiscordRolesForServerQueryResolver)
+    factoryOf(::DiscordServerRoleMembershipsResolver)
+    factoryOf(::RegisterDiscordServerResolver)
+    factoryOf(::RegisterDiscordServerRoleResolver)
+    factoryOf(::UnregisterDiscordServerRoleResolver)
+    factoryOf(::CreateDiscordServerMembershipResolver)
+    factoryOf(::DeleteDiscordServerMembershipResolver)
+    factoryOf(::CreateDiscordServerRoleMembershipResolver)
+    factoryOf(::DeleteDiscordServerRoleMembershipResolver)
+    factoryOf(::SyncDiscordServerResolver)
 
     // Resolvers - Google tenant
     singleOf(::GoogleWorkspacesQueryResolver)
