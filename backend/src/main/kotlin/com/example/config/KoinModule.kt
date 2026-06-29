@@ -3,7 +3,6 @@ package com.example.config
 import com.example.DatabaseConfig
 import com.example.SupabaseService
 import com.example.resolvers.*
-
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -13,6 +12,7 @@ import com.example.services.UserService
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import com.example.sync.AsanaWorkspaceClient
+import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
@@ -63,12 +63,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     factory<GitHubOrgClient?> { GitHubOrgClient.fromEnv(get()) }
     factory<AsanaWorkspaceClient?> { AsanaWorkspaceClient.fromEnv(get()) }
     factory<DiscordClient?> { DiscordClient.fromEnv(get()) }
+    factory<BufferClient?> { BufferClient.fromEnv(get()) }
 
     // Resolvers - Auth (public, no authentication required)
     singleOf(::SignInResolver)
     singleOf(::SignUpResolver)
     singleOf(::RefreshTokenResolver)
     singleOf(::SupabaseConfigResolver)
+
+    // Resolvers - Buffer
+    factoryOf(::BufferProfilesQueryResolver)
+    factoryOf(::BufferPendingPostsQueryResolver)
+    factoryOf(::BufferSentPostsQueryResolver)
 
     // Resolvers - Admin
     singleOf(::PingQueryResolver)
