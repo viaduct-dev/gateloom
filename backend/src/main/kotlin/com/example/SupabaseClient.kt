@@ -4,10 +4,7 @@ import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.user.UserInfo
-import io.github.jan.supabase.postgrest.Postgrest
-import io.github.jan.supabase.postgrest.from
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpTimeout
@@ -17,7 +14,6 @@ import io.ktor.client.call.*
 import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -147,36 +143,16 @@ open class SupabaseService(
      */
     fun createServiceClient(sharedHttpClient: HttpClient): AuthenticatedSupabaseClient? {
         if (serviceRoleKey == supabaseKey) return null  // SUPABASE_SERVICE_ROLE_KEY not set or equals anon key
-        // Use service role key for BOTH Authorization Bearer AND apikey header so PostgREST bypasses RLS
         return AuthenticatedSupabaseClient(
-            client = createSupabaseClient(supabaseUrl = supabaseUrl, supabaseKey = serviceRoleKey) {
-                accessToken = { serviceRoleKey }
-                install(io.github.jan.supabase.postgrest.Postgrest) { defaultSchema = "public" }
-            },
             httpClient = sharedHttpClient,
             accessToken = serviceRoleKey,
             supabaseUrl = supabaseUrl,
-            supabaseKey = serviceRoleKey  // service role key used as apikey — bypasses RLS
+            supabaseKey = serviceRoleKey  // service role key as apikey — bypasses RLS
         )
     }
 
     fun createAuthenticatedClient(userAccessToken: String, sharedHttpClient: HttpClient): AuthenticatedSupabaseClient {
-        // Create a client with the anon key for apikey header
-        // Use accessToken parameter to set Authorization header for all Postgrest requests
-        val client = createSupabaseClient(
-            supabaseUrl = supabaseUrl,
-            supabaseKey = supabaseKey // Use anon key for apikey header
-        ) {
-            // Provide the user's access token - this sets the Authorization header for Postgrest
-            // Note: Cannot use install(Auth) with custom accessToken provider per Supabase SDK
-            accessToken = { userAccessToken }
-
-            install(Postgrest) {
-                defaultSchema = "public"
-            }
-        }
-
-        return AuthenticatedSupabaseClient(client, sharedHttpClient, userAccessToken, supabaseUrl, supabaseKey)
+        return AuthenticatedSupabaseClient(sharedHttpClient, userAccessToken, supabaseUrl, supabaseKey)
     }
 
     /**
@@ -252,12 +228,7 @@ open class SupabaseService(
     }
 }
 
-/**
- * Wrapper for an authenticated Supabase client
- * This client uses the user's JWT token, so RLS policies will be enforced automatically
- */
 class AuthenticatedSupabaseClient(
-    private val client: SupabaseClient,
     private val httpClient: HttpClient,
     private val accessToken: String,
     private val supabaseUrl: String,
@@ -347,28 +318,23 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
-    /**
-     * Get all groups the user is a member of
-     * Uses the Supabase Postgrest client which properly handles RLS policies
-     */
     suspend fun getGroups(): List<com.example.services.CheckboxGroupEntity> {
-        return client.from("groups")
-            .select()
-            .decodeList<com.example.services.CheckboxGroupEntity>()
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+        }
+        return json.decodeFromString(response.bodyAsText())
     }
 
-    /**
-     * Get a specific group by ID
-     * Uses the Supabase Postgrest client which properly handles RLS policies
-     */
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
-        return client.from("groups")
-            .select {
-                filter {
-                    eq("id", groupId)
-                }
-            }
-            .decodeSingleOrNull<com.example.services.CheckboxGroupEntity>()
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "*")
+            parameter("id", "eq.$groupId")
+        }
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
 
     /**

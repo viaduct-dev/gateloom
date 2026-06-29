@@ -1,0 +1,27 @@
+"""A social media profile connected via Buffer."""
+type BufferProfile @scope(to: ["default"]) {
+  id: ID!
+  service: String!
+  formattedUsername: String!
+}
+
+"""A post queued or published via Buffer."""
+type BufferPost @scope(to: ["default"]) {
+  id: ID!
+  text: String!
+  status: String!
+  scheduledAt: String
+  createdAt: String!
+  profileId: String!
+}
+
+extend type Query @scope(to: ["default"]) {
+  """List all Buffer social profiles connected to this account."""
+  bufferProfiles: [BufferProfile!]! @resolver
+
+  """List pending (queued) posts for a Buffer profile."""
+  bufferPendingPosts(profileId: String!): [BufferPost!]! @resolver
+
+  """List recently sent posts for a Buffer profile."""
+  bufferSentPosts(profileId: String!): [BufferPost!]! @resolver
+}

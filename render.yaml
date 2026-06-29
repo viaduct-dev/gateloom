@@ -15,8 +15,9 @@ services:
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: .  # Root context to access schema/migrations
-    # Migrations run inside the container via entrypoint.sh before CRaC restore.
-    # (preDeployCommand is not supported for Docker services on Render)
+    # Flyway migrations run at Docker BUILD TIME (not startup) using DATABASE_URL.
+    # Set DATABASE_URL as a build environment variable in Render Dashboard → Service → Environment.
+    # baselineOnMigrate=true means existing remote DBs are stamped, not re-migrated.
     plan: pro
     envVars:
       # ── Supabase ──────────────────────────────────────────────────────────
@@ -29,10 +30,6 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      # Postgres user password — used only by pre-deploy migration runner
-      - key: SUPABASE_DB_PASSWORD
-        sync: false
-
       # ── GitHub sync ───────────────────────────────────────────────────────
       # Personal access token with read:org scope
       - key: GITHUB_TOKEN
@@ -57,6 +54,11 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
+        sync: false
+
+      # ── Buffer (social post scheduling) ──────────────────────────────────
+      # Access token from buffer.com/developers/apps
+      - key: BUFFER_ACCESS_TOKEN
         sync: false
 
       # ── CORS ──────────────────────────────────────────────────────────────
