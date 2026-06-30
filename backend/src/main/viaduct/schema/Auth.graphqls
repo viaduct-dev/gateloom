@@ -61,21 +61,34 @@ input RefreshTokenInput @scope(to: ["public"]) {
   refreshToken: String!
 }
 
+type SignInPayload @scope(to: ["public"]) {
+  userErrors: [UserError!]!
+  session: AuthSession
+}
+type SignUpPayload @scope(to: ["public"]) {
+  userErrors: [UserError!]!
+  session: AuthSession
+}
+type RefreshTokenPayload @scope(to: ["public"]) {
+  userErrors: [UserError!]!
+  session: AuthSession
+}
+
 extend type Mutation @scope(to: ["public"]) {
   """
   Sign in with email and password. Returns session tokens.
   """
-  signIn(input: SignInInput!): AuthSessionPayload! @resolver
+  signIn(input: SignInInput!): SignInPayload! @resolver
 
   """
   Sign up with email and password. Returns session tokens.
   """
-  signUp(input: SignUpInput!): AuthSessionPayload! @resolver
+  signUp(input: SignUpInput!): SignUpPayload! @resolver
 
   """
   Refresh an access token using a refresh token.
   """
-  refreshToken(input: RefreshTokenInput!): AuthSessionPayload! @resolver
+  refreshToken(input: RefreshTokenInput!): RefreshTokenPayload! @resolver
 }
 
 extend type Query @scope(to: ["public"]) {

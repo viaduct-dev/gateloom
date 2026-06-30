@@ -6,14 +6,14 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.ExternalIdentityPayload
+import viaduct.api.grts.SetAsanaIdentityPayload
 
 @Resolver
 class SetAsanaIdentityResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SetAsanaIdentity() {
-    override suspend fun resolve(ctx: Context): ExternalIdentityPayload {
+    override suspend fun resolve(ctx: Context): SetAsanaIdentityPayload {
         var externalIdentity: viaduct.api.grts.ExternalIdentity? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -29,10 +29,9 @@ class SetAsanaIdentityResolver(
                 verified = true
             )
             externalIdentity = entity.toGrt(ctx)
-            return ExternalIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ExternalIdentityPayload.Builder(ctx).userErrors(errors).build()
         }
+        return SetAsanaIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
     }
 }

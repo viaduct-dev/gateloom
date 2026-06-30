@@ -21,10 +21,9 @@ class CreateDiscordServerMembershipResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, "MEMBER",
             )
-            return CreateDiscordServerMembershipPayload.Builder(ctx).userErrors(errors).discordServerMembership(discordServerMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return CreateDiscordServerMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
+        return CreateDiscordServerMembershipPayload.Builder(ctx).userErrors(errors).discordServerMembership(discordServerMembership).build()
     }
 }

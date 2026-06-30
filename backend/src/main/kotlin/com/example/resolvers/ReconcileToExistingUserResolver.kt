@@ -5,14 +5,14 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.UserService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.ProviderUserViewPayload
+import viaduct.api.grts.ReconcileToExistingUserPayload
 
 @Resolver
 class ReconcileToExistingUserResolver(
     private val viaAccessService: ViaAccessService,
     private val userService: UserService
 ) : MutationResolvers.ReconcileToExistingUser() {
-    override suspend fun resolve(ctx: Context): ProviderUserViewPayload {
+    override suspend fun resolve(ctx: Context): ReconcileToExistingUserPayload {
         var providerUserView: viaduct.api.grts.ProviderUserView? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -34,10 +34,9 @@ class ReconcileToExistingUserResolver(
                 .linkedUserEmail(user?.email)
                 .verified(identity.verified_at != null)
                 .build()
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ReconcileToExistingUserPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
     }
 }

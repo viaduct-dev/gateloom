@@ -45,10 +45,9 @@ class ArchiveGroupResolver(
                 .createdAt(groupEntity.created_at)
                 .updatedAt(groupEntity.updated_at)
                 .build()
-            return ArchiveGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ArchiveGroupPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ArchiveGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

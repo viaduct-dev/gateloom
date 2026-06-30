@@ -1,22 +1,23 @@
 package com.example.resolvers
 
-import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
+import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.OnboardingRequestPayload
+import viaduct.api.grts.SubmitOnboardingIdentitiesPayload
 
 @Resolver
 class SubmitOnboardingIdentitiesResolver(
     private val serviceClient: AuthenticatedSupabaseClient?,
 ) : MutationResolvers.SubmitOnboardingIdentities() {
-    override suspend fun resolve(ctx: Context): OnboardingRequestPayload {
+    override suspend fun resolve(ctx: Context): SubmitOnboardingIdentitiesPayload {
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val person = ctx.requireCurrentPerson()
             val input = ctx.arguments.input
-            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = supabaseService.createServiceClient(httpClient)
+                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
             val existing = svc.getOnboardingRequestByPerson(person.id)
             val requestId = existing?.id ?: svc.createOnboardingRequest(person.id).id
@@ -39,10 +40,9 @@ class SubmitOnboardingIdentitiesResolver(
 
             val entity = svc.updateOnboardingRequest(requestId, body)
             onboardingRequest = entity.toGrt(ctx)
-            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return SubmitOnboardingIdentitiesPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

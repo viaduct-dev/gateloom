@@ -62,21 +62,34 @@ input DeleteDiscordServerRoleMembershipInput @scope(to: ["discord"]) {
   membershipId: ID! @idOf(type: "DiscordServerRoleMembership")
 }
 
-type RegisterDiscordServerPayload implements MutationPayload @scope(to: ["discord"]) {
+type RegisterDiscordServerPayload @scope(to: ["discord"]) {
   userErrors: [UserError!]!
   discordServer: DiscordServer
 }
-type RegisterDiscordServerRolePayload implements MutationPayload @scope(to: ["discord"]) {
+type RegisterDiscordServerRolePayload @scope(to: ["discord"]) {
   userErrors: [UserError!]!
   discordServerRole: DiscordServerRole
 }
-type CreateDiscordServerMembershipPayload implements MutationPayload @scope(to: ["discord"]) {
+type CreateDiscordServerMembershipPayload @scope(to: ["discord"]) {
   userErrors: [UserError!]!
   discordServerMembership: DiscordServerMembership
 }
-type CreateDiscordServerRoleMembershipPayload implements MutationPayload @scope(to: ["discord"]) {
+type DeleteDiscordServerMembershipPayload @scope(to: ["discord"]) {
+  userErrors: [UserError!]!
+}
+type CreateDiscordServerRoleMembershipPayload @scope(to: ["discord"]) {
   userErrors: [UserError!]!
   discordServerRoleMembership: DiscordServerRoleMembership
+}
+type DeleteDiscordServerRoleMembershipPayload @scope(to: ["discord"]) {
+  userErrors: [UserError!]!
+}
+type UnregisterDiscordServerRolePayload @scope(to: ["discord"]) {
+  userErrors: [UserError!]!
+}
+type SyncDiscordServerPayload @scope(to: ["discord", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
 }
 
 extend type Query @scope(to: ["discord"]) {
@@ -104,17 +117,17 @@ extend type Mutation @scope(to: ["discord"]) {
   createDiscordServerMembership(input: CreateDiscordServerMembershipInput!): CreateDiscordServerMembershipPayload! @resolver
 
   """Remove a ViaAccess group from a Discord server."""
-  deleteDiscordServerMembership(input: DeleteDiscordServerMembershipInput!): VoidPayload! @resolver
+  deleteDiscordServerMembership(input: DeleteDiscordServerMembershipInput!): DeleteDiscordServerMembershipPayload! @resolver
 
   """Grant a ViaAccess group membership in a Discord server role."""
   createDiscordServerRoleMembership(input: CreateDiscordServerRoleMembershipInput!): CreateDiscordServerRoleMembershipPayload! @resolver
 
   """Remove a ViaAccess group from a Discord server role."""
-  deleteDiscordServerRoleMembership(input: DeleteDiscordServerRoleMembershipInput!): VoidPayload! @resolver
+  deleteDiscordServerRoleMembership(input: DeleteDiscordServerRoleMembershipInput!): DeleteDiscordServerRoleMembershipPayload! @resolver
 
   """Unregister a Discord role (removes it as an external group; does not remove roles from Discord users)."""
-  unregisterDiscordServerRole(id: ID! @idOf(type: "DiscordServerRole")): VoidPayload! @resolver
+  unregisterDiscordServerRole(id: ID! @idOf(type: "DiscordServerRole")): UnregisterDiscordServerRolePayload! @resolver
 
   """Enqueue a sync for a Discord server."""
-  syncDiscordServer(externalGroupId: ID! @idOf(type: "DiscordServer")): SyncJobPayload! @resolver
+  syncDiscordServer(externalGroupId: ID! @idOf(type: "DiscordServer")): SyncDiscordServerPayload! @resolver
 }

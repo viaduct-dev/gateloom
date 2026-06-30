@@ -4,12 +4,12 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.VoidPayload
+import viaduct.api.grts.RemoveGroupMemberPayload
 
 @Resolver
 class RemoveGroupMemberResolver(
     private val groupService: GroupService) : MutationResolvers.RemoveGroupMember() {
-    override suspend fun resolve(ctx: Context): VoidPayload {
+    override suspend fun resolve(ctx: Context): RemoveGroupMemberPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
@@ -32,10 +32,9 @@ class RemoveGroupMemberResolver(
             for (asset in affectedAssets) {
                 ctx.authenticatedClient.createSyncJob(asset.assetId, asset.assetType, asset.tenantName, "RECONCILE_ASSET")
             }
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return RemoveGroupMemberPayload.Builder(ctx).userErrors(errors).build()
     }
 }

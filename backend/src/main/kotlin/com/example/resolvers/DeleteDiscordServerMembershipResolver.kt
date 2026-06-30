@@ -4,14 +4,14 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.VoidPayload
+import viaduct.api.grts.DeleteDiscordServerMembershipPayload
 
 @Resolver
 class DeleteDiscordServerMembershipResolver(
     private val platform: DiscordPlatform,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.DeleteDiscordServerMembership() {
-    override suspend fun resolve(ctx: Context): VoidPayload {
+    override suspend fun resolve(ctx: Context): DeleteDiscordServerMembershipPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             platform.requireEditorPermission(ctx, authService)
@@ -19,10 +19,9 @@ class DeleteDiscordServerMembershipResolver(
                 ctx.authenticatedClient, ctx,
                 ctx.arguments.input.membershipId.internalID,
             )
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return DeleteDiscordServerMembershipPayload.Builder(ctx).userErrors(errors).build()
     }
 }

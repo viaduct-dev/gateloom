@@ -6,14 +6,14 @@ import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.AccessRequestPayload
+import viaduct.api.grts.CancelAccessRequestPayload
 
 @Resolver
 class CancelAccessRequestResolver(
     private val authService: ViaAccessAuthorizationService,
     private val accessRequestService: AccessRequestService,
 ) : MutationResolvers.CancelAccessRequest() {
-    override suspend fun resolve(ctx: Context): AccessRequestPayload {
+    override suspend fun resolve(ctx: Context): CancelAccessRequestPayload {
         var accessRequest: viaduct.api.grts.AccessRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -27,10 +27,9 @@ class CancelAccessRequestResolver(
             }
 
             accessRequest = accessRequestService.cancel(ctx.authenticatedClient, requestId, ctx.userId).toGrt(ctx)
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return CancelAccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
 }

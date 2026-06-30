@@ -5,13 +5,13 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.VoidPayload
+import viaduct.api.grts.SetAssetRequestablePayload
 
 @Resolver
 class SetAssetRequestableResolver(
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SetAssetRequestable() {
-    override suspend fun resolve(ctx: Context): VoidPayload {
+    override suspend fun resolve(ctx: Context): SetAssetRequestablePayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val assetId = ctx.arguments.assetId
@@ -22,10 +22,9 @@ class SetAssetRequestableResolver(
 
             ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
             ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return SetAssetRequestablePayload.Builder(ctx).userErrors(errors).build()
     }
 }

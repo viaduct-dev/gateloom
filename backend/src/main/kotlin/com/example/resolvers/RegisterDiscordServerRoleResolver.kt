@@ -24,10 +24,9 @@ class RegisterDiscordServerRoleResolver(
                 ctx.authenticatedClient, serverId, input.roleId, input.name
             )
             discordServerRole = role.toGrt(ctx, group)
-            return RegisterDiscordServerRolePayload.Builder(ctx).userErrors(errors).discordServerRole(discordServerRole).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return RegisterDiscordServerRolePayload.Builder(ctx).userErrors(errors).build()
         }
+        return RegisterDiscordServerRolePayload.Builder(ctx).userErrors(errors).discordServerRole(discordServerRole).build()
     }
 }

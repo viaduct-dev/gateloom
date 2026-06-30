@@ -6,14 +6,14 @@ import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.AccessRequestPayload
+import viaduct.api.grts.RejectAccessRequestPayload
 
 @Resolver
 class RejectAccessRequestResolver(
     private val authService: ViaAccessAuthorizationService,
     private val accessRequestService: AccessRequestService,
 ) : MutationResolvers.RejectAccessRequest() {
-    override suspend fun resolve(ctx: Context): AccessRequestPayload {
+    override suspend fun resolve(ctx: Context): RejectAccessRequestPayload {
         var accessRequest: viaduct.api.grts.AccessRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -22,10 +22,9 @@ class RejectAccessRequestResolver(
                 ?: error("Access request not found: $requestId")
             ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
             accessRequest = accessRequestService.reject(ctx.authenticatedClient, requestId, ctx.userId, ctx.arguments.note).toGrt(ctx)
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return RejectAccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
 }
