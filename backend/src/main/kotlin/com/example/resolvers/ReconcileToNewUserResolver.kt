@@ -4,13 +4,13 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.ProviderUserViewPayload
+import viaduct.api.grts.ReconcileToNewUserPayload
 
 @Resolver
 class ReconcileToNewUserResolver(
     private val viaAccessService: ViaAccessService
 ) : MutationResolvers.ReconcileToNewUser() {
-    override suspend fun resolve(ctx: Context): ProviderUserViewPayload {
+    override suspend fun resolve(ctx: Context): ReconcileToNewUserPayload {
         var providerUserView: viaduct.api.grts.ProviderUserView? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -30,10 +30,9 @@ class ReconcileToNewUserResolver(
                 .linkedUserEmail(input.email)
                 .verified(false)
                 .build()
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ReconcileToNewUserPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
     }
 }

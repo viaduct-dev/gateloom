@@ -53,10 +53,9 @@ class DirectImportTeamResolver(
                 .createdAt(viaGroup.created_at)
                 .updatedAt(viaGroup.updated_at)
                 .build()
-            return DirectImportTeamPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return DirectImportTeamPayload.Builder(ctx).userErrors(errors).build()
         }
+        return DirectImportTeamPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

@@ -91,10 +91,9 @@ class ImportGitHubTeamResolver(
                     .alreadyMember(alreadyMember)
                     .build()
             }
-            return ImportGitHubTeamPayload.Builder(ctx).userErrors(errors).teamImportSummary(teamImportSummary).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ImportGitHubTeamPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ImportGitHubTeamPayload.Builder(ctx).userErrors(errors).teamImportSummary(teamImportSummary).build()
     }
 }

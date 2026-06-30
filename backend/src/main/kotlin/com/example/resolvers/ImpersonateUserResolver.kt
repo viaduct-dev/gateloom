@@ -1,7 +1,6 @@
 package com.example.resolvers
 
 import com.example.buildUserError
-import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
@@ -28,8 +27,10 @@ class ImpersonateUserResolver(
             val authUserId = person.auth_user_id
                 ?: error("Person $personId has no auth account — cannot impersonate")
 
-            val serviceRoleKey = supabaseService.serviceRoleKey
-            val anonKey = supabaseService.supabaseKey
+            val serviceRoleKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
+                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val anonKey = System.getenv("SUPABASE_ANON_KEY")
+                ?: error("SUPABASE_ANON_KEY not configured")
 
             val (accessToken, email) = ctx.authenticatedClient.generateImpersonationToken(
                 authUserId, serviceRoleKey, anonKey
@@ -40,10 +41,9 @@ class ImpersonateUserResolver(
                 .userId(authUserId)
                 .email(email)
                 .build()
-            return ImpersonateUserPayload.Builder(ctx).userErrors(errors).impersonationToken(impersonationToken).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ImpersonateUserPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ImpersonateUserPayload.Builder(ctx).userErrors(errors).impersonationToken(impersonationToken).build()
     }
 }

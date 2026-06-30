@@ -181,13 +181,56 @@ input SubmitOnboardingInput @scope(to: ["default"]) {
   notificationEmail: String!
 }
 
-type GrantTenantAccessPayload implements MutationPayload @scope(to: ["default"]) {
+type CreatePersonPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  person: Person
+}
+type UpdatePersonPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  person: Person
+}
+type DeletePersonPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+}
+type RemoveExternalIdentityPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+}
+type SetIdentityPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  externalIdentity: ExternalIdentity
+}
+type GrantTenantAccessPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   tenantAssetPolicy: TenantAssetPolicy
 }
-type GrantGroupAccessPayload implements MutationPayload @scope(to: ["default"]) {
+type RevokeTenantAccessPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+}
+type GrantGroupAccessPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   groupAccessResult: GroupAccessResult
+}
+type SetAssetRequestablePayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+}
+type MergePersonsPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+}
+type InviteUserPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  person: Person
+}
+type SubmitOnboardingIdentitiesPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  onboardingRequest: OnboardingRequest
+}
+type ApproveOnboardingRequestPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  onboardingRequest: OnboardingRequest
+}
+type RejectOnboardingRequestPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  onboardingRequest: OnboardingRequest
 }
 
 extend type Query @scope(to: ["default"]) {
@@ -233,22 +276,22 @@ extend type Query @scope(to: ["default"]) {
 
 extend type Mutation @scope(to: ["default"]) {
   """Create a new person. Requires admin."""
-  createPerson(input: CreatePersonInput!): PersonPayload! @resolver
+  createPerson(input: CreatePersonInput!): CreatePersonPayload! @resolver
 
   """Update a person's display name and email. Requires admin."""
-  updatePerson(input: UpdatePersonInput!): PersonPayload! @resolver
+  updatePerson(input: UpdatePersonInput!): UpdatePersonPayload! @resolver
 
   """Delete a person and all their group memberships and external identities. Requires admin."""
-  deletePerson(personId: ID! @idOf(type: "Person")): VoidPayload! @resolver
+  deletePerson(personId: ID! @idOf(type: "Person")): DeletePersonPayload! @resolver
 
   """Remove a specific external identity from a person. Requires admin."""
-  removeExternalIdentity(identityId: ID! @idOf(type: "ExternalIdentity")): VoidPayload! @resolver
+  removeExternalIdentity(identityId: ID! @idOf(type: "ExternalIdentity")): RemoveExternalIdentityPayload! @resolver
 
   """
   Set or update an external identity for a person (github, asana, or any future provider).
   Requires admin.
   """
-  setIdentity(input: SetIdentityInput!): ExternalIdentityPayload! @resolver
+  setIdentity(input: SetIdentityInput!): SetIdentityPayload! @resolver
 
   """
   Grant a group access to a tenant. Requires OWNER on that TenantAsset.
@@ -257,7 +300,7 @@ extend type Mutation @scope(to: ["default"]) {
   grantTenantAccess(input: GrantTenantAccessInput!): GrantTenantAccessPayload! @resolver
 
   """Revoke a tenant access grant. Requires OWNER on that TenantAsset."""
-  revokeTenantAccess(input: RevokeTenantAccessInput!): VoidPayload! @resolver
+  revokeTenantAccess(input: RevokeTenantAccessInput!): RevokeTenantAccessPayload! @resolver
 
   """
   Grant a group access to multiple assets across any tenant in a single mutation.
@@ -270,7 +313,7 @@ extend type Mutation @scope(to: ["default"]) {
   Mark an external group requestable (true) or hidden (false) for self-service access requests.
   Requires EDITOR or higher on the external group's tenant.
   """
-  setAssetRequestable(assetId: ID!, requestable: Boolean!): VoidPayload! @resolver
+  setAssetRequestable(assetId: ID!, requestable: Boolean!): SetAssetRequestablePayload! @resolver
 
   """
   Merge two persons into one. All group memberships and external identities from
@@ -278,27 +321,27 @@ extend type Mutation @scope(to: ["default"]) {
   Use when you discover that two imported persons represent the same human.
   Requires EDITOR on the default tenant.
   """
-  mergePersons(targetPersonId: String!, sourcePersonId: String!): VoidPayload! @resolver
+  mergePersons(targetPersonId: String!, sourcePersonId: String!): MergePersonsPayload! @resolver
 
   """
   Invite a new user by email. Creates a Person record and sends a magic link
   to /onboard. Admin only.
   """
-  inviteUser(email: String!, displayName: String): PersonPayload! @resolver
+  inviteUser(email: String!, displayName: String): InviteUserPayload! @resolver
 
   """
   Submit the current user's external identities for admin review.
   Called from the /onboard page after clicking the magic link.
   """
-  submitOnboardingIdentities(input: SubmitOnboardingInput!): OnboardingRequestPayload! @resolver
+  submitOnboardingIdentities(input: SubmitOnboardingInput!): SubmitOnboardingIdentitiesPayload! @resolver
 
   """
   Approve a pending onboarding request. Sets identities on the person. Admin only.
   """
-  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
+  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): ApproveOnboardingRequestPayload! @resolver
 
   """
   Reject a pending onboarding request. Admin only.
   """
-  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
+  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): RejectOnboardingRequestPayload! @resolver
 }

@@ -60,17 +60,36 @@ input SetAsanaIdentityInput @scope(to: ["asana"]) {
   externalUsername: String!
 }
 
-type RegisterAsanaProjectPayload implements MutationPayload @scope(to: ["asana"]) {
+type RegisterAsanaProjectPayload @scope(to: ["asana"]) {
   userErrors: [UserError!]!
   asanaProject: AsanaProject
 }
-type CreateAsanaProjectMembershipPayload implements MutationPayload @scope(to: ["asana"]) {
+type CreateAsanaProjectMembershipPayload @scope(to: ["asana"]) {
   userErrors: [UserError!]!
   asanaProjectMembership: AsanaProjectMembership
 }
-type ImportAsanaIdentitiesPayload implements MutationPayload @scope(to: ["asana"]) {
+type DeleteAsanaProjectMembershipPayload @scope(to: ["asana"]) {
+  userErrors: [UserError!]!
+}
+type SetAsanaIdentityPayload @scope(to: ["asana", "default"]) {
+  userErrors: [UserError!]!
+  externalIdentity: ExternalIdentity
+}
+type ImportAsanaIdentitiesPayload @scope(to: ["asana"]) {
   userErrors: [UserError!]!
   importSummary: AsanaIdentityImportSummary
+}
+type PreviewAsanaAssetSyncPayload @scope(to: ["asana", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
+}
+type ImportAsanaAssetPayload @scope(to: ["asana", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
+}
+type SyncAsanaAssetPayload @scope(to: ["asana", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
 }
 
 extend type Query @scope(to: ["asana"]) {
@@ -92,13 +111,13 @@ extend type Mutation @scope(to: ["asana"]) {
   createAsanaProjectMembership(input: CreateAsanaProjectMembershipInput!): CreateAsanaProjectMembershipPayload! @resolver
 
   """Delete an Asana project membership."""
-  deleteAsanaProjectMembership(input: DeleteAsanaProjectMembershipInput!): VoidPayload! @resolver
+  deleteAsanaProjectMembership(input: DeleteAsanaProjectMembershipInput!): DeleteAsanaProjectMembershipPayload! @resolver
 
   """
   Register a single Asana identity mapping on behalf of a user.
   Requires TenantAsset(asana) EDITOR or higher.
   """
-  setAsanaIdentity(input: SetAsanaIdentityInput!): ExternalIdentityPayload! @resolver
+  setAsanaIdentity(input: SetAsanaIdentityInput!): SetAsanaIdentityPayload! @resolver
 
   """
   Import all Asana workspace members and match to ViaAccess users by email.
@@ -108,11 +127,11 @@ extend type Mutation @scope(to: ["asana"]) {
   importAsanaIdentities: ImportAsanaIdentitiesPayload! @resolver
 
   """Enqueue a dry-run preview for an Asana external group."""
-  previewAsanaAssetSync(externalGroupId: ID!): SyncJobPayload! @resolver
+  previewAsanaAssetSync(externalGroupId: ID!): PreviewAsanaAssetSyncPayload! @resolver
 
   """Seed Pulumi stack state from the live Asana resource."""
-  importAsanaAsset(externalGroupId: ID!): SyncJobPayload! @resolver
+  importAsanaAsset(externalGroupId: ID!): ImportAsanaAssetPayload! @resolver
 
   """Enqueue a reconciliation for an Asana external group."""
-  syncAsanaAsset(externalGroupId: ID!): SyncJobPayload! @resolver
+  syncAsanaAsset(externalGroupId: ID!): SyncAsanaAssetPayload! @resolver
 }

@@ -5,14 +5,14 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.VoidPayload
+import viaduct.api.grts.RevokeTenantAccessPayload
 
 @Resolver
 class RevokeTenantAccessResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.RevokeTenantAccess() {
-    override suspend fun resolve(ctx: Context): VoidPayload {
+    override suspend fun resolve(ctx: Context): RevokeTenantAccessPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val policyId = ctx.arguments.input.tenantAssetPolicyId.internalID
@@ -25,10 +25,9 @@ class RevokeTenantAccessResolver(
             ctx.requireTenantPermission(authService, tenantAsset.tenant_name, com.example.services.TenantPermission.OWNER)
 
             viaAccessService.deleteTenantAssetPolicy(ctx.authenticatedClient, policyId)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return RevokeTenantAccessPayload.Builder(ctx).userErrors(errors).build()
     }
 }

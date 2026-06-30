@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SyncJobPayload
+import viaduct.api.grts.PreviewAssetSyncPayload
 
 @Resolver
 class PreviewAssetSyncResolver(
@@ -18,7 +18,7 @@ class PreviewAssetSyncResolver(
     private val githubSyncExecutor: GitHubSyncExecutor?,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.PreviewAssetSync() {
-    override suspend fun resolve(ctx: Context): SyncJobPayload {
+    override suspend fun resolve(ctx: Context): PreviewAssetSyncPayload {
         var syncJob: viaduct.api.grts.SyncJob? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -33,10 +33,9 @@ class PreviewAssetSyncResolver(
             } else {
                 error("External group not found: $externalGroupId")
             }
-            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
+        return PreviewAssetSyncPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

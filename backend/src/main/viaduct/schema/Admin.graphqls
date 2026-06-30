@@ -81,7 +81,15 @@ type ImpersonationToken @scope(to: ["admin"]) {
   email: String
 }
 
-type ImpersonateUserPayload implements MutationPayload @scope(to: ["admin"]) {
+type ReconcileToExistingUserPayload @scope(to: ["admin"]) {
+  userErrors: [UserError!]!
+  providerUserView: ProviderUserView
+}
+type ReconcileToNewUserPayload @scope(to: ["admin"]) {
+  userErrors: [UserError!]!
+  providerUserView: ProviderUserView
+}
+type ImpersonateUserPayload @scope(to: ["admin"]) {
   userErrors: [UserError!]!
   impersonationToken: ImpersonationToken
 }
@@ -91,13 +99,13 @@ extend type Mutation @scope(to: ["admin"]) {
   Link a provider user to an existing ViaAccess account.
   Idempotent — safe to call if a link already exists (updates it).
   """
-  reconcileToExistingUser(input: ReconcileToExistingUserInput!): ProviderUserViewPayload! @resolver
+  reconcileToExistingUser(input: ReconcileToExistingUserInput!): ReconcileToExistingUserPayload! @resolver
 
   """
   Create a new ViaAccess account and link the provider user to it.
   The new user receives an invitation email via Supabase Auth.
   """
-  reconcileToNewUser(input: ReconcileToNewUserInput!): ProviderUserViewPayload! @resolver
+  reconcileToNewUser(input: ReconcileToNewUserInput!): ReconcileToNewUserPayload! @resolver
 
   """
   Generate a session token for another user for testing/impersonation.

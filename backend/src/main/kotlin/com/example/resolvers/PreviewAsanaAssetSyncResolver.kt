@@ -6,14 +6,14 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SyncJobPayload
+import viaduct.api.grts.PreviewAsanaAssetSyncPayload
 
 @Resolver
 class PreviewAsanaAssetSyncResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.PreviewAsanaAssetSync() {
-    override suspend fun resolve(ctx: Context): SyncJobPayload {
+    override suspend fun resolve(ctx: Context): PreviewAsanaAssetSyncPayload {
         var syncJob: viaduct.api.grts.SyncJob? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -25,10 +25,9 @@ class PreviewAsanaAssetSyncResolver(
                 ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "PREVIEW_ASSET"
             )
             syncJob = entity.toGrt(ctx)
-            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
+        return PreviewAsanaAssetSyncPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

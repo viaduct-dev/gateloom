@@ -33,10 +33,9 @@ class CreateGroupResolver(
                 .createdAt(groupEntity.created_at)
                 .updatedAt(groupEntity.updated_at)
                 .build()
-            return CreateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return CreateGroupPayload.Builder(ctx).userErrors(errors).build()
         }
+        return CreateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

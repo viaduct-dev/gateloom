@@ -29,10 +29,9 @@ class RegisterGitHubTeamResolver(
                 ctx.authenticatedClient, org, input.slug, input.name
             )
             gitHubTeam = team.toGrt(ctx, group)
-            return RegisterGitHubTeamPayload.Builder(ctx).userErrors(errors).gitHubTeam(gitHubTeam).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return RegisterGitHubTeamPayload.Builder(ctx).userErrors(errors).build()
         }
+        return RegisterGitHubTeamPayload.Builder(ctx).userErrors(errors).gitHubTeam(gitHubTeam).build()
     }
 }
