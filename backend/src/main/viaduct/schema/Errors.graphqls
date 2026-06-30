@@ -1,0 +1,18 @@
+"""Represents a user-facing error returned by a mutation."""
+type UserError @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
+  """Human-readable description of the error."""
+  message: String!
+  """Machine-readable error code."""
+  code: UserErrorCode!
+  """The input field path that caused this error, if applicable."""
+  field: String
+}
+
+"""Machine-readable error codes for mutation failures."""
+enum UserErrorCode @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
+  PERMISSION_DENIED
+  NOT_FOUND
+  VALIDATION_ERROR
+  ALREADY_EXISTS
+  INTERNAL_ERROR
+}

@@ -1,25 +1,33 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.ExternalIdentity
+import viaduct.api.grts.SetIdentityPayload
 
 @Resolver
 class SetIdentityResolver(
     private val viaAccessService: ViaAccessService,
 ) : MutationResolvers.SetIdentity() {
-    override suspend fun resolve(ctx: Context): ExternalIdentity {
-        require(ctx.isAdmin) { "Admin required" }
-        val input = ctx.arguments.input
-        val entity = viaAccessService.upsertExternalIdentity(
-            ctx.authenticatedClient,
-            personId = input.personId.internalID,
-            provider = input.provider,
-            externalUserId = input.externalUserId,
-            externalUsername = input.externalUsername,
-            verified = true
-        )
-        return entity.toGrt(ctx)
+    override suspend fun resolve(ctx: Context): SetIdentityPayload {
+        var externalIdentity: viaduct.api.grts.ExternalIdentity? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            require(ctx.isAdmin) { "Admin required" }
+            val input = ctx.arguments.input
+            val entity = viaAccessService.upsertExternalIdentity(
+                ctx.authenticatedClient,
+                personId = input.personId.internalID,
+                provider = input.provider,
+                externalUserId = input.externalUserId,
+                externalUsername = input.externalUsername,
+                verified = true
+            )
+            externalIdentity = entity.toGrt(ctx)
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+        }
+        return SetIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
     }
 }

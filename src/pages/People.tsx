@@ -29,13 +29,19 @@ const PENDING_ONBOARDING_REQUESTS = `
 
 const APPROVE_ONBOARDING = `
   mutation ApproveOnboardingRequest($id: ID!, $note: String) {
-    approveOnboardingRequest(id: $id, note: $note) { id status }
+    approveOnboardingRequest(id: $id, note: $note) {
+      userErrors { message code field }
+      onboardingRequest { id status }
+    }
   }
 `;
 
 const REJECT_ONBOARDING = `
   mutation RejectOnboardingRequest($id: ID!, $note: String) {
-    rejectOnboardingRequest(id: $id, note: $note) { id status }
+    rejectOnboardingRequest(id: $id, note: $note) {
+      userErrors { message code field }
+      onboardingRequest { id status }
+    }
   }
 `;
 
@@ -51,10 +57,8 @@ interface OnboardingRequest {
 const SET_IDENTITY = `
   mutation SetIdentity($input: SetIdentityInput!) {
     setIdentity(input: $input) {
-      id
-      provider
-      externalUserId
-      externalUsername
+      userErrors { message code field }
+      externalIdentity { id provider externalUserId externalUsername }
     }
   }
 `;
@@ -394,14 +398,14 @@ function PersonRow({
 
   const impersonate = useMutation({
     mutationFn: () =>
-      executeGraphQL<{ impersonateUser: { accessToken: string; userId: string; email?: string } }>(
+      executeGraphQL<{ impersonateUser: { impersonationToken: { accessToken: string; userId: string; email?: string } | null } }>(
         IMPERSONATE_USER, { personId: person.id }
       ),
     onSuccess: (data) => {
       startImpersonation({
-        accessToken: data.impersonateUser.accessToken,
-        userId: data.impersonateUser.userId,
-        displayName: person.displayName ?? person.email ?? data.impersonateUser.email ?? "Unknown",
+        accessToken: data.impersonateUser.impersonationToken!.accessToken,
+        userId: data.impersonateUser.impersonationToken!.userId,
+        displayName: person.displayName ?? person.email ?? data.impersonateUser.impersonationToken!.email ?? "Unknown",
       });
     },
   });

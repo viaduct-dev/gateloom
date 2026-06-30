@@ -59,17 +59,20 @@ function setupMocks(groups = GROUPS) {
     if (query.includes("GetPersons")) return Promise.resolve({ persons: PERSONS });
     if (query.includes("GetGitHubTeams")) return Promise.resolve({ githubTeams: GITHUB_TEAMS });
     if (query.includes("GetAsanaProjects")) return Promise.resolve({ asanaProjects: [] });
-    if (query.includes("CreateGroupViaAccess")) return Promise.resolve({ createGroup: { id: "grp-new", name: "New", status: "ACTIVE", createdAt: "2024-01-03" } });
-    if (query.includes("AddGroupMemberViaAccess")) return Promise.resolve({ addGroupMember: { id: "mem-2", person: { id: "per-2", displayName: "Bob", email: "bob@example.com" }, joinedAt: "2024-01-01" } });
-    if (query.includes("RemoveGroupMemberViaAccess")) return Promise.resolve({ removeGroupMember: true });
+    if (query.includes("CreateGroupViaAccess")) return Promise.resolve({ createGroup: { userErrors: [], group: { id: "grp-new", name: "New", status: "ACTIVE", createdAt: "2024-01-03" } } });
+    if (query.includes("AddGroupMemberViaAccess")) return Promise.resolve({ addGroupMember: { userErrors: [], groupMember: { id: "mem-2", person: { id: "per-2", displayName: "Bob", email: "bob@example.com" }, joinedAt: "2024-01-01" } } });
+    if (query.includes("RemoveGroupMemberViaAccess")) return Promise.resolve({ removeGroupMember: { userErrors: [] } });
     if (query.includes("CreateGitHubTeamMembership")) {
       return Promise.resolve({
         createGitHubTeamMembership: {
-          id: "mem-id-2",
-          groupId: (variables?.input as { groupId?: string } | undefined)?.groupId ?? "grp-1",
-          externalGroupId: "gh-2",
-          permission: "MEMBER",
-          syncStatus: "PENDING",
+          userErrors: [],
+          gitHubTeamMembership: {
+            id: "mem-id-2",
+            groupId: (variables?.input as { groupId?: string } | undefined)?.groupId ?? "grp-1",
+            externalGroupId: "gh-2",
+            permission: "MEMBER",
+            syncStatus: "PENDING",
+          },
         },
       });
     }

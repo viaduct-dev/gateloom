@@ -261,12 +261,12 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
-                    """mutation { setAssetRequestable(assetId: "$testAssetId", requestable: true) }"""))
+                    """mutation { setAssetRequestable(assetId: "$testAssetId", requestable: true) { userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContainJsonKey "data.setAssetRequestable"
-            body shouldContain "true"
+            objectMapper.readTree(body).get("data").get("setAssetRequestable").get("userErrors").size() shouldBe 0
         }
     }
 
@@ -296,15 +296,15 @@ class Phase4AccessRequestTest : FunSpec({
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
                         requestedPermission: "MEMBER"
-                    }) { id status requestedPermission requestedBy } }"""))
+                    }) { accessRequest { id status requestedPermission requestedBy } userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
-            body shouldContainJsonKey "data.requestGroupAccess.id"
+            body shouldContainJsonKey "data.requestGroupAccess.accessRequest.id"
             body shouldContain "PENDING"
             body shouldContain "MEMBER"
             accessRequestId = objectMapper.readTree(body)
-                .get("data").get("requestGroupAccess").get("id").asText()
+                .get("data").get("requestGroupAccess").get("accessRequest").get("id").asText()
             println("Created access request: $accessRequestId")
         }
     }
@@ -346,12 +346,13 @@ class Phase4AccessRequestTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
                     """mutation { approveAccessRequest(id: "$accessRequestId", note: "lgtm") {
-                        id status reviewerNote
+                        accessRequest { id status reviewerNote }
+                        userErrors { message code }
                     } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
-            body shouldContainJsonKey "data.approveAccessRequest.id"
+            body shouldContainJsonKey "data.approveAccessRequest.accessRequest.id"
             body shouldContain "APPROVED"
             body shouldContain "lgtm"
         }
@@ -364,11 +365,11 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
-                    """mutation { approveAccessRequest(id: "$accessRequestId") { id status } }"""))
+                    """mutation { approveAccessRequest(id: "$accessRequestId") { accessRequest { id status } userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
-            body shouldContainJsonKey "data.approveAccessRequest.id"
+            body shouldContainJsonKey "data.approveAccessRequest.accessRequest.id"
             body shouldContain "APPROVED"
         }
     }
@@ -387,13 +388,13 @@ class Phase4AccessRequestTest : FunSpec({
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
                         requestedPermission: "MAINTAINER"
-                    }) { id status } }"""))
+                    }) { accessRequest { id status } userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContain "PENDING"
             rejectRequestId = objectMapper.readTree(body)
-                .get("data").get("requestGroupAccess").get("id").asText()
+                .get("data").get("requestGroupAccess").get("accessRequest").get("id").asText()
         }
     }
 
@@ -405,7 +406,8 @@ class Phase4AccessRequestTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
                     """mutation { rejectAccessRequest(id: "$rejectRequestId", note: "not now") {
-                        id status reviewerNote
+                        accessRequest { id status reviewerNote }
+                        userErrors { message code }
                     } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
@@ -429,13 +431,13 @@ class Phase4AccessRequestTest : FunSpec({
                         assetId: "$testAssetId",
                         groupId: "${globalId("Group", testGroupId)}",
                         requestedPermission: "MEMBER"
-                    }) { id status } }"""))
+                    }) { accessRequest { id status } userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContain "PENDING"
             cancelRequestId = objectMapper.readTree(body)
-                .get("data").get("requestGroupAccess").get("id").asText()
+                .get("data").get("requestGroupAccess").get("accessRequest").get("id").asText()
         }
     }
 
@@ -446,7 +448,7 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $requesterToken")
                 setBody(gql(requesterToken,
-                    """mutation { cancelAccessRequest(id: "$cancelRequestId") { id status } }"""))
+                    """mutation { cancelAccessRequest(id: "$cancelRequestId") { accessRequest { id status } userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
@@ -460,10 +462,12 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
-                    """mutation { setAssetRequestable(assetId: "$testAssetId", requestable: false) }"""))
+                    """mutation { setAssetRequestable(assetId: "$testAssetId", requestable: false) { userErrors { message code } } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
-            resp.bodyAsText() shouldContain "false"
+            val body = resp.bodyAsText()
+            body shouldContainJsonKey "data.setAssetRequestable"
+            objectMapper.readTree(body).get("data").get("setAssetRequestable").get("userErrors").size() shouldBe 0
         }
     }
 

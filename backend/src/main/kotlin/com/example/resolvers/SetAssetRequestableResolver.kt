@@ -1,23 +1,30 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
+import viaduct.api.grts.SetAssetRequestablePayload
 
 @Resolver
 class SetAssetRequestableResolver(
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SetAssetRequestable() {
-    override suspend fun resolve(ctx: Context): Boolean {
-        val assetId = ctx.arguments.assetId
-        val requestable = ctx.arguments.requestable
+    override suspend fun resolve(ctx: Context): SetAssetRequestablePayload {
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            val assetId = ctx.arguments.assetId
+            val requestable = ctx.arguments.requestable
 
-        val group = ctx.authenticatedClient.getExternalGroupById(assetId)
-            ?: error("External group not found: $assetId")
+            val group = ctx.authenticatedClient.getExternalGroupById(assetId)
+                ?: error("External group not found: $assetId")
 
-        ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
-        ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
-        return requestable
+            ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
+            ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+        }
+        return SetAssetRequestablePayload.Builder(ctx).userErrors(errors).build()
     }
 }

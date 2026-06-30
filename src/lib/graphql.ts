@@ -168,6 +168,20 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
     throw PERMISSION_PATTERNS.test(message) ? new PermissionError(message) : new Error(message);
   }
 
+  // Check for mutation payload userErrors (mutation payload pattern)
+  if (result.data) {
+    for (const key of Object.keys(result.data as Record<string, unknown>)) {
+      const payload = (result.data as Record<string, unknown>)[key];
+      if (payload && typeof payload === "object" && Array.isArray((payload as Record<string, unknown>).userErrors)) {
+        const errs = (payload as Record<string, unknown>).userErrors as Array<{ message?: string; code?: string }>;
+        if (errs.length > 0) {
+          const message = errs[0].message ?? "Mutation failed";
+          throw errs[0].code === "PERMISSION_DENIED" ? new PermissionError(message) : new Error(message);
+        }
+      }
+    }
+  }
+
   debugLog("[GraphQL] Request succeeded");
   return result.data as T;
 }
@@ -186,7 +200,9 @@ export const SET_USER_ADMIN = `
     setUserAdmin(input: {
       userId: $userId
       isAdmin: $isAdmin
-    })
+    }) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -205,16 +221,17 @@ export const DELETE_USER = `
   mutation DeleteUser($userId: String!) {
     deleteUser(input: {
       userId: $userId
-    })
+    }) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const INVITE_USER = `
   mutation InviteUser($email: String!, $displayName: String) {
     inviteUser(email: $email, displayName: $displayName) {
-      id
-      email
-      displayName
+      userErrors { message code field }
+      person { id email displayName }
     }
   }
 `;
@@ -222,9 +239,8 @@ export const INVITE_USER = `
 export const IMPERSONATE_USER = `
   mutation ImpersonateUser($personId: ID!) {
     impersonateUser(personId: $personId) {
-      accessToken
-      userId
-      email
+      userErrors { message code field }
+      impersonationToken { accessToken userId email }
     }
   }
 `;
@@ -284,11 +300,8 @@ export const CREATE_GROUP = `
       name: $name
       description: $description
     }) {
-      id
-      name
-      description
-      createdBy
-      createdAt
+      userErrors { message code field }
+      group { id name description createdBy createdAt }
     }
   }
 `;
@@ -299,9 +312,8 @@ export const ADD_GROUP_MEMBER = `
       groupId: $groupId
       personId: $personId
     }) {
-      id
-      person { id }
-      joinedAt
+      userErrors { message code field }
+      groupMember { id person { id } joinedAt }
     }
   }
 `;
@@ -311,7 +323,9 @@ export const REMOVE_GROUP_MEMBER = `
     removeGroupMember(input: {
       groupId: $groupId
       personId: $personId
-    })
+    }) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -434,11 +448,8 @@ export const GET_PERSON_EXTERNAL_IDENTITIES = `
 export const CREATE_PERSON = `
   mutation CreatePerson($input: CreatePersonInput!) {
     createPerson(input: $input) {
-      id
-      displayName
-      email
-      authUserId
-      createdAt
+      userErrors { message code field }
+      person { id displayName email authUserId createdAt }
     }
   }
 `;
@@ -446,35 +457,33 @@ export const CREATE_PERSON = `
 export const UPDATE_PERSON = `
   mutation UpdatePerson($input: UpdatePersonInput!) {
     updatePerson(input: $input) {
-      id
-      displayName
-      email
-      authUserId
-      createdAt
+      userErrors { message code field }
+      person { id displayName email authUserId createdAt }
     }
   }
 `;
 
 export const DELETE_PERSON = `
   mutation DeletePerson($personId: ID!) {
-    deletePerson(personId: $personId)
+    deletePerson(personId: $personId) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const REMOVE_EXTERNAL_IDENTITY = `
   mutation RemoveExternalIdentity($identityId: ID!) {
-    removeExternalIdentity(identityId: $identityId)
+    removeExternalIdentity(identityId: $identityId) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const CREATE_GROUP_VIAACCESS = `
   mutation CreateGroupViaAccess($name: String!, $description: String) {
     createGroup(input: { name: $name, description: $description }) {
-      id
-      name
-      description
-      status
-      createdAt
+      userErrors { message code field }
+      group { id name description status createdAt }
     }
   }
 `;
@@ -482,16 +491,17 @@ export const CREATE_GROUP_VIAACCESS = `
 export const ADD_GROUP_MEMBER_VIAACCESS = `
   mutation AddGroupMemberViaAccess($groupId: ID!, $personId: ID!) {
     addGroupMember(input: { groupId: $groupId, personId: $personId }) {
-      id
-      person { id displayName email }
-      joinedAt
+      userErrors { message code field }
+      groupMember { id person { id displayName email } joinedAt }
     }
   }
 `;
 
 export const REMOVE_GROUP_MEMBER_VIAACCESS = `
   mutation RemoveGroupMemberViaAccess($groupId: ID!, $personId: ID!) {
-    removeGroupMember(input: { groupId: $groupId, personId: $personId })
+    removeGroupMember(input: { groupId: $groupId, personId: $personId }) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -507,15 +517,17 @@ export const MY_GROUPS = `
 
 export const DELETE_GROUP = `
   mutation DeleteGroup($groupId: ID!) {
-    deleteGroup(groupId: $groupId)
+    deleteGroup(groupId: $groupId) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const ARCHIVE_GROUP = `
   mutation ArchiveGroup($groupId: ID!) {
     archiveGroup(input: { groupId: $groupId }) {
-      id
-      status
+      userErrors { message code field }
+      group { id status }
     }
   }
 `;
@@ -549,9 +561,8 @@ export const GET_PENDING_IMPORT_REQUESTS = `
 export const SUBMIT_IMPORT_REQUEST = `
   mutation SubmitImportRequest($input: SubmitImportRequestInput!) {
     submitImportRequest(input: $input) {
-      id
-      status
-      requestedAt
+      userErrors { message code field }
+      importRequest { id status requestedAt }
     }
   }
 `;
@@ -559,11 +570,8 @@ export const SUBMIT_IMPORT_REQUEST = `
 export const APPROVE_IMPORT_REQUEST = `
   mutation ApproveImportRequest($id: ID!, $note: String) {
     approveImportRequest(id: $id, note: $note) {
-      id
-      status
-      reviewedAt
-      resultImported
-      resultAlreadyMember
+      userErrors { message code field }
+      importRequest { id status reviewedAt resultImported resultAlreadyMember }
     }
   }
 `;
@@ -571,9 +579,8 @@ export const APPROVE_IMPORT_REQUEST = `
 export const REJECT_IMPORT_REQUEST = `
   mutation RejectImportRequest($id: ID!, $note: String) {
     rejectImportRequest(id: $id, note: $note) {
-      id
-      status
-      reviewedAt
+      userErrors { message code field }
+      importRequest { id status reviewedAt }
     }
   }
 `;
@@ -610,11 +617,8 @@ export const GET_GITHUB_TEAM_ASSETS = `
 export const REGISTER_GITHUB_TEAM = `
   mutation RegisterGitHubTeam($input: RegisterGitHubTeamInput!) {
     registerGitHubTeam(input: $input) {
-      id
-      name
-      org
-      slug
-      createdAt
+      userErrors { message code field }
+      gitHubTeam { id name org slug createdAt }
     }
   }
 `;
@@ -622,10 +626,8 @@ export const REGISTER_GITHUB_TEAM = `
 export const IMPORT_PROVIDER_IDENTITIES = `
   mutation ImportProviderIdentities {
     importProviderIdentities {
-      imported
-      alreadyMapped
-      unmatched
-      unmatchedUsernames
+      userErrors { message code field }
+      importSummary { imported alreadyMapped unmatched unmatchedUsernames }
     }
   }
 `;
@@ -633,9 +635,8 @@ export const IMPORT_PROVIDER_IDENTITIES = `
 export const IMPORT_GITHUB_TEAM = `
   mutation ImportGitHubTeam($input: ImportGitHubTeamInput!) {
     importGitHubTeam(input: $input) {
-      groupId
-      imported
-      alreadyMember
+      userErrors { message code field }
+      teamImportSummary { groupId imported alreadyMember }
     }
   }
 `;
@@ -723,18 +724,17 @@ export const GET_GITHUB_TEAMS_WITH_MEMBERSHIPS = `
 export const CREATE_GITHUB_TEAM_MEMBERSHIP = `
   mutation CreateGitHubTeamMembership($input: CreateGitHubTeamMembershipInput!) {
     createGitHubTeamMembership(input: $input) {
-      id
-      groupId
-      externalGroupId
-      permission
-      syncStatus
+      userErrors { message code field }
+      gitHubTeamMembership { id groupId externalGroupId permission syncStatus }
     }
   }
 `;
 
 export const DELETE_GITHUB_TEAM_MEMBERSHIP = `
   mutation DeleteGitHubTeamMembership($input: DeleteGitHubTeamMembershipInput!) {
-    deleteGitHubTeamMembership(input: $input)
+    deleteGitHubTeamMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -756,9 +756,8 @@ export const GET_AVAILABLE_GITHUB_ORGS = `
 export const REGISTER_GITHUB_ORG = `
   mutation RegisterGitHubOrg($input: RegisterGitHubOrgInput!) {
     registerGitHubOrg(input: $input) {
-      id
-      name
-      org
+      userErrors { message code field }
+      gitHubOrg { id name org }
     }
   }
 `;
@@ -784,63 +783,59 @@ export const GET_GITHUB_ORGS_WITH_MEMBERSHIPS = `
 export const CREATE_GITHUB_ORG_MEMBERSHIP = `
   mutation CreateGitHubOrgMembership($input: CreateGitHubOrgMembershipInput!) {
     createGitHubOrgMembership(input: $input) {
-      id
-      groupId
-      externalGroupId
-      permission
-      syncStatus
+      userErrors { message code field }
+      gitHubOrgMembership { id groupId externalGroupId permission syncStatus }
     }
   }
 `;
 
 export const DELETE_GITHUB_ORG_MEMBERSHIP = `
   mutation DeleteGitHubOrgMembership($input: DeleteGitHubOrgMembershipInput!) {
-    deleteGitHubOrgMembership(input: $input)
+    deleteGitHubOrgMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const CREATE_ASANA_PROJECT_MEMBERSHIP = `
   mutation CreateAsanaProjectMembership($input: CreateAsanaProjectMembershipInput!) {
     createAsanaProjectMembership(input: $input) {
-      id
-      groupId
-      externalGroupId
-      permission
-      syncStatus
+      userErrors { message code field }
+      asanaProjectMembership { id groupId externalGroupId permission syncStatus }
     }
   }
 `;
 
 export const DELETE_ASANA_PROJECT_MEMBERSHIP = `
   mutation DeleteAsanaProjectMembership($input: DeleteAsanaProjectMembershipInput!) {
-    deleteAsanaProjectMembership(input: $input)
+    deleteAsanaProjectMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const UPDATE_GROUP = `
   mutation UpdateGroup($input: UpdateGroupInput!) {
     updateGroup(input: $input) {
-      id
-      name
-      description
-      status
-      createdAt
-      updatedAt
+      userErrors { message code field }
+      group { id name description status createdAt updatedAt }
     }
   }
 `;
 
 export const CLEAR_GROUP = `
   mutation ClearGroup($groupId: ID!) {
-    clearGroup(groupId: $groupId)
+    clearGroup(groupId: $groupId) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const SYNC_EXTERNAL_GROUP = `
   mutation SyncExternalGroup($externalGroupId: ID!) {
     syncAsset(externalGroupId: $externalGroupId) {
-      id
-      status
+      userErrors { message code field }
+      syncJob { id status }
     }
   }
 `;
@@ -912,9 +907,8 @@ export const GET_PENDING_ACCESS_REQUESTS = `
 export const REQUEST_GROUP_ACCESS = `
   mutation RequestGroupAccess($input: RequestGroupAccessInput!) {
     requestGroupAccess(input: $input) {
-      id
-      status
-      requestedAt
+      userErrors { message code field }
+      accessRequest { id status requestedAt }
     }
   }
 `;
@@ -922,10 +916,8 @@ export const REQUEST_GROUP_ACCESS = `
 export const APPROVE_ACCESS_REQUEST = `
   mutation ApproveAccessRequest($id: ID!, $note: String) {
     approveAccessRequest(id: $id, note: $note) {
-      id
-      status
-      reviewedAt
-      reviewerNote
+      userErrors { message code field }
+      accessRequest { id status reviewedAt reviewerNote }
     }
   }
 `;
@@ -933,17 +925,17 @@ export const APPROVE_ACCESS_REQUEST = `
 export const REJECT_ACCESS_REQUEST = `
   mutation RejectAccessRequest($id: ID!, $note: String) {
     rejectAccessRequest(id: $id, note: $note) {
-      id
-      status
-      reviewedAt
-      reviewerNote
+      userErrors { message code field }
+      accessRequest { id status reviewedAt reviewerNote }
     }
   }
 `;
 
 export const SET_ASSET_REQUESTABLE = `
   mutation SetAssetRequestable($assetId: ID!, $requestable: Boolean!) {
-    setAssetRequestable(assetId: $assetId, requestable: $requestable)
+    setAssetRequestable(assetId: $assetId, requestable: $requestable) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -968,25 +960,36 @@ export const GET_DISCORD_GUILDS = `
 
 export const REGISTER_DISCORD_SERVER = `
   mutation RegisterDiscordServer($input: RegisterDiscordServerInput!) {
-    registerDiscordServer(input: $input) { id name guildId createdAt }
+    registerDiscordServer(input: $input) {
+      userErrors { message code field }
+      discordServer { id name guildId createdAt }
+    }
   }
 `;
 
 export const CREATE_DISCORD_SERVER_MEMBERSHIP = `
   mutation CreateDiscordServerMembership($input: CreateDiscordServerMembershipInput!) {
-    createDiscordServerMembership(input: $input) { id groupId externalGroupId syncStatus }
+    createDiscordServerMembership(input: $input) {
+      userErrors { message code field }
+      discordServerMembership { id groupId externalGroupId syncStatus }
+    }
   }
 `;
 
 export const DELETE_DISCORD_SERVER_MEMBERSHIP = `
   mutation DeleteDiscordServerMembership($input: DeleteDiscordServerMembershipInput!) {
-    deleteDiscordServerMembership(input: $input)
+    deleteDiscordServerMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const SYNC_DISCORD_SERVER = `
   mutation SyncDiscordServer($externalGroupId: ID!) {
-    syncDiscordServer(externalGroupId: $externalGroupId) { id status }
+    syncDiscordServer(externalGroupId: $externalGroupId) {
+      userErrors { message code field }
+      syncJob { id status }
+    }
   }
 `;
 
@@ -999,28 +1002,34 @@ export const GET_DISCORD_ROLES_FOR_SERVER = `
 export const REGISTER_DISCORD_SERVER_ROLE = `
   mutation RegisterDiscordServerRole($input: RegisterDiscordServerRoleInput!) {
     registerDiscordServerRole(input: $input) {
-      id name roleId serverId createdAt
+      userErrors { message code field }
+      discordServerRole { id name roleId serverId createdAt }
     }
   }
 `;
 
 export const UNREGISTER_DISCORD_SERVER_ROLE = `
   mutation UnregisterDiscordServerRole($id: ID!) {
-    unregisterDiscordServerRole(id: $id)
+    unregisterDiscordServerRole(id: $id) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
   mutation CreateDiscordServerRoleMembership($input: CreateDiscordServerRoleMembershipInput!) {
     createDiscordServerRoleMembership(input: $input) {
-      id groupId externalGroupId syncStatus
+      userErrors { message code field }
+      discordServerRoleMembership { id groupId externalGroupId syncStatus }
     }
   }
 `;
 
 export const DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP = `
   mutation DeleteDiscordServerRoleMembership($input: DeleteDiscordServerRoleMembershipInput!) {
-    deleteDiscordServerRoleMembership(input: $input)
+    deleteDiscordServerRoleMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
@@ -1039,24 +1048,35 @@ export const GET_GOOGLE_WORKSPACES = `
 
 export const REGISTER_GOOGLE_WORKSPACE = `
   mutation RegisterGoogleWorkspace($input: RegisterGoogleWorkspaceInput!) {
-    registerGoogleWorkspace(input: $input) { id name domain createdAt }
+    registerGoogleWorkspace(input: $input) {
+      userErrors { message code field }
+      googleWorkspace { id name domain createdAt }
+    }
   }
 `;
 
 export const CREATE_GOOGLE_WORKSPACE_MEMBERSHIP = `
   mutation CreateGoogleWorkspaceMembership($input: CreateGoogleWorkspaceMembershipInput!) {
-    createGoogleWorkspaceMembership(input: $input) { id groupId externalGroupId syncStatus }
+    createGoogleWorkspaceMembership(input: $input) {
+      userErrors { message code field }
+      googleWorkspaceMembership { id groupId externalGroupId syncStatus }
+    }
   }
 `;
 
 export const DELETE_GOOGLE_WORKSPACE_MEMBERSHIP = `
   mutation DeleteGoogleWorkspaceMembership($input: DeleteGoogleWorkspaceMembershipInput!) {
-    deleteGoogleWorkspaceMembership(input: $input)
+    deleteGoogleWorkspaceMembership(input: $input) {
+      userErrors { message code field }
+    }
   }
 `;
 
 export const SYNC_GOOGLE_WORKSPACE = `
   mutation SyncGoogleWorkspace($externalGroupId: ID!) {
-    syncGoogleWorkspace(externalGroupId: $externalGroupId) { id status }
+    syncGoogleWorkspace(externalGroupId: $externalGroupId) {
+      userErrors { message code field }
+      syncJob { id status }
+    }
   }
 `;

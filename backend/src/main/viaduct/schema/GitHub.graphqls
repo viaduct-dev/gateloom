@@ -136,6 +136,57 @@ input SetExternalIdentityInput @scope(to: ["github"]) {
   externalUsername: String!
 }
 
+type RegisterGitHubTeamPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  gitHubTeam: GitHubTeam
+}
+type RegisterGitHubOrgPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  gitHubOrg: GitHubOrg
+}
+type CreateGitHubTeamMembershipPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  gitHubTeamMembership: GitHubTeamMembership
+}
+type DeleteGitHubTeamMembershipPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+}
+type CreateGitHubOrgMembershipPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  gitHubOrgMembership: GitHubOrgMembership
+}
+type DeleteGitHubOrgMembershipPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+}
+type SetExternalIdentityPayload @scope(to: ["github", "default"]) {
+  userErrors: [UserError!]!
+  externalIdentity: ExternalIdentity
+}
+type ImportProviderIdentitiesPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  importSummary: IdentityImportSummary
+}
+type PreviewAssetSyncPayload @scope(to: ["github", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
+}
+type ImportAssetPayload @scope(to: ["github", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
+}
+type SyncAssetPayload @scope(to: ["github", "default"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
+}
+type ImportGitHubTeamPayload @scope(to: ["github"]) {
+  userErrors: [UserError!]!
+  teamImportSummary: TeamImportSummary
+}
+type DirectImportTeamPayload @scope(to: ["github", "default"]) {
+  userErrors: [UserError!]!
+  group: Group
+}
+
 extend type Query @scope(to: ["github"]) {
   """List all registered GitHub teams."""
   githubTeams: [GitHubTeam!]! @resolver
@@ -155,65 +206,65 @@ extend type Query @scope(to: ["github"]) {
 
 extend type Mutation @scope(to: ["github"]) {
   """Register a GitHub team. Requires TenantAsset(github) EDITOR or higher."""
-  registerGitHubTeam(input: RegisterGitHubTeamInput!): GitHubTeam! @resolver
+  registerGitHubTeam(input: RegisterGitHubTeamInput!): RegisterGitHubTeamPayload! @resolver
 
   """Register a GitHub org. Requires TenantAsset(github) EDITOR or higher."""
-  registerGitHubOrg(input: RegisterGitHubOrgInput!): GitHubOrg! @resolver
+  registerGitHubOrg(input: RegisterGitHubOrgInput!): RegisterGitHubOrgPayload! @resolver
 
   """Create a membership granting a group membership in a GitHub team."""
-  createGitHubTeamMembership(input: CreateGitHubTeamMembershipInput!): GitHubTeamMembership! @resolver
+  createGitHubTeamMembership(input: CreateGitHubTeamMembershipInput!): CreateGitHubTeamMembershipPayload! @resolver
 
   """Delete a GitHub team membership."""
-  deleteGitHubTeamMembership(input: DeleteGitHubTeamMembershipInput!): Boolean! @resolver
+  deleteGitHubTeamMembership(input: DeleteGitHubTeamMembershipInput!): DeleteGitHubTeamMembershipPayload! @resolver
 
   """Create a membership granting a group membership in a GitHub org."""
-  createGitHubOrgMembership(input: CreateGitHubOrgMembershipInput!): GitHubOrgMembership! @resolver
+  createGitHubOrgMembership(input: CreateGitHubOrgMembershipInput!): CreateGitHubOrgMembershipPayload! @resolver
 
   """Delete a GitHub org membership."""
-  deleteGitHubOrgMembership(input: DeleteGitHubOrgMembershipInput!): Boolean! @resolver
+  deleteGitHubOrgMembership(input: DeleteGitHubOrgMembershipInput!): DeleteGitHubOrgMembershipPayload! @resolver
 
   """
   Register a single GitHub identity mapping on behalf of a user.
   verifiedAt is not set until confirmed by a reconcile.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  setExternalIdentity(input: SetExternalIdentityInput!): ExternalIdentity! @resolver
+  setExternalIdentity(input: SetExternalIdentityInput!): SetExternalIdentityPayload! @resolver
 
   """
   Import all GitHub org members and match to ViaAccess users by email.
   Idempotent — safe to re-run. Sets verifiedAt on created mappings.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  importProviderIdentities: IdentityImportSummary! @resolver
+  importProviderIdentities: ImportProviderIdentitiesPayload! @resolver
 
   """
   Enqueue a dry-run preview for a GitHub external group.
   Poll syncJob(id) for the plan result once SUCCEEDED.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  previewAssetSync(externalGroupId: ID!): SyncJob! @resolver
+  previewAssetSync(externalGroupId: ID!): PreviewAssetSyncPayload! @resolver
 
   """
   Seed Pulumi stack state from the live GitHub resource.
   Must be run before the first reconciliation on a pre-existing external group.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  importAsset(externalGroupId: ID!): SyncJob! @resolver
+  importAsset(externalGroupId: ID!): ImportAssetPayload! @resolver
 
   """Enqueue a reconciliation for a GitHub external group."""
-  syncAsset(externalGroupId: ID!): SyncJob! @resolver
+  syncAsset(externalGroupId: ID!): SyncAssetPayload! @resolver
 
   """
   Import all members of a GitHub team into a ViaAccess group.
   Creates Person records and GitHub identity mappings for any new members.
   Idempotent — safe to re-run. Requires TenantAsset(github) EDITOR or higher.
   """
-  importGitHubTeam(input: ImportGitHubTeamInput!): TeamImportSummary! @resolver
+  importGitHubTeam(input: ImportGitHubTeamInput!): ImportGitHubTeamPayload! @resolver
 
   """
   Directly import a GitHub team as a ViaAccess group — no approval required.
   Registers the external group, creates the ViaAccess group, and links them.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  directImportTeam(input: DirectImportTeamInput!): Group! @resolver
+  directImportTeam(input: DirectImportTeamInput!): DirectImportTeamPayload! @resolver
 }

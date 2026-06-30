@@ -46,6 +46,23 @@ input RequestGroupAccessInput @scope(to: ["default"]) {
 }
 
 
+type RequestGroupAccessPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  accessRequest: AccessRequest
+}
+type ApproveAccessRequestPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  accessRequest: AccessRequest
+}
+type RejectAccessRequestPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  accessRequest: AccessRequest
+}
+type CancelAccessRequestPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  accessRequest: AccessRequest
+}
+
 extend type Query @scope(to: ["default"]) {
   """
   Discover assets available for self-service access requests.
@@ -67,23 +84,23 @@ extend type Mutation @scope(to: ["default"]) {
   Submit a self-service access request for a group on a requestable asset.
   Caller must have at least REQUESTER on the asset's tenant.
   """
-  requestGroupAccess(input: RequestGroupAccessInput!): AccessRequest! @resolver
+  requestGroupAccess(input: RequestGroupAccessInput!): RequestGroupAccessPayload! @resolver
 
   """
   Approve a pending access request. Creates/updates the live policy and enqueues RECONCILE_ASSET.
   Requires TenantAsset(tenantName) EDITOR or higher.
   """
-  approveAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): AccessRequest! @resolver
+  approveAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): ApproveAccessRequestPayload! @resolver
 
   """
   Reject a pending access request. Never touches live policy state.
   Requires TenantAsset(tenantName) EDITOR or higher.
   """
-  rejectAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): AccessRequest! @resolver
+  rejectAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): RejectAccessRequestPayload! @resolver
 
   """
   Cancel a pending access request.
   Allowed by the original requester or a tenant EDITOR/OWNER.
   """
-  cancelAccessRequest(id: ID! @idOf(type: "AccessRequest")): AccessRequest! @resolver
+  cancelAccessRequest(id: ID! @idOf(type: "AccessRequest")): CancelAccessRequestPayload! @resolver
 }

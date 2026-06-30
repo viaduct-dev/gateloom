@@ -1,9 +1,10 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AuthService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.AuthSession
+import viaduct.api.grts.SignUpPayload
 import viaduct.api.grts.AuthUser
 
 /**
@@ -15,20 +16,27 @@ import viaduct.api.grts.AuthUser
 class SignUpResolver(
     private val authService: AuthService
 ) : MutationResolvers.SignUp() {
-    override suspend fun resolve(ctx: Context): AuthSession {
-        val input = ctx.arguments.input
-        val response = authService.signUp(input.email, input.password)
+    override suspend fun resolve(ctx: Context): SignUpPayload {
+        var session: viaduct.api.grts.AuthSession? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            val input = ctx.arguments.input
+            val response = authService.signUp(input.email, input.password)
 
-        val user = AuthUser.Builder(ctx)
-            .id(response.user.id)
-            .email(response.user.email ?: "")
-            .build()
+            val user = AuthUser.Builder(ctx)
+                .id(response.user.id)
+                .email(response.user.email ?: "")
+                .build()
 
-        return AuthSession.Builder(ctx)
-            .accessToken(response.accessToken)
-            .refreshToken(response.refreshToken)
-            .expiresIn(response.expiresIn)
-            .user(user)
-            .build()
+            session = viaduct.api.grts.AuthSession.Builder(ctx)
+                .accessToken(response.accessToken)
+                .refreshToken(response.refreshToken)
+                .expiresIn(response.expiresIn)
+                .user(user)
+                .build()
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+        }
+        return SignUpPayload.Builder(ctx).userErrors(errors).session(session).build()
     }
 }

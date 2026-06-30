@@ -15,7 +15,7 @@ const mockExecuteGraphQL = vi.mocked(graphql.executeGraphQL);
 beforeEach(() => {
   mockExecuteGraphQL.mockReset();
   mockExecuteGraphQL.mockResolvedValue({
-    inviteUser: { id: "person-1", email: "rusty@example.com", displayName: "Rusty Phillips" },
+    inviteUser: { userErrors: [], person: { id: "person-1", email: "rusty@example.com", displayName: "Rusty Phillips" } },
   });
 });
 

@@ -61,19 +61,19 @@ function setupMocks() {
     if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
     if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
     if (query.includes("GetDiscordRoles")) return Promise.resolve({ discordRoles: [] });
-    if (query.includes("SyncExternalGroup")) return Promise.resolve({ syncExternalGroup: { id: "gh-team-1" } });
-    if (query.includes("SyncDiscordServer")) return Promise.resolve({ syncDiscordServer: { id: "sync-1", status: "PENDING" } });
+    if (query.includes("SyncExternalGroup")) return Promise.resolve({ syncAsset: { userErrors: [], syncJob: { id: "gh-team-1", status: "PENDING" } } });
+    if (query.includes("SyncDiscordServer")) return Promise.resolve({ syncDiscordServer: { userErrors: [], syncJob: { id: "sync-1", status: "PENDING" } } });
     if (query.includes("CreateGitHubTeamMembership")) return Promise.resolve({
-      createGitHubTeamMembership: { id: "ms-new", groupId: "grp-2", externalGroupId: "gh-team-1", permission: "MEMBER", syncStatus: "PENDING" },
+      createGitHubTeamMembership: { userErrors: [], gitHubTeamMembership: { id: "ms-new", groupId: "grp-2", externalGroupId: "gh-team-1", permission: "MEMBER", syncStatus: "PENDING" } },
     });
-    if (query.includes("DeleteGitHubTeamMembership")) return Promise.resolve({ deleteGitHubTeamMembership: true });
+    if (query.includes("DeleteGitHubTeamMembership")) return Promise.resolve({ deleteGitHubTeamMembership: { userErrors: [] } });
     if (query.includes("CreateDiscordServerMembership")) return Promise.resolve({
-      createDiscordServerMembership: { id: "ms-d1", groupId: "grp-1", externalGroupId: "ds-1", syncStatus: "PENDING" },
+      createDiscordServerMembership: { userErrors: [], discordServerMembership: { id: "ms-d1", groupId: "grp-1", externalGroupId: "ds-1", syncStatus: "PENDING" } },
     });
     if (query.includes("CreateDiscordRolePolicy")) return Promise.resolve({
-      createDiscordRolePolicy: { id: "rp-1", groupId: "grp-1", externalGroupId: "ds-1", roleId: "role-1", roleName: "Admin", syncStatus: "PENDING" },
+      createDiscordRolePolicy: { userErrors: [], discordServerRoleMembership: { id: "rp-1", groupId: "grp-1", externalGroupId: "ds-1", roleId: "role-1", roleName: "Admin", syncStatus: "PENDING" } },
     });
-    if (query.includes("DeleteDiscordRolePolicy")) return Promise.resolve({ deleteDiscordRolePolicy: true });
+    if (query.includes("DeleteDiscordRolePolicy")) return Promise.resolve({ deleteDiscordRolePolicy: { userErrors: [] } });
     return Promise.resolve({});
   });
 }

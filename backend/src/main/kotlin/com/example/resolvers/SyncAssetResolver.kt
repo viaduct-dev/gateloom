@@ -1,5 +1,6 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
@@ -9,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SyncJob
+import viaduct.api.grts.SyncAssetPayload
 
 @Resolver
 class SyncAssetResolver(
@@ -17,22 +18,29 @@ class SyncAssetResolver(
     private val githubSyncExecutor: GitHubSyncExecutor?,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SyncAsset() {
-    override suspend fun resolve(ctx: Context): SyncJob {
-        ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
-        val externalGroupId = decodeGlobalId(ctx.arguments.externalGroupId)
+    override suspend fun resolve(ctx: Context): SyncAssetPayload {
+        var syncJob: viaduct.api.grts.SyncJob? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            ctx.requireTenantPermission(authService, "github", TenantPermission.EDITOR)
+            val externalGroupId = decodeGlobalId(ctx.arguments.externalGroupId)
 
-        val teamPair = viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient).firstOrNull { it.first.id == externalGroupId }
-        if (teamPair != null) {
-            val (group, team) = teamPair
-            val job = viaAccessService.createSyncJob(ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "RECONCILE_ASSET")
-            if (githubSyncExecutor != null) {
-                CoroutineScope(Dispatchers.IO).launch {
-                    githubSyncExecutor.executeTeamSync(ctx.authenticatedClient, job, team.slug)
+            val teamPair = viaAccessService.getGitHubTeamGroups(ctx.authenticatedClient).firstOrNull { it.first.id == externalGroupId }
+            if (teamPair != null) {
+                val (group, team) = teamPair
+                val job = viaAccessService.createSyncJob(ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "RECONCILE_ASSET")
+                if (githubSyncExecutor != null) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        githubSyncExecutor.executeTeamSync(ctx.authenticatedClient, job, team.slug)
+                    }
                 }
+                syncJob = job.toGrt(ctx)
+            } else {
+                error("External group not found: $externalGroupId")
             }
-            return job.toGrt(ctx)
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
         }
-
-        error("External group not found: $externalGroupId")
+        return SyncAssetPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

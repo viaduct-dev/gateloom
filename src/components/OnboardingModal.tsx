@@ -5,9 +5,8 @@ import { executeGraphQL } from "@/lib/graphql";
 const INVITE_USER = `
   mutation InviteUser($email: String!, $displayName: String) {
     inviteUser(email: $email, displayName: $displayName) {
-      id
-      displayName
-      email
+      userErrors { message code field }
+      person { id displayName email }
     }
   }
 `;
@@ -24,7 +23,7 @@ export default function OnboardingModal({ open, onClose }: OnboardingModalProps)
   const [done, setDone] = useState(false);
 
   const invite = useMutation({
-    mutationFn: () => executeGraphQL<{ inviteUser: { id: string; email?: string } }>(INVITE_USER, {
+    mutationFn: () => executeGraphQL<{ inviteUser: { person: { id: string; email?: string } | null } }>(INVITE_USER, {
       email: email.trim(),
       displayName: displayName.trim() || undefined,
     }),

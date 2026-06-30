@@ -7,8 +7,8 @@ import { getSupabase } from "@/integrations/supabase/client";
 const SUBMIT_ONBOARDING = `
   mutation SubmitOnboardingIdentities($input: SubmitOnboardingInput!) {
     submitOnboardingIdentities(input: $input) {
-      id
-      status
+      userErrors { message code field }
+      onboardingRequest { id status }
     }
   }
 `;
