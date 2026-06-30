@@ -23,10 +23,10 @@ import io.ktor.server.engine.*
 import org.crac.Core
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.api.bootstrap.ViaductTenantAPIBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleBootstrapper
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.runtime.SchemaConfiguration
-import viaduct.service.runtime.StandardViaduct
+import viaduct.service.ViaductBuilder
 
 private val logger = org.slf4j.LoggerFactory.getLogger("CracMain")
 
@@ -123,12 +123,8 @@ fun main() {
 
     val viaAccessService = koin.get<ViaAccessService>()
 
-    val viaduct = StandardViaduct.Builder()
-        .withTenantAPIBootstrapperBuilder(
-            ViaductTenantAPIBootstrapper.Builder()
-                .tenantPackagePrefix("com.example")
-                .tenantCodeInjector(cracInjector)
-        )
+    val viaduct = ViaductBuilder()
+        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
         .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
         .withCheckerExecutorFactoryCreator { _ ->
             object : CheckerExecutorFactory {
