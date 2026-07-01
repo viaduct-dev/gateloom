@@ -39,7 +39,7 @@ CREATE POLICY "Admins can manage github team assets"
 -- GitHub repo policies
 -- group_id is denormalized from policies parent to enable UNIQUE(asset_id, group_id)
 CREATE TABLE IF NOT EXISTS public.github_repo_policies (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     asset_id UUID NOT NULL REFERENCES public.assets(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL
@@ -67,7 +67,7 @@ CREATE POLICY "Admins can manage github repo policies"
 
 -- GitHub team policies
 CREATE TABLE IF NOT EXISTS public.github_team_policies (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     asset_id UUID NOT NULL REFERENCES public.assets(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL
