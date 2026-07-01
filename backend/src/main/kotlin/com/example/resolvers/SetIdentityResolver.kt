@@ -4,13 +4,13 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SetIdentityPayload
+import viaduct.api.grts.ExternalIdentityPayload
 
 @Resolver
 class SetIdentityResolver(
     private val viaAccessService: ViaAccessService,
 ) : MutationResolvers.SetIdentity() {
-    override suspend fun resolve(ctx: Context): SetIdentityPayload {
+    override suspend fun resolve(ctx: Context): ExternalIdentityPayload {
         var externalIdentity: viaduct.api.grts.ExternalIdentity? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -28,6 +28,6 @@ class SetIdentityResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SetIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
+        return ExternalIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
     }
 }

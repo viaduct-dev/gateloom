@@ -4,7 +4,7 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AuthService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SignUpPayload
+import viaduct.api.grts.AuthSessionPayload
 import viaduct.api.grts.AuthUser
 
 /**
@@ -16,7 +16,7 @@ import viaduct.api.grts.AuthUser
 class SignUpResolver(
     private val authService: AuthService
 ) : MutationResolvers.SignUp() {
-    override suspend fun resolve(ctx: Context): SignUpPayload {
+    override suspend fun resolve(ctx: Context): AuthSessionPayload {
         var session: viaduct.api.grts.AuthSession? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -37,6 +37,6 @@ class SignUpResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SignUpPayload.Builder(ctx).userErrors(errors).session(session).build()
+        return AuthSessionPayload.Builder(ctx).userErrors(errors).session(session).build()
     }
 }

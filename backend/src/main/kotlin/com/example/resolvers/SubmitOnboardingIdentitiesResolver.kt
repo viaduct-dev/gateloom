@@ -4,13 +4,13 @@ import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SubmitOnboardingIdentitiesPayload
+import viaduct.api.grts.OnboardingRequestPayload
 
 @Resolver
 class SubmitOnboardingIdentitiesResolver(
     private val serviceClient: AuthenticatedSupabaseClient?,
 ) : MutationResolvers.SubmitOnboardingIdentities() {
-    override suspend fun resolve(ctx: Context): SubmitOnboardingIdentitiesPayload {
+    override suspend fun resolve(ctx: Context): OnboardingRequestPayload {
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -42,6 +42,6 @@ class SubmitOnboardingIdentitiesResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SubmitOnboardingIdentitiesPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
+        return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

@@ -45,24 +45,6 @@ input RequestGroupAccessInput @scope(to: ["default"]) {
   requestedPermission: String!
 }
 
-
-type RequestGroupAccessPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  accessRequest: AccessRequest
-}
-type ApproveAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  accessRequest: AccessRequest
-}
-type RejectAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  accessRequest: AccessRequest
-}
-type CancelAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  accessRequest: AccessRequest
-}
-
 extend type Query @scope(to: ["default"]) {
   """
   Discover assets available for self-service access requests.
@@ -84,23 +66,23 @@ extend type Mutation @scope(to: ["default"]) {
   Submit a self-service access request for a group on a requestable asset.
   Caller must have at least REQUESTER on the asset's tenant.
   """
-  requestGroupAccess(input: RequestGroupAccessInput!): RequestGroupAccessPayload! @resolver
+  requestGroupAccess(input: RequestGroupAccessInput!): AccessRequestPayload! @resolver
 
   """
   Approve a pending access request. Creates/updates the live policy and enqueues RECONCILE_ASSET.
   Requires TenantAsset(tenantName) EDITOR or higher.
   """
-  approveAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): ApproveAccessRequestPayload! @resolver
+  approveAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): AccessRequestPayload! @resolver
 
   """
   Reject a pending access request. Never touches live policy state.
   Requires TenantAsset(tenantName) EDITOR or higher.
   """
-  rejectAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): RejectAccessRequestPayload! @resolver
+  rejectAccessRequest(id: ID! @idOf(type: "AccessRequest"), note: String): AccessRequestPayload! @resolver
 
   """
   Cancel a pending access request.
   Allowed by the original requester or a tenant EDITOR/OWNER.
   """
-  cancelAccessRequest(id: ID! @idOf(type: "AccessRequest")): CancelAccessRequestPayload! @resolver
+  cancelAccessRequest(id: ID! @idOf(type: "AccessRequest")): AccessRequestPayload! @resolver
 }

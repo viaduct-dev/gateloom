@@ -35,18 +35,6 @@ input SubmitImportRequestInput @scope(to: ["default"]) {
   groupName: String!
 }
 
-type SubmitImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  importRequest: ImportRequest
-}
-type ApproveImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  importRequest: ImportRequest
-}
-type RejectImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  importRequest: ImportRequest
-}
 
 extend type Query @scope(to: ["default"]) {
   """
@@ -61,18 +49,18 @@ extend type Mutation @scope(to: ["default"]) {
   Submit a request to import a GitHub team as a ViaAccess group.
   Requires EDITOR on the tenant.
   """
-  submitImportRequest(input: SubmitImportRequestInput!): SubmitImportRequestPayload! @resolver
+  submitImportRequest(input: SubmitImportRequestInput!): ImportRequestPayload! @resolver
 
   """
   Approve a pending import request.
   Executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
   Requires EDITOR on the tenant.
   """
-  approveImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ApproveImportRequestPayload! @resolver
+  approveImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequestPayload! @resolver
 
   """
   Reject a pending import request.
   Requires EDITOR on the tenant.
   """
-  rejectImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): RejectImportRequestPayload! @resolver
+  rejectImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequestPayload! @resolver
 }

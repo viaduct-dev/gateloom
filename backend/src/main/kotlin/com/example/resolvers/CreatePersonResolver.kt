@@ -3,11 +3,11 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.CreatePersonPayload
+import viaduct.api.grts.PersonPayload
 
 @Resolver
 class CreatePersonResolver : MutationResolvers.CreatePerson() {
-    override suspend fun resolve(ctx: Context): CreatePersonPayload {
+    override suspend fun resolve(ctx: Context): PersonPayload {
         var person: viaduct.api.grts.Person? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -18,6 +18,6 @@ class CreatePersonResolver : MutationResolvers.CreatePerson() {
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return CreatePersonPayload.Builder(ctx).userErrors(errors).person(person).build()
+        return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
     }
 }
