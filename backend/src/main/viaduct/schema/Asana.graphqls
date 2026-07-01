@@ -68,10 +68,6 @@ type CreateAsanaProjectMembershipPayload implements MutationPayload @scope(to: [
   userErrors: [UserError!]!
   asanaProjectMembership: AsanaProjectMembership
 }
-type SetAsanaIdentityPayload implements MutationPayload @scope(to: ["asana", "default"]) {
-  userErrors: [UserError!]!
-  externalIdentity: ExternalIdentity
-}
 type ImportAsanaIdentitiesPayload implements MutationPayload @scope(to: ["asana"]) {
   userErrors: [UserError!]!
   importSummary: AsanaIdentityImportSummary
@@ -102,7 +98,7 @@ extend type Mutation @scope(to: ["asana"]) {
   Register a single Asana identity mapping on behalf of a user.
   Requires TenantAsset(asana) EDITOR or higher.
   """
-  setAsanaIdentity(input: SetAsanaIdentityInput!): SetAsanaIdentityPayload! @resolver
+  setAsanaIdentity(input: SetAsanaIdentityInput!): ExternalIdentityPayload! @resolver
 
   """
   Import all Asana workspace members and match to ViaAccess users by email.

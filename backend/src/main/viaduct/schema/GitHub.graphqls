@@ -152,10 +152,6 @@ type CreateGitHubOrgMembershipPayload implements MutationPayload @scope(to: ["gi
   userErrors: [UserError!]!
   gitHubOrgMembership: GitHubOrgMembership
 }
-type SetExternalIdentityPayload implements MutationPayload @scope(to: ["github", "default"]) {
-  userErrors: [UserError!]!
-  externalIdentity: ExternalIdentity
-}
 type ImportProviderIdentitiesPayload implements MutationPayload @scope(to: ["github"]) {
   userErrors: [UserError!]!
   importSummary: IdentityImportSummary
@@ -210,7 +206,7 @@ extend type Mutation @scope(to: ["github"]) {
   verifiedAt is not set until confirmed by a reconcile.
   Requires TenantAsset(github) EDITOR or higher.
   """
-  setExternalIdentity(input: SetExternalIdentityInput!): SetExternalIdentityPayload! @resolver
+  setExternalIdentity(input: SetExternalIdentityInput!): ExternalIdentityPayload! @resolver
 
   """
   Import all GitHub org members and match to ViaAccess users by email.

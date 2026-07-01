@@ -6,14 +6,14 @@ import com.example.services.ImportRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.RejectImportRequestPayload
+import viaduct.api.grts.ImportRequestPayload
 
 @Resolver
 class RejectImportRequestResolver(
     private val authService: ViaAccessAuthorizationService,
     private val importRequestService: ImportRequestService,
 ) : MutationResolvers.RejectImportRequest() {
-    override suspend fun resolve(ctx: Context): RejectImportRequestPayload {
+    override suspend fun resolve(ctx: Context): ImportRequestPayload {
         var importRequest: viaduct.api.grts.ImportRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -26,6 +26,6 @@ class RejectImportRequestResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return RejectImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
+        return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
     }
 }

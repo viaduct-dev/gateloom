@@ -181,18 +181,6 @@ input SubmitOnboardingInput @scope(to: ["default"]) {
   notificationEmail: String!
 }
 
-type CreatePersonPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  person: Person
-}
-type UpdatePersonPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  person: Person
-}
-type SetIdentityPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  externalIdentity: ExternalIdentity
-}
 type GrantTenantAccessPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   tenantAssetPolicy: TenantAssetPolicy
@@ -200,22 +188,6 @@ type GrantTenantAccessPayload implements MutationPayload @scope(to: ["default"])
 type GrantGroupAccessPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   groupAccessResult: GroupAccessResult
-}
-type InviteUserPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  person: Person
-}
-type SubmitOnboardingIdentitiesPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  onboardingRequest: OnboardingRequest
-}
-type ApproveOnboardingRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  onboardingRequest: OnboardingRequest
-}
-type RejectOnboardingRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  onboardingRequest: OnboardingRequest
 }
 
 extend type Query @scope(to: ["default"]) {
@@ -261,10 +233,10 @@ extend type Query @scope(to: ["default"]) {
 
 extend type Mutation @scope(to: ["default"]) {
   """Create a new person. Requires admin."""
-  createPerson(input: CreatePersonInput!): CreatePersonPayload! @resolver
+  createPerson(input: CreatePersonInput!): PersonPayload! @resolver
 
   """Update a person's display name and email. Requires admin."""
-  updatePerson(input: UpdatePersonInput!): UpdatePersonPayload! @resolver
+  updatePerson(input: UpdatePersonInput!): PersonPayload! @resolver
 
   """Delete a person and all their group memberships and external identities. Requires admin."""
   deletePerson(personId: ID! @idOf(type: "Person")): VoidPayload! @resolver
@@ -276,7 +248,7 @@ extend type Mutation @scope(to: ["default"]) {
   Set or update an external identity for a person (github, asana, or any future provider).
   Requires admin.
   """
-  setIdentity(input: SetIdentityInput!): SetIdentityPayload! @resolver
+  setIdentity(input: SetIdentityInput!): ExternalIdentityPayload! @resolver
 
   """
   Grant a group access to a tenant. Requires OWNER on that TenantAsset.
@@ -312,21 +284,21 @@ extend type Mutation @scope(to: ["default"]) {
   Invite a new user by email. Creates a Person record and sends a magic link
   to /onboard. Admin only.
   """
-  inviteUser(email: String!, displayName: String): InviteUserPayload! @resolver
+  inviteUser(email: String!, displayName: String): PersonPayload! @resolver
 
   """
   Submit the current user's external identities for admin review.
   Called from the /onboard page after clicking the magic link.
   """
-  submitOnboardingIdentities(input: SubmitOnboardingInput!): SubmitOnboardingIdentitiesPayload! @resolver
+  submitOnboardingIdentities(input: SubmitOnboardingInput!): OnboardingRequestPayload! @resolver
 
   """
   Approve a pending onboarding request. Sets identities on the person. Admin only.
   """
-  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): ApproveOnboardingRequestPayload! @resolver
+  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
 
   """
   Reject a pending onboarding request. Admin only.
   """
-  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): RejectOnboardingRequestPayload! @resolver
+  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
 }

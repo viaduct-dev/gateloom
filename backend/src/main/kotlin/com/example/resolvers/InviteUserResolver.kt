@@ -5,14 +5,14 @@ import com.example.buildUserError
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.InviteUserPayload
+import viaduct.api.grts.PersonPayload
 
 @Resolver
 class InviteUserResolver(
     private val supabaseService: SupabaseService,
     private val serviceClient: AuthenticatedSupabaseClient?,
 ) : MutationResolvers.InviteUser() {
-    override suspend fun resolve(ctx: Context): InviteUserPayload {
+    override suspend fun resolve(ctx: Context): PersonPayload {
         var person: viaduct.api.grts.Person? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -52,6 +52,6 @@ class InviteUserResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return InviteUserPayload.Builder(ctx).userErrors(errors).person(person).build()
+        return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
     }
 }
