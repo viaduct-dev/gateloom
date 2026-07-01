@@ -1,6 +1,7 @@
 package com.example.resolvers
 
 import com.example.buildUserError
+import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
@@ -9,6 +10,7 @@ import viaduct.api.grts.ImpersonateUserPayload
 @Resolver
 class ImpersonateUserResolver(
     private val viaAccessService: ViaAccessService,
+    private val supabaseService: SupabaseService,
 ) : MutationResolvers.ImpersonateUser() {
     override suspend fun resolve(ctx: Context): ImpersonateUserPayload {
         var impersonationToken: viaduct.api.grts.ImpersonationToken? = null
@@ -26,10 +28,8 @@ class ImpersonateUserResolver(
             val authUserId = person.auth_user_id
                 ?: error("Person $personId has no auth account — cannot impersonate")
 
-            val serviceRoleKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
-            val anonKey = System.getenv("SUPABASE_ANON_KEY")
-                ?: error("SUPABASE_ANON_KEY not configured")
+            val serviceRoleKey = supabaseService.serviceRoleKey
+            val anonKey = supabaseService.supabaseKey
 
             val (accessToken, email) = ctx.authenticatedClient.generateImpersonationToken(
                 authUserId, serviceRoleKey, anonKey

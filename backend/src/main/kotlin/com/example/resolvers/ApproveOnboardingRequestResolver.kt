@@ -1,17 +1,18 @@
 package com.example.resolvers
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
-import io.ktor.client.HttpClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ApproveOnboardingRequestPayload
 
 @Resolver
 class ApproveOnboardingRequestResolver(
     private val supabaseService: SupabaseService,
-    private val httpClient: HttpClient,
+    private val serviceClient: AuthenticatedSupabaseClient?,
+    private val mailer: SmtpMailer,
 ) : MutationResolvers.ApproveOnboardingRequest() {
     override suspend fun resolve(ctx: Context): ApproveOnboardingRequestPayload {
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
@@ -21,9 +22,7 @@ class ApproveOnboardingRequestResolver(
             val id = ctx.arguments.id.internalID
             val note = ctx.arguments.note
 
-            // Use service role client so we can write external_identities for any person
-            val svc = supabaseService.createServiceClient(httpClient)
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
             val existing = svc.getOnboardingRequestById(id)
                 ?: error("Onboarding request $id not found")
@@ -43,11 +42,10 @@ class ApproveOnboardingRequestResolver(
             val body = """{"status":"APPROVED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
             val entity = svc.updateOnboardingRequest(id, body)
 
-            // Send approval notification to the notification email if provided
             val notificationEmail = existing.notification_email
-            if (notificationEmail != null && System.getenv("SMTP_HOST") != null) {
-                val publicUrl = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseService.supabaseUrl
-                SmtpMailer.send(
+            if (notificationEmail != null) {
+                val publicUrl = supabaseService.publicSupabaseUrl
+                mailer.send(
                     to = notificationEmail,
                     subject = "Your ViaAccess account has been approved",
                     body = "Your ViaAccess account has been approved.\n\nSign in at: $publicUrl"

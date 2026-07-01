@@ -1,24 +1,21 @@
 package com.example.resolvers
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
-import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
-import io.ktor.client.HttpClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.RejectOnboardingRequestPayload
 
 @Resolver
 class RejectOnboardingRequestResolver(
-    private val supabaseService: SupabaseService,
-    private val httpClient: HttpClient,
+    private val serviceClient: AuthenticatedSupabaseClient?,
 ) : MutationResolvers.RejectOnboardingRequest() {
     override suspend fun resolve(ctx: Context): RejectOnboardingRequestPayload {
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             require(ctx.isAdmin) { "Admin required" }
-            val svc = supabaseService.createServiceClient(httpClient)
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
             val id = ctx.arguments.id.internalID
             val note = ctx.arguments.note
             val nowStr = java.time.Instant.now().toString()
