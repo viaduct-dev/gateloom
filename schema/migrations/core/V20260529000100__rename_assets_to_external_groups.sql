@@ -87,11 +87,11 @@ ALTER TABLE sync_jobs
     DROP CONSTRAINT IF EXISTS sync_jobs_asset_id_fkey;
 
 -- ============================================================
--- 7. Update policies table CHECK constraint
+-- 7. Update shared external group access CHECK constraint
 -- ============================================================
 
-ALTER TABLE policies DROP CONSTRAINT IF EXISTS policies_policy_type_check;
-ALTER TABLE policies ADD CONSTRAINT policies_policy_type_check
+ALTER TABLE external_group_accesses DROP CONSTRAINT IF EXISTS external_group_accesses_policy_type_check;
+ALTER TABLE external_group_accesses ADD CONSTRAINT external_group_accesses_policy_type_check
     CHECK (policy_type IN ('GITHUB_TEAM', 'ASANA_PROJECT'));
 
 -- ============================================================
