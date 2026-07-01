@@ -187,14 +187,14 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id person { id } } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } } } accessSummary { nodes { id groupType groupName externalId permission syncStatus } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
 
-            val groups = body["data"]["groups"]
+            val groups = body["data"]["groups"]["nodes"]
             groups.isArray shouldBe true
             // Admin sees ALL groups — both the one they're in and the outsider group
             (groups.size() >= 2) shouldBe true
@@ -210,14 +210,14 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $memberToken")
-                setBody("""{"query":"{ groups { id name } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
 
-            val groups = body["data"]["groups"]
+            val groups = body["data"]["groups"]["nodes"]
             groups.isArray shouldBe true
             // Member only sees the group they belong to — not the admin's group
             val names = groups.map { it["name"].asText() }
@@ -230,7 +230,7 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id person { id } joinedAt } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } joinedAt } } accessSummary { nodes { id groupType groupName externalId permission syncStatus } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
@@ -238,7 +238,7 @@ class AdminGroupVisibilityTest : FunSpec({
             // No GraphQL errors
             body["errors"] shouldBe null
             // Data is present
-            body["data"]["groups"].isArray shouldBe true
+            body["data"]["groups"]["nodes"].isArray shouldBe true
         }
     }
 })

@@ -60,6 +60,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
+    singleOf(::PostGraphileSubtreeClient)
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
@@ -94,8 +95,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
-    singleOf(::GroupMembersResolver)
-    singleOf(::GroupMemberPersonResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)

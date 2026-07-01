@@ -6,7 +6,6 @@ import com.example.services.GroupService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GrantGroupAccessPayload
-import viaduct.api.grts.GroupStatus
 import viaduct.api.grts.SyncJob
 
 @Resolver
@@ -46,15 +45,7 @@ class GrantGroupAccessResolver(
 
             val groupEntity = groupService.getGroupById(client, groupId)
                 ?: error("Group not found: $groupId")
-            val group = viaduct.api.grts.Group.Builder(ctx)
-                .id(ctx.arguments.groupId)
-                .name(groupEntity.name)
-                .description(groupEntity.description)
-                .createdBy(groupEntity.created_by)
-                .status(GroupStatus.valueOf(groupEntity.status))
-                .createdAt(groupEntity.created_at)
-                .updatedAt(groupEntity.updated_at)
-                .build()
+            val group = listOf(groupEntity).toGroupNodes(ctx).first()
 
             groupAccessResult = viaduct.api.grts.GroupAccessResult.Builder(ctx)
                 .group(group)

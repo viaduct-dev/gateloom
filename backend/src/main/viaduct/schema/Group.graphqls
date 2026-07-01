@@ -10,11 +10,23 @@ type Group implements Node @scope(to: ["default"]) {
   """Audit metadata only — carries no permission weight."""
   createdBy: String!
   status: GroupStatus!
-  members: [GroupMember!]! @resolver
+  members: GroupMemberCollection!
   """Cross-tenant view of all external service access this group has."""
-  accessSummary: [PolicySummaryEntry!]!
+  accessSummary: PolicySummaryEntryCollection!
   createdAt: String!
   updatedAt: String!
+}
+
+type GroupCollection @scope(to: ["default"]) {
+  nodes: [Group!]!
+}
+
+type GroupMemberCollection @scope(to: ["default"]) {
+  nodes: [GroupMember!]!
+}
+
+type PolicySummaryEntryCollection @scope(to: ["default"]) {
+  nodes: [PolicySummaryEntry!]!
 }
 
 enum GroupStatus @scope(to: ["default"]) {
@@ -48,7 +60,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
 
 type GroupMember @scope(to: ["default"]) {
   id: ID!
-  person: Person! @resolver
+  person: Person!
   joinedAt: String!
 }
 
@@ -96,13 +108,13 @@ type ArchiveGroupPayload implements MutationPayload @scope(to: ["default"]) {
 
 extend type Query @scope(to: ["default"]) {
   """Get all groups the current user is a member of."""
-  groups: [Group!]! @resolver
+  groups: GroupCollection! @resolver(isSelective: true)
 
   """Get a specific group by ID. Only accessible if the user is a member."""
   group(id: ID! @idOf(type: "Group")): Group @resolver
 
   """Get the groups that the currently authenticated user belongs to."""
-  myGroups: [Group!]! @resolver
+  myGroups: GroupCollection! @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {
