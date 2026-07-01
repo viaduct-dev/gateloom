@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, type NodeCollection } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -23,6 +23,11 @@ interface Group {
   accessSummary: AccessSummaryEntry[];
 }
 
+interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
+  members: NodeCollection<GroupMember>;
+  accessSummary: NodeCollection<AccessSummaryEntry>;
+}
+
 function groupSyncHealth(group: Group): SyncHealth {
   return computeSyncHealth([group]);
 }
@@ -41,7 +46,7 @@ export default function Dashboard() {
   const { data } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => executeGraphQL<{
-      groups: Group[];
+      groups: NodeCollection<GroupResponse>;
       githubTeams: { id: string }[];
       githubOrgs: { id: string }[];
       discordServers: { id: string }[];
@@ -49,7 +54,11 @@ export default function Dashboard() {
     }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  const groups = data?.groups ?? [];
+  const groups = (data?.groups.nodes ?? []).map((group) => ({
+    ...group,
+    members: group.members.nodes,
+    accessSummary: group.accessSummary.nodes,
+  }));
   const health = computeSyncHealth(groups);
 
   const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);

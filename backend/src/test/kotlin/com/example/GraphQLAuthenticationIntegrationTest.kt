@@ -199,7 +199,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 setBody("""
                     {
-                        "query": "{ groups { id name } }"
+                        "query": "{ groups { nodes { id name } } }"
                     }
                 """.trimIndent())
             }
@@ -217,7 +217,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer invalid-token-12345")
                 setBody("""
                     {
-                        "query": "{ groups { id name } }"
+                        "query": "{ groups { nodes { id name } } }"
                     }
                 """.trimIndent())
             }
@@ -237,7 +237,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody("""
                     {
-                        "query": "{ groups { id name description } }"
+                        "query": "{ groups { nodes { id name description } } }"
                     }
                 """.trimIndent())
             }

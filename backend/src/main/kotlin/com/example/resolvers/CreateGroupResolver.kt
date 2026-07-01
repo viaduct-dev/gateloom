@@ -24,15 +24,7 @@ class CreateGroupResolver(
                 createdBy = userId
             )
 
-            group = viaduct.api.grts.Group.Builder(ctx)
-                .id(ctx.globalIDFor(viaduct.api.grts.Group.Reflection, groupEntity.id))
-                .name(groupEntity.name)
-                .description(groupEntity.description)
-                .createdBy(groupEntity.created_by)
-                .status(viaduct.api.grts.GroupStatus.ACTIVE)
-                .createdAt(groupEntity.created_at)
-                .updatedAt(groupEntity.updated_at)
-                .build()
+            group = listOf(groupEntity).toGroupNodes(ctx).first()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
