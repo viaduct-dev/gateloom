@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.PreviewAssetSyncPayload
+import viaduct.api.grts.SyncJobPayload
 
 @Resolver
 class PreviewAssetSyncResolver(
@@ -18,7 +18,7 @@ class PreviewAssetSyncResolver(
     private val githubSyncExecutor: GitHubSyncExecutor?,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.PreviewAssetSync() {
-    override suspend fun resolve(ctx: Context): PreviewAssetSyncPayload {
+    override suspend fun resolve(ctx: Context): SyncJobPayload {
         var syncJob: viaduct.api.grts.SyncJob? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -36,6 +36,6 @@ class PreviewAssetSyncResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return PreviewAssetSyncPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
+        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

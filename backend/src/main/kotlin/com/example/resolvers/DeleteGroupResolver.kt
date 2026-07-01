@@ -4,13 +4,13 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.DeleteGroupPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class DeleteGroupResolver(
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.DeleteGroup() {
-    override suspend fun resolve(ctx: Context): DeleteGroupPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             require(ctx.isAdmin) { "Admin required" }
@@ -32,6 +32,6 @@ class DeleteGroupResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return DeleteGroupPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

@@ -46,19 +46,19 @@ input RequestGroupAccessInput @scope(to: ["default"]) {
 }
 
 
-type RequestGroupAccessPayload @scope(to: ["default"]) {
+type RequestGroupAccessPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   accessRequest: AccessRequest
 }
-type ApproveAccessRequestPayload @scope(to: ["default"]) {
+type ApproveAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   accessRequest: AccessRequest
 }
-type RejectAccessRequestPayload @scope(to: ["default"]) {
+type RejectAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   accessRequest: AccessRequest
 }
-type CancelAccessRequestPayload @scope(to: ["default"]) {
+type CancelAccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   accessRequest: AccessRequest
 }

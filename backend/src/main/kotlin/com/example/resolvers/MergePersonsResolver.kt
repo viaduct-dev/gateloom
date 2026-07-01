@@ -4,12 +4,12 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.MergePersonsPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class MergePersonsResolver(
     private val viaAccessService: ViaAccessService) : MutationResolvers.MergePersons() {
-    override suspend fun resolve(ctx: Context): MergePersonsPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             require(ctx.isAdmin) { "Admin required" }
@@ -20,6 +20,6 @@ class MergePersonsResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return MergePersonsPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }
