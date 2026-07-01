@@ -1,5 +1,6 @@
 package com.example.resolvers
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
@@ -19,13 +20,10 @@ class InviteUserResolver(
             val email = ctx.arguments.email
             val displayName = ctx.arguments.displayName ?: email
 
-            val publicUrl = System.getenv("SUPABASE_PUBLIC_URL")
-                ?: System.getenv("SUPABASE_URL")
-                ?: error("SUPABASE_PUBLIC_URL not configured")
+            val publicUrl = supabaseService.publicSupabaseUrl
 
             // Use the service role client for all DB operations — bypasses RLS and FK checks on auth.users
-            val svc = supabaseService.createServiceClient(httpClient)
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
             // Create or fetch the person record
             val personEntity = svc.upsertPersonByEmail(email, displayName)

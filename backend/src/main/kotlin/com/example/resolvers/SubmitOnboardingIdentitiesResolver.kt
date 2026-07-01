@@ -1,7 +1,7 @@
 package com.example.resolvers
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
-import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.SubmitOnboardingIdentitiesPayload
@@ -16,8 +16,7 @@ class SubmitOnboardingIdentitiesResolver(
         try {
             val person = ctx.requireCurrentPerson()
             val input = ctx.arguments.input
-            val svc = supabaseService.createServiceClient(httpClient)
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
             val existing = svc.getOnboardingRequestByPerson(person.id)
             val requestId = existing?.id ?: svc.createOnboardingRequest(person.id).id

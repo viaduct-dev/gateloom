@@ -1,7 +1,7 @@
 package com.example.resolvers
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
-import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.RejectOnboardingRequestPayload
@@ -15,8 +15,7 @@ class RejectOnboardingRequestResolver(
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             require(ctx.isAdmin) { "Admin required" }
-            val svc = supabaseService.createServiceClient(httpClient)
-                ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+            val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
             val id = ctx.arguments.id.internalID
             val note = ctx.arguments.note
             val nowStr = java.time.Instant.now().toString()
