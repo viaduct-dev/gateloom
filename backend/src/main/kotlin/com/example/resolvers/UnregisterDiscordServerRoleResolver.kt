@@ -5,13 +5,13 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.UnregisterDiscordServerRolePayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class UnregisterDiscordServerRoleResolver(
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.UnregisterDiscordServerRole() {
-    override suspend fun resolve(ctx: Context): UnregisterDiscordServerRolePayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             ctx.requireTenantPermission(authService, "discord", TenantPermission.EDITOR)
@@ -20,6 +20,6 @@ class UnregisterDiscordServerRoleResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return UnregisterDiscordServerRolePayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

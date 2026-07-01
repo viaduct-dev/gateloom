@@ -29,20 +29,13 @@ input DeleteGoogleWorkspaceMembershipInput @scope(to: ["google"]) {
   membershipId: ID! @idOf(type: "GoogleWorkspaceMembership")
 }
 
-type RegisterGoogleWorkspacePayload @scope(to: ["google"]) {
+type RegisterGoogleWorkspacePayload implements MutationPayload @scope(to: ["google"]) {
   userErrors: [UserError!]!
   googleWorkspace: GoogleWorkspace
 }
-type CreateGoogleWorkspaceMembershipPayload @scope(to: ["google"]) {
+type CreateGoogleWorkspaceMembershipPayload implements MutationPayload @scope(to: ["google"]) {
   userErrors: [UserError!]!
   googleWorkspaceMembership: GoogleWorkspaceMembership
-}
-type DeleteGoogleWorkspaceMembershipPayload @scope(to: ["google"]) {
-  userErrors: [UserError!]!
-}
-type SyncGoogleWorkspacePayload @scope(to: ["google", "default"]) {
-  userErrors: [UserError!]!
-  syncJob: SyncJob
 }
 
 extend type Query @scope(to: ["google"]) {
@@ -61,8 +54,8 @@ extend type Mutation @scope(to: ["google"]) {
   createGoogleWorkspaceMembership(input: CreateGoogleWorkspaceMembershipInput!): CreateGoogleWorkspaceMembershipPayload! @resolver
 
   """Remove a ViaAccess group from a Google Workspace."""
-  deleteGoogleWorkspaceMembership(input: DeleteGoogleWorkspaceMembershipInput!): DeleteGoogleWorkspaceMembershipPayload! @resolver
+  deleteGoogleWorkspaceMembership(input: DeleteGoogleWorkspaceMembershipInput!): VoidPayload! @resolver
 
   """Enqueue a sync for a Google Workspace."""
-  syncGoogleWorkspace(externalGroupId: ID! @idOf(type: "GoogleWorkspace")): SyncGoogleWorkspacePayload! @resolver
+  syncGoogleWorkspace(externalGroupId: ID! @idOf(type: "GoogleWorkspace")): SyncJobPayload! @resolver
 }

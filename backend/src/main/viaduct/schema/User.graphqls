@@ -38,21 +38,15 @@ input DeleteUserInput @scope(to: ["admin"]) {
   userId: String!
 }
 
-type SetUserAdminPayload @scope(to: ["admin"]) {
-  userErrors: [UserError!]!
-}
-type DeleteUserPayload @scope(to: ["admin"]) {
-  userErrors: [UserError!]!
-}
 
 extend type Mutation @scope(to: ["admin"]) {
   """
   Set a user's admin status. Only admins can set admin status.
   """
-  setUserAdmin(input: SetUserAdminInput!): SetUserAdminPayload! @resolver
+  setUserAdmin(input: SetUserAdminInput!): VoidPayload! @resolver
 
   """
   Delete a user from the system. Only admins can delete users.
   """
-  deleteUser(input: DeleteUserInput!): DeleteUserPayload! @resolver
+  deleteUser(input: DeleteUserInput!): VoidPayload! @resolver
 }

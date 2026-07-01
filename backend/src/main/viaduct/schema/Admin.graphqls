@@ -81,15 +81,15 @@ type ImpersonationToken @scope(to: ["admin"]) {
   email: String
 }
 
-type ReconcileToExistingUserPayload @scope(to: ["admin"]) {
+type ReconcileToExistingUserPayload implements MutationPayload @scope(to: ["admin"]) {
   userErrors: [UserError!]!
   providerUserView: ProviderUserView
 }
-type ReconcileToNewUserPayload @scope(to: ["admin"]) {
+type ReconcileToNewUserPayload implements MutationPayload @scope(to: ["admin"]) {
   userErrors: [UserError!]!
   providerUserView: ProviderUserView
 }
-type ImpersonateUserPayload @scope(to: ["admin"]) {
+type ImpersonateUserPayload implements MutationPayload @scope(to: ["admin"]) {
   userErrors: [UserError!]!
   impersonationToken: ImpersonationToken
 }

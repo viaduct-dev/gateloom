@@ -61,15 +61,15 @@ input RefreshTokenInput @scope(to: ["public"]) {
   refreshToken: String!
 }
 
-type SignInPayload @scope(to: ["public"]) {
+type SignInPayload implements MutationPayload @scope(to: ["public"]) {
   userErrors: [UserError!]!
   session: AuthSession
 }
-type SignUpPayload @scope(to: ["public"]) {
+type SignUpPayload implements MutationPayload @scope(to: ["public"]) {
   userErrors: [UserError!]!
   session: AuthSession
 }
-type RefreshTokenPayload @scope(to: ["public"]) {
+type RefreshTokenPayload implements MutationPayload @scope(to: ["public"]) {
   userErrors: [UserError!]!
   session: AuthSession
 }

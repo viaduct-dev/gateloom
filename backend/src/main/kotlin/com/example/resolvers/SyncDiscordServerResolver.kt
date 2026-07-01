@@ -6,14 +6,14 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SyncDiscordServerPayload
+import viaduct.api.grts.SyncJobPayload
 
 @Resolver
 class SyncDiscordServerResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SyncDiscordServer() {
-    override suspend fun resolve(ctx: Context): SyncDiscordServerPayload {
+    override suspend fun resolve(ctx: Context): SyncJobPayload {
         var syncJob: viaduct.api.grts.SyncJob? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -29,6 +29,6 @@ class SyncDiscordServerResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SyncDiscordServerPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
+        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }
