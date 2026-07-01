@@ -6,7 +6,7 @@ import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.ApproveOnboardingRequestPayload
+import viaduct.api.grts.OnboardingRequestPayload
 
 @Resolver
 class ApproveOnboardingRequestResolver(
@@ -14,7 +14,7 @@ class ApproveOnboardingRequestResolver(
     private val serviceClient: AuthenticatedSupabaseClient?,
     private val mailer: SmtpMailer,
 ) : MutationResolvers.ApproveOnboardingRequest() {
-    override suspend fun resolve(ctx: Context): ApproveOnboardingRequestPayload {
+    override suspend fun resolve(ctx: Context): OnboardingRequestPayload {
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -56,6 +56,6 @@ class ApproveOnboardingRequestResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return ApproveOnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
+        return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

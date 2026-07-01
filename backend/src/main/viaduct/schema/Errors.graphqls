@@ -32,3 +32,45 @@ type SyncJobPayload implements MutationPayload @scope(to: ["default", "github", 
   userErrors: [UserError!]!
   syncJob: SyncJob
 }
+
+"""Payload for mutations that return an AccessRequest."""
+type AccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  accessRequest: AccessRequest
+}
+
+"""Payload for mutations that return a Person."""
+type PersonPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  person: Person
+}
+
+"""Payload for mutations that return an OnboardingRequest."""
+type OnboardingRequestPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  onboardingRequest: OnboardingRequest
+}
+
+"""Payload for mutations that return an ImportRequest."""
+type ImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  importRequest: ImportRequest
+}
+
+"""Payload for mutations that return an AuthSession."""
+type AuthSessionPayload implements MutationPayload @scope(to: ["public"]) {
+  userErrors: [UserError!]!
+  session: AuthSession
+}
+
+"""Payload for mutations that return an ExternalIdentity."""
+type ExternalIdentityPayload implements MutationPayload @scope(to: ["default", "github", "asana"]) {
+  userErrors: [UserError!]!
+  externalIdentity: ExternalIdentity
+}
+
+"""Payload for mutations that return a ProviderUserView."""
+type ProviderUserViewPayload implements MutationPayload @scope(to: ["admin"]) {
+  userErrors: [UserError!]!
+  providerUserView: ProviderUserView
+}

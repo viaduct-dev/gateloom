@@ -6,14 +6,14 @@ import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.RequestGroupAccessPayload
+import viaduct.api.grts.AccessRequestPayload
 
 @Resolver
 class RequestGroupAccessResolver(
     private val authService: ViaAccessAuthorizationService,
     private val accessRequestService: AccessRequestService,
 ) : MutationResolvers.RequestGroupAccess() {
-    override suspend fun resolve(ctx: Context): RequestGroupAccessPayload {
+    override suspend fun resolve(ctx: Context): AccessRequestPayload {
         var accessRequest: viaduct.api.grts.AccessRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -56,6 +56,6 @@ class RequestGroupAccessResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return RequestGroupAccessPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
+        return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
 }
