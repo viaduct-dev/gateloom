@@ -43,12 +43,10 @@ class GrantGroupAccessResolver(
                 syncJobs.add(jobEntity.toGrt(ctx))
             }
 
-            val groupEntity = groupService.getGroupById(client, groupId)
-                ?: error("Group not found: $groupId")
-            val group = listOf(groupEntity).toGroupNodes(ctx).first()
+            groupService.getGroupById(client, groupId) ?: error("Group not found: $groupId")
 
             groupAccessResult = viaduct.api.grts.GroupAccessResult.Builder(ctx)
-                .group(group)
+                .group(ctx.groupRootRef(groupId))
                 .syncJobs(syncJobs)
                 .build()
         } catch (e: Exception) {

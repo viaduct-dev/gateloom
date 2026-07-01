@@ -117,7 +117,7 @@ extend type Query @scope(to: ["default"]) {
   groups: GroupCollection! @resolver(isSelective: true)
 
   """Get a specific group by ID. Only accessible if the user is a member."""
-  group(id: ID! @idOf(type: "Group")): Group @resolver
+  group(id: ID! @idOf(type: "Group")): Group @resolver(isSelective: true)
 
   """Get the groups that the currently authenticated user belongs to."""
   myGroups: GroupCollection! @resolver(isSelective: true)

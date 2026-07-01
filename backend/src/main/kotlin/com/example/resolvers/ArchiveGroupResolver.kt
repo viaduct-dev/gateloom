@@ -29,10 +29,10 @@ class ArchiveGroupResolver(
                 }
             }
 
-            val groupEntity = groupService.getGroupById(ctx.authenticatedClient, groupId)
+            groupService.getGroupById(ctx.authenticatedClient, groupId)
                 ?: error("Group $groupId not found after status update")
 
-            group = listOf(groupEntity).toGroupNodes(ctx).first()
+            group = ctx.groupRootRef(groupId)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

@@ -41,7 +41,7 @@ class DirectImportTeamResolver(
                 ctx.authenticatedClient, externalGroup.id, viaGroup.id, "MEMBER"
             )
 
-            group = listOf(viaGroup).toGroupNodes(ctx).first()
+            group = ctx.groupRootRef(viaGroup.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
