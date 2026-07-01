@@ -39,7 +39,7 @@ CREATE OR REPLACE FUNCTION public.check_policy_type(policy_id UUID, expected_typ
 RETURNS BOOLEAN AS $$
 BEGIN
     RETURN EXISTS (
-        SELECT 1 FROM public.policies
+        SELECT 1 FROM public.external_group_accesses
         WHERE id = policy_id AND policy_type = expected_type
     );
 END;

@@ -54,7 +54,7 @@ CREATE OR REPLACE FUNCTION public.check_membership_type(membership_id UUID, expe
 RETURNS BOOLEAN AS $$
 BEGIN
     RETURN EXISTS (
-        SELECT 1 FROM public.policies
+        SELECT 1 FROM public.external_group_accesses
         WHERE id = membership_id AND policy_type = expected_type
     );
 END;
