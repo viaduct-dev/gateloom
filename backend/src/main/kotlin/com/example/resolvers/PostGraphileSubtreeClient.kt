@@ -44,9 +44,13 @@ import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.EngineSelectionSet
 import viaduct.engine.api.ResolvedEngineObjectData
 
-class PostGraphileSubtreeClient(private val httpClient: HttpClient) {
+class PostGraphileSubtreeClient(
+    private val httpClient: HttpClient,
+    private val configuredEndpoint: String? = null,
+) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val endpoint: String get() = System.getenv("POSTGRAPHILE_URL")?.takeIf { it.isNotBlank() }
+    private val endpoint: String get() = configuredEndpoint?.takeIf { it.isNotBlank() }
+        ?: System.getenv("POSTGRAPHILE_URL")?.takeIf { it.isNotBlank() }
         ?: error("POSTGRAPHILE_URL is required for DB-owned PostGraphile subtrees")
 
     @OptIn(InternalApi::class)
@@ -136,10 +140,13 @@ private fun JsonObject.toEngineObjectData(
             ?: error("Unknown Viaduct field ${type.name}.$fieldName")
         val postGraphileName = GeneratedJooqMetadata.getPostGraphileFieldName(type.name, fieldName)
         val selection = selectionsByField[fieldName]
-        val responseKey = selection?.selectionName ?: postGraphileName
+        val responseKey = selection
+            ?.takeIf { it.selectionName != it.fieldName }
+            ?.selectionName
+            ?: postGraphileName
         val jsonValue = this[responseKey]
             ?: error("PostGraphile response missing field '$responseKey' for ${type.name}.$fieldName")
-        val childSelection = selection?.let {
+        val childSelection = selection?.takeIf { GraphQLTypeUtil.unwrapAll(field.type) is GraphQLObjectType }?.let {
             selectionSet.selectionSetForSelection(it.typeCondition ?: type.name, it.selectionName)
         }
         values[fieldName] = jsonValue.toEngineValue(ctx, type, field.name, field.type, childSelection, subtree)
@@ -223,17 +230,15 @@ private fun Field.toPostGraphileField(
         ?: error("Unknown Viaduct field ${type.name}.$name")
     val childType = GraphQLTypeUtil.unwrapAll(field.type)
     val postGraphileName = GeneratedJooqMetadata.getPostGraphileFieldName(type.name, name)
-    val transformedChildSelection = selectionSet?.let { childSelectionSet ->
-        if (childType !is GraphQLObjectType) {
-            error("Scalar field ${type.name}.$name unexpectedly has a selection set")
-        }
-        childSelectionSet.toPostGraphileSelectionSet(schema, childType)
-    }
+    val transformedChildSelection =
+        if (childType is GraphQLObjectType) selectionSet?.toPostGraphileSelectionSet(schema, childType) else null
 
-    return transform { builder ->
-        builder.name(postGraphileName)
-        builder.selectionSet(transformedChildSelection)
-    }
+    return Field.newField(postGraphileName)
+        .alias(alias)
+        .arguments(arguments)
+        .directives(directives)
+        .selectionSet(transformedChildSelection)
+        .build()
 }
 
 private fun GraphQLObjectType.requiredPostGraphileFields(): Set<String> =

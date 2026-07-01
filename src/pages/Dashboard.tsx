@@ -12,7 +12,15 @@ interface AccessSummaryEntry {
   groupType: string;
   groupName: string;
   syncStatus: string;
-  lastError?: string;
+}
+
+interface ExternalGroupAccessResponse {
+  id: string;
+  externalGroup: {
+    groupType: string;
+    name: string;
+  };
+  syncStatus: string;
 }
 
 interface Group {
@@ -25,7 +33,7 @@ interface Group {
 
 interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
   members: NodeCollection<GroupMember>;
-  accessSummary: NodeCollection<AccessSummaryEntry>;
+  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
 }
 
 function groupSyncHealth(group: Group): SyncHealth {
@@ -57,7 +65,12 @@ export default function Dashboard() {
   const groups = (data?.groups.nodes ?? []).map((group) => ({
     ...group,
     members: group.members.nodes,
-    accessSummary: group.accessSummary.nodes,
+    accessSummary: group.externalAccesses.nodes.map((access) => ({
+      id: access.id,
+      groupType: access.externalGroup.groupType,
+      groupName: access.externalGroup.name,
+      syncStatus: access.syncStatus,
+    })),
   }));
   const health = computeSyncHealth(groups);
 

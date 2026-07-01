@@ -32,7 +32,7 @@ import org.koin.dsl.module
  * can survive CRaC checkpoint/restore independently of the server.
  * Request-scoped context creation is handled directly by the auth plugin.
  */
-fun appModule(supabaseUrl: String, supabaseKey: String) = module {
+fun appModule(supabaseUrl: String, supabaseKey: String, postGraphileUrl: String? = null) = module {
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -60,7 +60,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
-    singleOf(::PostGraphileSubtreeClient)
+    single { PostGraphileSubtreeClient(get(), postGraphileUrl) }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no

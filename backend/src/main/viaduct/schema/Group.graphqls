@@ -11,8 +11,8 @@ type Group implements Node @scope(to: ["default"]) {
   createdBy: String!
   status: GroupStatus!
   members: GroupMemberCollection!
-  """Cross-tenant view of all external service access this group has."""
-  accessSummary: PolicySummaryEntryCollection!
+  """External groups this group grants access to."""
+  externalAccesses: ExternalGroupAccessCollection!
   createdAt: String!
   updatedAt: String!
 }
@@ -25,30 +25,36 @@ type GroupMemberCollection @scope(to: ["default"]) {
   nodes: [GroupMember!]!
 }
 
-type PolicySummaryEntryCollection @scope(to: ["default"]) {
-  nodes: [PolicySummaryEntry!]!
-}
-
 enum GroupStatus @scope(to: ["default"]) {
   ACTIVE
   DELETING
   ARCHIVED
 }
 
-"""
-A unified cross-tenant summary of one membership entry for a group.
-Returned by Group.accessSummary — spans GitHub, Asana, and any other tenant.
-"""
-type PolicySummaryEntry @scope(to: ["default"]) {
-  id: String!
-  externalGroupId: String!
-  groupType: String!
-  groupName: String!
-  externalId: String!
+type ExternalGroupAccessCollection @scope(to: ["default"]) {
+  nodes: [ExternalGroupAccess!]!
+}
+
+"""A group-to-external-group access grant."""
+type ExternalGroupAccess implements Node @scope(to: ["default"]) {
+  id: ID!
+  policyType: String!
+  group: Group!
+  externalGroup: ExternalGroup!
   permission: String!
   syncStatus: PolicySyncStatus!
-  """Error message from the most recent failed or blocked sync job, if any."""
-  lastError: String
+  createdAt: String!
+}
+
+"""A registered external group managed by a provider integration."""
+type ExternalGroup implements Node @scope(to: ["default"]) {
+  id: ID!
+  groupType: String!
+  tenantName: String!
+  externalId: String!
+  name: String!
+  requestable: Boolean!
+  createdAt: String!
 }
 
 enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {

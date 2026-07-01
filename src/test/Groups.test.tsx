@@ -28,10 +28,21 @@ const GROUPS = [
     description: "Eng team",
     status: "ACTIVE",
     createdAt: "2024-01-01",
-    members: [{ id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" }],
-    accessSummary: [
-      { id: "mem-id-1", externalGroupId: "gh-1", groupType: "GITHUB_TEAM", groupName: "eng-team", externalId: "org/eng-team", permission: "MEMBER", syncStatus: "HEALTHY" },
-    ],
+    members: {
+      nodes: [
+        { id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" },
+      ],
+    },
+    externalAccesses: {
+      nodes: [
+        {
+          id: "mem-id-1",
+          externalGroup: { id: "gh-1", groupType: "GITHUB_TEAM", name: "eng-team", externalId: "org/eng-team" },
+          permission: "MEMBER",
+          syncStatus: "HEALTHY",
+        },
+      ],
+    },
   },
   {
     id: "grp-2",
@@ -39,8 +50,8 @@ const GROUPS = [
     description: undefined,
     status: "ACTIVE",
     createdAt: "2024-01-02",
-    members: [],
-    accessSummary: [],
+    members: { nodes: [] },
+    externalAccesses: { nodes: [] },
   },
 ];
 
@@ -55,7 +66,13 @@ const GITHUB_TEAMS = [
 
 function setupMocks(groups = GROUPS) {
   mockExecuteGraphQL.mockImplementation((query: string, variables?: Record<string, unknown>) => {
-    if (query.includes("GetGroupsWithSummary")) return Promise.resolve({ groups });
+    if (query.includes("GetGroupsWithSummary")) return Promise.resolve({
+      groups: { nodes: groups },
+      githubTeams: [],
+      githubOrgs: [],
+      discordServers: [],
+      googleWorkspaces: [],
+    });
     if (query.includes("GetPersons")) return Promise.resolve({ persons: PERSONS });
     if (query.includes("GetGitHubTeams")) return Promise.resolve({ githubTeams: GITHUB_TEAMS });
     if (query.includes("GetAsanaProjects")) return Promise.resolve({ asanaProjects: [] });

@@ -40,6 +40,18 @@ interface AccessSummaryEntry {
   syncStatus: string;
 }
 
+interface ExternalGroupAccessResponse {
+  id: string;
+  externalGroup: {
+    id: string;
+    groupType: string;
+    name: string;
+    externalId: string;
+  };
+  permission: string;
+  syncStatus: string;
+}
+
 interface Group {
   id: string;
   name: string;
@@ -52,7 +64,7 @@ interface Group {
 
 interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
   members: NodeCollection<GroupMember>;
-  accessSummary: NodeCollection<AccessSummaryEntry>;
+  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
 }
 
 interface Person {
@@ -289,7 +301,15 @@ export default function Groups() {
   const groups = (groupsData?.groups.nodes ?? []).map((group) => ({
     ...group,
     members: group.members.nodes,
-    accessSummary: group.accessSummary.nodes,
+    accessSummary: group.externalAccesses.nodes.map((access) => ({
+      id: access.id,
+      externalGroupId: access.externalGroup.id,
+      groupType: access.externalGroup.groupType,
+      groupName: access.externalGroup.name,
+      externalId: access.externalGroup.externalId,
+      permission: access.permission,
+      syncStatus: access.syncStatus,
+    })),
   }));
   const persons = personsData?.persons ?? [];
   const githubTeams = githubTeamsData?.githubTeams ?? [];
