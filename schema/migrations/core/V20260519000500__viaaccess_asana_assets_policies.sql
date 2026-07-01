@@ -36,7 +36,7 @@ CREATE POLICY "Admins can manage asana portfolio assets"
 
 -- Asana project policies
 CREATE TABLE IF NOT EXISTS public.asana_project_policies (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     asset_id UUID NOT NULL REFERENCES public.assets(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL
@@ -64,7 +64,7 @@ CREATE POLICY "Admins can manage asana project policies"
 
 -- Asana portfolio policies
 CREATE TABLE IF NOT EXISTS public.asana_portfolio_policies (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     asset_id UUID NOT NULL REFERENCES public.assets(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL

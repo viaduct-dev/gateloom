@@ -15,7 +15,7 @@ $$ LANGUAGE plpgsql IMMUTABLE;
 
 -- Tenant editors/owners can insert policies for their tenant
 CREATE POLICY "Tenant editors can insert policies"
-    ON public.external_group_accesses FOR INSERT
+    ON public.policies FOR INSERT
     WITH CHECK (
         public.is_admin()
         OR public.has_tenant_permission(public.policy_type_to_tenant(policy_type), 'EDITOR')
@@ -23,7 +23,7 @@ CREATE POLICY "Tenant editors can insert policies"
 
 -- Tenant editors/owners can delete policies for their tenant
 CREATE POLICY "Tenant editors can delete policies"
-    ON public.external_group_accesses FOR DELETE
+    ON public.policies FOR DELETE
     USING (
         public.is_admin()
         OR public.has_tenant_permission(public.policy_type_to_tenant(policy_type), 'EDITOR')

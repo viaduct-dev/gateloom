@@ -6,11 +6,11 @@ ALTER TABLE public.external_groups
     ADD CONSTRAINT external_groups_group_type_check
     CHECK (group_type IN ('GITHUB_TEAM', 'GITHUB_ORG', 'ASANA_PROJECT', 'DISCORD_ORG', 'GOOGLE_ORG'));
 
--- Update shared external group access type check too
-ALTER TABLE public.external_group_accesses
-    DROP CONSTRAINT IF EXISTS external_group_accesses_policy_type_check;
-ALTER TABLE public.external_group_accesses
-    ADD CONSTRAINT external_group_accesses_policy_type_check
+-- Update policies type check too
+ALTER TABLE public.policies
+    DROP CONSTRAINT IF EXISTS policies_policy_type_check;
+ALTER TABLE public.policies
+    ADD CONSTRAINT policies_policy_type_check
     CHECK (policy_type IN ('GITHUB_TEAM', 'ASANA_PROJECT', 'DISCORD_ORG', 'GOOGLE_ORG'));
 
 -- Recreate check_external_group_type to allow new types
@@ -35,7 +35,7 @@ CREATE POLICY "Admins can manage discord org groups"
 
 -- Discord memberships
 CREATE TABLE IF NOT EXISTS public.discord_org_memberships (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     external_group_id UUID NOT NULL REFERENCES public.external_groups(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL DEFAULT 'MEMBER' CHECK (permission IN ('MEMBER')),
@@ -63,7 +63,7 @@ CREATE POLICY "Admins can manage google org groups"
 
 -- Google memberships
 CREATE TABLE IF NOT EXISTS public.google_org_memberships (
-    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
     external_group_id UUID NOT NULL REFERENCES public.external_groups(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL DEFAULT 'MEMBER' CHECK (permission IN ('MEMBER')),
