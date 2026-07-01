@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import {
   executeGraphQL,
+  type NodeCollection,
   GET_GROUPS_WITH_SUMMARY,
   GET_PERSONS,
   CREATE_GROUP_VIAACCESS,
@@ -47,6 +48,11 @@ interface Group {
   createdAt: string;
   members: GroupMember[];
   accessSummary: AccessSummaryEntry[];
+}
+
+interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
+  members: NodeCollection<GroupMember>;
+  accessSummary: NodeCollection<AccessSummaryEntry>;
 }
 
 interface Person {
@@ -103,7 +109,7 @@ export default function Groups() {
 
   const { data: groupsData, isLoading } = useQuery({
     queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
+    queryFn: () => executeGraphQL<{ groups: NodeCollection<GroupResponse> }>(GET_GROUPS_WITH_SUMMARY),
   });
 
   const { data: personsData } = useQuery({
@@ -280,7 +286,11 @@ export default function Groups() {
     onError: (err) => console.error("updateGroup error:", err),
   });
 
-  const groups = groupsData?.groups ?? [];
+  const groups = (groupsData?.groups.nodes ?? []).map((group) => ({
+    ...group,
+    members: group.members.nodes,
+    accessSummary: group.accessSummary.nodes,
+  }));
   const persons = personsData?.persons ?? [];
   const githubTeams = githubTeamsData?.githubTeams ?? [];
   const githubOrgs = githubOrgsData?.githubOrgs ?? [];

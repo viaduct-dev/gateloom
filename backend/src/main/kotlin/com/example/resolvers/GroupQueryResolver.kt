@@ -14,19 +14,7 @@ class GroupQueryResolver(
     private val groupService: GroupService
 ) : QueryResolvers.Group() {
     override suspend fun resolve(ctx: Context): Group? {
-        // Use Viaduct's internalID property to get the UUID
-        val groupId = ctx.arguments.id.internalID
-
-        val groupEntity = groupService.getGroupById(ctx.authenticatedClient, groupId) ?: return null
-
-        return Group.Builder(ctx)
-            .id(ctx.arguments.id)
-            .name(groupEntity.name)
-            .description(groupEntity.description)
-            .createdBy(groupEntity.created_by)
-            .status(viaduct.api.grts.GroupStatus.valueOf(groupEntity.status))
-            .createdAt(groupEntity.created_at)
-            .updatedAt(groupEntity.updated_at)
-            .build()
+        val groupEntity = groupService.getGroupById(ctx.authenticatedClient, ctx.arguments.id.internalID) ?: return null
+        return listOf(groupEntity).toGroupNodes(ctx).first()
     }
 }

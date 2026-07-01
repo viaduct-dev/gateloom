@@ -37,6 +37,14 @@ private val jooqMetadataTemplate = stTemplate(
             <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
         )
 
+        private val postGraphileFieldNames: <mdl.postGraphileFieldNamesType> = mapOf(
+            <mdl.postGraphileEntries: { e | "<e.key>" to "<e.postGraphileName>"}; separator=",\n">
+        )
+
+        private val postGraphileFields: <mdl.postGraphileFieldsType> = setOf(
+            <mdl.postGraphileEntries: { e | "<e.key>"}; separator=",\n">
+        )
+
         fun getTable(typeName: String): <mdl.tableReturnType> =
             tables[typeName] ?: error("No table mapping for type '${"$"}{typeName}'")
 
@@ -44,6 +52,12 @@ private val jooqMetadataTemplate = stTemplate(
         fun getColumn(typeName: String, fieldName: String): <mdl.columnReturnType> =
             columns["${"$"}{typeName}.${"$"}{fieldName}"]
                 ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
+
+        fun isPostGraphileField(typeName: String, fieldName: String): Boolean =
+            "${"$"}{typeName}.${"$"}{fieldName}" in postGraphileFields
+
+        fun getPostGraphileFieldName(typeName: String, fieldName: String): String =
+            postGraphileFieldNames["${"$"}{typeName}.${"$"}{fieldName}"] ?: fieldName
     }
     """
 )
@@ -104,7 +118,7 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
             logger.lifecycle("  wrote $className.kt")
         }
 
-        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed.types))
+        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed))
             .write(outFile(outRoot, pkg, "GeneratedJooqMetadata"))
         logger.lifecycle("  wrote GeneratedJooqMetadata.kt")
 
@@ -136,9 +150,12 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         val resolverClassNames: List<String> = resolverClassNames
     }
 
-    class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
+    class JooqMetadataModel(val packageName: String, parsedSchema: ParsedSchema) {
+        private val types = parsedSchema.types
         val tablesType = "Map<String, Table<*>>"
         val columnsType = "Map<String, Field<Any>>"
+        val postGraphileFieldNamesType = "Map<String, String>"
+        val postGraphileFieldsType = "Set<String>"
         val tableReturnType = "Table<*>"
         val columnReturnType = "Field<Any>"
         val tableEntries: List<TableEntry> = types.map {
@@ -153,8 +170,15 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
                 )
             }
         }
+        val postGraphileEntries: List<PostGraphileEntry> = parsedSchema.postGraphileFields.map {
+            PostGraphileEntry(
+                key = "${it.typeName}.${it.fieldName}",
+                postGraphileName = it.postGraphileName,
+            )
+        }
 
         class TableEntry(val typeName: String, val tableName: String)
         class ColumnEntry(val key: String, val tableName: String, val colName: String)
+        class PostGraphileEntry(val key: String, val postGraphileName: String)
     }
 }
