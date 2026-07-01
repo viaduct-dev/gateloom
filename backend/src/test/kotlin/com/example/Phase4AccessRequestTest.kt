@@ -24,10 +24,10 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.api.bootstrap.ViaductTenantAPIBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleBootstrapper
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.runtime.SchemaConfiguration
-import viaduct.service.runtime.StandardViaduct
+import viaduct.service.ViaductBuilder
 
 /**
  * Integration tests for Phase 4: approval workflow, requestable assets, and access request state machine.
@@ -70,12 +70,8 @@ class Phase4AccessRequestTest : FunSpec({
         SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
-    val viaduct = StandardViaduct.Builder()
-        .withTenantAPIBootstrapperBuilder(
-            ViaductTenantAPIBootstrapper.Builder()
-                .tenantPackagePrefix("com.example")
-                .tenantCodeInjector(cracInjector)
-        )
+    val viaduct = ViaductBuilder()
+        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
         .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
         .build()
 
