@@ -17,7 +17,7 @@ CREATE POLICY "Admins can manage discord server role groups"
     ON public.discord_server_role_groups FOR ALL USING (public.is_admin()) WITH CHECK (public.is_admin());
 
 CREATE TABLE IF NOT EXISTS public.discord_server_role_memberships (
-    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
     external_group_id UUID NOT NULL REFERENCES public.external_groups(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL DEFAULT 'MEMBER' CHECK (permission IN ('MEMBER')),

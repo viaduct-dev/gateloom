@@ -1,7 +1,7 @@
 -- Add github_org_memberships table for linking ViaAccess groups to GitHub orgs.
 
 CREATE TABLE IF NOT EXISTS public.github_org_memberships (
-    id UUID PRIMARY KEY REFERENCES public.policies(id) ON DELETE CASCADE,
+    id UUID PRIMARY KEY REFERENCES public.external_group_accesses(id) ON DELETE CASCADE,
     external_group_id UUID NOT NULL REFERENCES public.external_groups(id) ON DELETE CASCADE,
     group_id UUID NOT NULL REFERENCES public.groups(id) ON DELETE CASCADE,
     permission TEXT NOT NULL
@@ -37,12 +37,12 @@ CREATE POLICY "github_org_memberships_all" ON public.github_org_memberships
         )
     );
 
--- Update policies type check to include GITHUB_ORG
-ALTER TABLE public.policies
-    DROP CONSTRAINT IF EXISTS policies_policy_type_check;
+-- Update shared external group access type check to include GITHUB_ORG
+ALTER TABLE public.external_group_accesses
+    DROP CONSTRAINT IF EXISTS external_group_accesses_policy_type_check;
 
-ALTER TABLE public.policies
-    ADD CONSTRAINT policies_policy_type_check
+ALTER TABLE public.external_group_accesses
+    ADD CONSTRAINT external_group_accesses_policy_type_check
     CHECK (policy_type IN (
         'GITHUB_TEAM', 'GITHUB_ORG', 'ASANA_PROJECT',
         'DISCORD_ORG', 'GOOGLE_ORG'

@@ -18,7 +18,7 @@ ALTER TABLE public.asana_project_memberships ADD CONSTRAINT asana_project_member
 ALTER TABLE public.asana_project_memberships DROP CONSTRAINT IF EXISTS asana_project_policies_group_id_fkey;
 ALTER TABLE public.asana_project_memberships ADD CONSTRAINT asana_project_policies_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 ALTER TABLE public.asana_project_memberships DROP CONSTRAINT IF EXISTS asana_project_policies_id_fkey;
-ALTER TABLE public.asana_project_memberships ADD CONSTRAINT asana_project_policies_id_fkey FOREIGN KEY (id) REFERENCES public.policies(id) ON DELETE RESTRICT;
+ALTER TABLE public.asana_project_memberships ADD CONSTRAINT asana_project_policies_id_fkey FOREIGN KEY (id) REFERENCES public.external_group_accesses(id) ON DELETE RESTRICT;
 
 -- discord_org_groups
 ALTER TABLE public.discord_org_groups DROP CONSTRAINT IF EXISTS discord_org_groups_id_fkey;
@@ -30,7 +30,7 @@ ALTER TABLE public.discord_org_memberships ADD CONSTRAINT discord_org_membership
 ALTER TABLE public.discord_org_memberships DROP CONSTRAINT IF EXISTS discord_org_memberships_group_id_fkey;
 ALTER TABLE public.discord_org_memberships ADD CONSTRAINT discord_org_memberships_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 ALTER TABLE public.discord_org_memberships DROP CONSTRAINT IF EXISTS discord_org_memberships_id_fkey;
-ALTER TABLE public.discord_org_memberships ADD CONSTRAINT discord_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.policies(id) ON DELETE RESTRICT;
+ALTER TABLE public.discord_org_memberships ADD CONSTRAINT discord_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.external_group_accesses(id) ON DELETE RESTRICT;
 
 -- external_identities
 ALTER TABLE public.external_identities DROP CONSTRAINT IF EXISTS external_identities_person_id_fkey;
@@ -46,7 +46,7 @@ ALTER TABLE public.github_org_memberships ADD CONSTRAINT github_org_memberships_
 ALTER TABLE public.github_org_memberships DROP CONSTRAINT IF EXISTS github_org_memberships_group_id_fkey;
 ALTER TABLE public.github_org_memberships ADD CONSTRAINT github_org_memberships_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 ALTER TABLE public.github_org_memberships DROP CONSTRAINT IF EXISTS github_org_memberships_id_fkey;
-ALTER TABLE public.github_org_memberships ADD CONSTRAINT github_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.policies(id) ON DELETE RESTRICT;
+ALTER TABLE public.github_org_memberships ADD CONSTRAINT github_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.external_group_accesses(id) ON DELETE RESTRICT;
 
 -- github_team_groups
 ALTER TABLE public.github_team_groups DROP CONSTRAINT IF EXISTS github_team_assets_id_fkey;
@@ -58,7 +58,7 @@ ALTER TABLE public.github_team_memberships ADD CONSTRAINT github_team_membership
 ALTER TABLE public.github_team_memberships DROP CONSTRAINT IF EXISTS github_team_policies_group_id_fkey;
 ALTER TABLE public.github_team_memberships ADD CONSTRAINT github_team_policies_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 ALTER TABLE public.github_team_memberships DROP CONSTRAINT IF EXISTS github_team_policies_id_fkey;
-ALTER TABLE public.github_team_memberships ADD CONSTRAINT github_team_policies_id_fkey FOREIGN KEY (id) REFERENCES public.policies(id) ON DELETE RESTRICT;
+ALTER TABLE public.github_team_memberships ADD CONSTRAINT github_team_policies_id_fkey FOREIGN KEY (id) REFERENCES public.external_group_accesses(id) ON DELETE RESTRICT;
 
 -- google_org_groups
 ALTER TABLE public.google_org_groups DROP CONSTRAINT IF EXISTS google_org_groups_id_fkey;
@@ -70,7 +70,7 @@ ALTER TABLE public.google_org_memberships ADD CONSTRAINT google_org_memberships_
 ALTER TABLE public.google_org_memberships DROP CONSTRAINT IF EXISTS google_org_memberships_group_id_fkey;
 ALTER TABLE public.google_org_memberships ADD CONSTRAINT google_org_memberships_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
 ALTER TABLE public.google_org_memberships DROP CONSTRAINT IF EXISTS google_org_memberships_id_fkey;
-ALTER TABLE public.google_org_memberships ADD CONSTRAINT google_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.policies(id) ON DELETE RESTRICT;
+ALTER TABLE public.google_org_memberships ADD CONSTRAINT google_org_memberships_id_fkey FOREIGN KEY (id) REFERENCES public.external_group_accesses(id) ON DELETE RESTRICT;
 
 -- group_members
 ALTER TABLE public.group_members DROP CONSTRAINT IF EXISTS group_members_group_id_fkey;
@@ -86,9 +86,11 @@ ALTER TABLE public.groups ADD CONSTRAINT groups_owner_id_fkey FOREIGN KEY (creat
 ALTER TABLE public.onboarding_requests DROP CONSTRAINT IF EXISTS onboarding_requests_person_id_fkey;
 ALTER TABLE public.onboarding_requests ADD CONSTRAINT onboarding_requests_person_id_fkey FOREIGN KEY (person_id) REFERENCES public.persons(id) ON DELETE RESTRICT;
 
--- policies
-ALTER TABLE public.policies DROP CONSTRAINT IF EXISTS policies_group_id_fkey;
-ALTER TABLE public.policies ADD CONSTRAINT policies_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
+-- external_group_accesses
+ALTER TABLE public.external_group_accesses DROP CONSTRAINT IF EXISTS external_group_accesses_group_id_fkey;
+ALTER TABLE public.external_group_accesses ADD CONSTRAINT external_group_accesses_group_id_fkey FOREIGN KEY (group_id) REFERENCES public.groups(id) ON DELETE RESTRICT;
+ALTER TABLE public.external_group_accesses DROP CONSTRAINT IF EXISTS external_group_accesses_external_group_id_fkey;
+ALTER TABLE public.external_group_accesses ADD CONSTRAINT external_group_accesses_external_group_id_fkey FOREIGN KEY (external_group_id) REFERENCES public.external_groups(id) ON DELETE RESTRICT;
 
 -- tenant_asset_policies
 ALTER TABLE public.tenant_asset_policies DROP CONSTRAINT IF EXISTS tenant_asset_policies_group_id_fkey;
