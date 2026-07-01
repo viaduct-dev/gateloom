@@ -5,14 +5,14 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.DeleteDiscordServerRoleMembershipPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class DeleteDiscordServerRoleMembershipResolver(
     private val platform: DiscordServerRolePlatform,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.DeleteDiscordServerRoleMembership() {
-    override suspend fun resolve(ctx: Context): DeleteDiscordServerRoleMembershipPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             ctx.requireTenantPermission(authService, "discord", TenantPermission.EDITOR)
@@ -20,6 +20,6 @@ class DeleteDiscordServerRoleMembershipResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return DeleteDiscordServerRoleMembershipPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

@@ -4,12 +4,12 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.RemoveGroupMemberPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class RemoveGroupMemberResolver(
     private val groupService: GroupService) : MutationResolvers.RemoveGroupMember() {
-    override suspend fun resolve(ctx: Context): RemoveGroupMemberPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
@@ -35,6 +35,6 @@ class RemoveGroupMemberResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return RemoveGroupMemberPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

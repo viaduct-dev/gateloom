@@ -4,13 +4,13 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.UserService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SetUserAdminPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class SetUserAdminResolver(
     private val userService: UserService
 ) : MutationResolvers.SetUserAdmin() {
-    override suspend fun resolve(ctx: Context): SetUserAdminPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
@@ -18,6 +18,6 @@ class SetUserAdminResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SetUserAdminPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

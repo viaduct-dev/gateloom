@@ -6,14 +6,14 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.SyncGoogleWorkspacePayload
+import viaduct.api.grts.SyncJobPayload
 
 @Resolver
 class SyncGoogleWorkspaceResolver(
     private val viaAccessService: ViaAccessService,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.SyncGoogleWorkspace() {
-    override suspend fun resolve(ctx: Context): SyncGoogleWorkspacePayload {
+    override suspend fun resolve(ctx: Context): SyncJobPayload {
         var syncJob: viaduct.api.grts.SyncJob? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
@@ -29,6 +29,6 @@ class SyncGoogleWorkspaceResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return SyncGoogleWorkspacePayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
+        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

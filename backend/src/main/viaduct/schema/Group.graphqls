@@ -77,30 +77,21 @@ input ArchiveGroupInput @scope(to: ["default"]) {
   groupId: ID! @idOf(type: "Group")
 }
 
-type CreateGroupPayload @scope(to: ["default"]) {
+type CreateGroupPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   group: Group
 }
-type UpdateGroupPayload @scope(to: ["default"]) {
+type UpdateGroupPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   group: Group
 }
-type AddGroupMemberPayload @scope(to: ["default"]) {
+type AddGroupMemberPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   groupMember: GroupMember
 }
-type RemoveGroupMemberPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-}
-type DeleteGroupPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-}
-type ArchiveGroupPayload @scope(to: ["default"]) {
+type ArchiveGroupPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   group: Group
-}
-type ClearGroupPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
 }
 
 extend type Query @scope(to: ["default"]) {
@@ -125,14 +116,14 @@ extend type Mutation @scope(to: ["default"]) {
   addGroupMember(input: AddGroupMemberInput!): AddGroupMemberPayload! @resolver
 
   """Remove a member from a group. The member themselves or an EDITOR+ can remove."""
-  removeGroupMember(input: RemoveGroupMemberInput!): RemoveGroupMemberPayload! @resolver
+  removeGroupMember(input: RemoveGroupMemberInput!): VoidPayload! @resolver
 
   """
   Delete a group entirely. Requires admin.
   Enqueues CLEAR_ASSET sync jobs to remove members from all linked external systems,
   then deletes the group record and all its memberships.
   """
-  deleteGroup(groupId: ID! @idOf(type: "Group")): DeleteGroupPayload! @resolver
+  deleteGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
 
   """
   Archive a group. Sets status to DELETING and enqueues RECONCILE_ASSET jobs for
@@ -149,5 +140,5 @@ extend type Mutation @scope(to: ["default"]) {
   This is a bootstrap reset — it allows wiping and regenerating all external provisioning from scratch.
   Requires admin.
   """
-  clearGroup(groupId: ID! @idOf(type: "Group")): ClearGroupPayload! @resolver
+  clearGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
 }

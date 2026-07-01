@@ -1,3 +1,8 @@
+"""Base interface for all mutation payload types."""
+interface MutationPayload @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
+  userErrors: [UserError!]!
+}
+
 """Represents a user-facing error returned by a mutation."""
 type UserError @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
   """Human-readable description of the error."""
@@ -15,4 +20,15 @@ enum UserErrorCode @scope(to: ["default", "github", "asana", "discord", "google"
   VALIDATION_ERROR
   ALREADY_EXISTS
   INTERNAL_ERROR
+}
+
+"""Payload for mutations that return no data."""
+type VoidPayload implements MutationPayload @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
+  userErrors: [UserError!]!
+}
+
+"""Payload for mutations that return a SyncJob."""
+type SyncJobPayload implements MutationPayload @scope(to: ["default", "github", "asana", "discord", "google"]) {
+  userErrors: [UserError!]!
+  syncJob: SyncJob
 }

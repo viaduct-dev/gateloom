@@ -35,15 +35,15 @@ input SubmitImportRequestInput @scope(to: ["default"]) {
   groupName: String!
 }
 
-type SubmitImportRequestPayload @scope(to: ["default"]) {
+type SubmitImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   importRequest: ImportRequest
 }
-type ApproveImportRequestPayload @scope(to: ["default"]) {
+type ApproveImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   importRequest: ImportRequest
 }
-type RejectImportRequestPayload @scope(to: ["default"]) {
+type RejectImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   importRequest: ImportRequest
 }

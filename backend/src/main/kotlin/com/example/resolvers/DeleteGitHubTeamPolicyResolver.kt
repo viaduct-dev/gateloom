@@ -4,14 +4,14 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessAuthorizationService
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.DeleteGitHubTeamMembershipPayload
+import viaduct.api.grts.VoidPayload
 
 @Resolver
 class DeleteGitHubTeamPolicyResolver(
     private val platform: GitHubTeamPlatform,
     private val authService: ViaAccessAuthorizationService,
 ) : MutationResolvers.DeleteGitHubTeamMembership() {
-    override suspend fun resolve(ctx: Context): DeleteGitHubTeamMembershipPayload {
+    override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             platform.requireEditorPermission(ctx, authService)
@@ -22,6 +22,6 @@ class DeleteGitHubTeamPolicyResolver(
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
-        return DeleteGitHubTeamMembershipPayload.Builder(ctx).userErrors(errors).build()
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }
