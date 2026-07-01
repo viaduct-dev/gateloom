@@ -325,8 +325,11 @@ class SchemaParser {
         "${fieldName}By${toPascalCase("${toSnakeCase(fieldName)}_id")}"
 
     private fun reverseRelationName(childTypeName: String, parentTypeName: String): String =
-        "${childTypeName.replaceFirstChar { it.lowercaseChar() }}sBy${toPascalCase("${toSnakeCase(parentTypeName)}_id")}"
+        "${toLowerCamelCase(toTableName(childTypeName))}By${toPascalCase("${toSnakeCase(parentTypeName)}_id")}"
 
     private fun toPascalCase(snakeCase: String): String =
         snakeCase.split("_").joinToString("") { part -> part.replaceFirstChar { it.uppercaseChar() } }
+
+    private fun toLowerCamelCase(snakeCase: String): String =
+        toPascalCase(snakeCase).replaceFirstChar { it.lowercaseChar() }
 }

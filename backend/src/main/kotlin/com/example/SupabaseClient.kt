@@ -942,7 +942,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+            parameter("id", "eq.$id")
             contentType(ContentType.Application.Json)
             setBody(body)
         }

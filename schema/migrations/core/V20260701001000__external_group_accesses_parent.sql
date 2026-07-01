@@ -1,9 +1,6 @@
 -- Make the shared external access parent table match the GraphQL/PostGraphile model.
 
 ALTER TABLE public.policies RENAME TO external_group_accesses;
--- Postgres does not rename constraints/indexes when a table is renamed — the FK constraint
--- keeps its original name (policies_group_id_fkey) unless renamed explicitly.
-ALTER TABLE public.external_group_accesses RENAME CONSTRAINT policies_group_id_fkey TO external_group_accesses_group_id_fkey;
 
 ALTER TABLE public.external_group_accesses
     ADD COLUMN IF NOT EXISTS external_group_id UUID,
