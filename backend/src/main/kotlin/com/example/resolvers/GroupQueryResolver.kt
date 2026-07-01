@@ -11,10 +11,12 @@ import viaduct.api.grts.Group
  */
 @Resolver
 class GroupQueryResolver(
-    private val groupService: GroupService
+    private val groupService: GroupService,
+    private val postGraphileSubtreeClient: PostGraphileSubtreeClient,
 ) : QueryResolvers.Group() {
     override suspend fun resolve(ctx: Context): Group? {
-        val groupEntity = groupService.getGroupById(ctx.authenticatedClient, ctx.arguments.id.internalID) ?: return null
-        return listOf(groupEntity).toGroupNodes(ctx).first()
+        val groupId = ctx.arguments.id.internalID
+        groupService.getGroupById(ctx.authenticatedClient, groupId) ?: return null
+        return postGraphileSubtreeClient.fetchGroup(ctx, groupId, ctx.selections())
     }
 }

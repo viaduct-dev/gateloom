@@ -24,7 +24,7 @@ class CreateGroupResolver(
                 createdBy = userId
             )
 
-            group = listOf(groupEntity).toGroupNodes(ctx).first()
+            group = ctx.groupRootRef(groupEntity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
