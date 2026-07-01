@@ -24,8 +24,8 @@ class UpdateGroupResolver(
                 ?: error("Group not found: $groupId")
             require(existing.name != "Admins") { "Cannot rename the Admins group" }
 
-            val updated = ctx.authenticatedClient.updateGroup(groupId, name, input.description)
-            group = listOf(updated).toGroupNodes(ctx).first()
+            ctx.authenticatedClient.updateGroup(groupId, name, input.description)
+            group = ctx.groupRootRef(groupId)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
