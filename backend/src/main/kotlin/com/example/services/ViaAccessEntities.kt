@@ -14,10 +14,13 @@ data class ExternalGroupEntity(
 )
 
 @Serializable
-data class PolicyEntity(
+data class ExternalGroupAccessEntity(
     val id: String,
     val policy_type: String,
     val group_id: String,
+    val external_group_id: String,
+    val permission: String,
+    val sync_status: String,
     val created_at: String
 )
 

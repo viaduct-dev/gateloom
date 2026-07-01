@@ -410,10 +410,10 @@ class AuthenticatedSupabaseClient(
 
     /**
      * Hard-delete a group and all its dependent rows, respecting ON DELETE RESTRICT FKs.
-     * Deletion order: external memberships → policies → group_members → group
+     * Deletion order: external memberships -> external accesses -> group_members -> group
      */
     suspend fun deleteGroupAndDependencies(groupId: String) {
-        // Delete all external membership tables (they reference policies)
+        // Delete all external membership tables (they reference external accesses)
         for (table in listOf(
             "github_team_memberships", "github_org_memberships",
             "discord_org_memberships", "discord_server_role_memberships", "google_org_memberships", "asana_project_memberships"
@@ -424,8 +424,8 @@ class AuthenticatedSupabaseClient(
                 parameter("group_id", "eq.$groupId")
             }
         }
-        // Delete policies (referenced by external memberships above)
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        // Delete external accesses (referenced by external memberships above)
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("group_id", "eq.$groupId")
@@ -872,6 +872,26 @@ class AuthenticatedSupabaseClient(
         return true
     }
 
+    private suspend fun updateExternalGroupAccess(id: String, body: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("id", "eq.$id")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
+    private suspend fun updateExternalGroupAccessesForExternalGroup(externalGroupId: String, body: String) {
+        httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("external_group_id", "eq.$externalGroupId")
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+
     // -------------------------------------------------------------------------
     // ViaAccess: GitHub team groups and memberships
     // -------------------------------------------------------------------------
@@ -942,14 +962,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createGitHubTeamMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubTeamMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GITHUB_TEAM","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"GITHUB_TEAM","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
 
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_memberships") {
             header("Authorization", "Bearer $accessToken")
@@ -973,6 +993,7 @@ class AuthenticatedSupabaseClient(
                 contentType(ContentType.Application.Json)
                 setBody("""{"permission":"$permission"}""")
             }
+            updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
             val body = response.bodyAsText()
             val rows = json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(body)
             return rows.firstOrNull() ?: existing.copy(permission = permission)
@@ -981,7 +1002,7 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun deleteGitHubTeamMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1044,14 +1065,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createAsanaProjectMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.AsanaProjectMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"ASANA_PROJECT","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"ASANA_PROJECT","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
 
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_memberships") {
             header("Authorization", "Bearer $accessToken")
@@ -1074,13 +1095,14 @@ class AuthenticatedSupabaseClient(
                 contentType(ContentType.Application.Json)
                 setBody("""{"permission":"$permission"}""")
             }
+            updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
             return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).first()
         }
         return createAsanaProjectMembership(externalGroupId, groupId, permission)
     }
 
     suspend fun deleteAsanaProjectMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1130,14 +1152,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"DISCORD_ORG","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"DISCORD_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
 
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_org_memberships") {
             header("Authorization", "Bearer $accessToken")
@@ -1151,12 +1173,15 @@ class AuthenticatedSupabaseClient(
 
     suspend fun upsertDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
         val existing = getDiscordOrgMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
-        if (existing != null) return existing
+        if (existing != null) {
+            updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
+            return existing.copy(permission = permission)
+        }
         return createDiscordOrgMembership(externalGroupId, groupId, permission)
     }
 
     suspend fun deleteDiscordOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1182,6 +1207,7 @@ class AuthenticatedSupabaseClient(
             contentType(ContentType.Application.Json)
             setBody("""{"sync_status":"$syncStatus"}""")
         }
+        updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
 
     // ── Discord server roles ────────────────────────────────────────────────────
@@ -1259,14 +1285,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createDiscordServerRoleMembership(externalGroupId: String, groupId: String): com.example.services.DiscordServerRoleMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"MEMBER","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_memberships") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
@@ -1278,7 +1304,7 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun deleteDiscordServerRoleMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1294,6 +1320,7 @@ class AuthenticatedSupabaseClient(
             contentType(ContentType.Application.Json)
             setBody("""{"sync_status":"$syncStatus"}""")
         }
+        updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
 
     // -------------------------------------------------------------------------
@@ -1338,14 +1365,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GOOGLE_ORG","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"GOOGLE_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
 
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/google_org_memberships") {
             header("Authorization", "Bearer $accessToken")
@@ -1359,12 +1386,15 @@ class AuthenticatedSupabaseClient(
 
     suspend fun upsertGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity {
         val existing = getGoogleOrgMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
-        if (existing != null) return existing
+        if (existing != null) {
+            updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
+            return existing.copy(permission = permission)
+        }
         return createGoogleOrgMembership(externalGroupId, groupId, permission)
     }
 
     suspend fun deleteGoogleOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -1390,6 +1420,7 @@ class AuthenticatedSupabaseClient(
             contentType(ContentType.Application.Json)
             setBody("""{"sync_status":"$syncStatus"}""")
         }
+        updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
 
     // -------------------------------------------------------------------------
@@ -1963,14 +1994,14 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun createGitHubOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubOrgMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/policies") {
+        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GITHUB_ORG","group_id":"$groupId"}""")
+            setBody("""{"policy_type":"GITHUB_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.PolicyEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
 
         val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_org_memberships") {
             header("Authorization", "Bearer $accessToken")
@@ -1983,7 +2014,7 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun deleteGitHubOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/policies") {
+        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("id", "eq.$id")
@@ -2026,6 +2057,7 @@ class AuthenticatedSupabaseClient(
                 setBody(body)
             }
         }
+        updateExternalGroupAccessesForExternalGroup(externalGroupId, body)
     }
 
     // -------------------------------------------------------------------------

@@ -391,16 +391,17 @@ export const GET_GROUPS_WITH_SUMMARY = `
             joinedAt
           }
         }
-        accessSummary {
+        externalAccesses {
           nodes {
             id
-            externalGroupId
-            groupType
-            groupName
-            externalId
+            externalGroup {
+              id
+              groupType
+              name
+              externalId
+            }
             permission
             syncStatus
-            lastError
           }
         }
       }
