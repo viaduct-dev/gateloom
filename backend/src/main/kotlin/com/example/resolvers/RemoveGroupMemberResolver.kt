@@ -32,9 +32,10 @@ class RemoveGroupMemberResolver(
             for (asset in affectedAssets) {
                 ctx.authenticatedClient.createSyncJob(asset.assetId, asset.assetType, asset.tenantName, "RECONCILE_ASSET")
             }
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

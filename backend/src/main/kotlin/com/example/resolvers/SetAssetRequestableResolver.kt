@@ -22,9 +22,10 @@ class SetAssetRequestableResolver(
 
             ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
             ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

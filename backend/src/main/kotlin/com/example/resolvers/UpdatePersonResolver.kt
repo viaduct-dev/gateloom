@@ -15,9 +15,10 @@ class UpdatePersonResolver : MutationResolvers.UpdatePerson() {
             val input = ctx.arguments.input
             val entity = ctx.authenticatedClient.updatePerson(input.personId.internalID, input.displayName, input.email)
             person = entity.toGrt(ctx)
+            return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return PersonPayload.Builder(ctx).userErrors(errors).build()
         }
-        return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
     }
 }

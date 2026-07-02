@@ -29,9 +29,10 @@ class DeleteGroupResolver(
 
             // Delete all dependent rows then the group itself
             ctx.authenticatedClient.deleteGroupAndDependencies(groupId)
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

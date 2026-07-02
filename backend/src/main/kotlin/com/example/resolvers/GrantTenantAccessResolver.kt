@@ -37,9 +37,10 @@ class GrantTenantAccessResolver(
                 .permission(TenantPermission.valueOf(entity.permission))
                 .createdAt(entity.created_at)
                 .build()
+            return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).tenantAssetPolicy(tenantAssetPolicy).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).build()
         }
-        return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).tenantAssetPolicy(tenantAssetPolicy).build()
     }
 }

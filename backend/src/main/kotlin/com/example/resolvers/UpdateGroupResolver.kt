@@ -37,9 +37,10 @@ class UpdateGroupResolver(
                 .createdAt(updated.created_at)
                 .updatedAt(updated.updated_at)
                 .build()
+            return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return UpdateGroupPayload.Builder(ctx).userErrors(errors).build()
         }
-        return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

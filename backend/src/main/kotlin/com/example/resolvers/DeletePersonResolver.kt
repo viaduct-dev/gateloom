@@ -12,9 +12,10 @@ class DeletePersonResolver : MutationResolvers.DeletePerson() {
         try {
             require(ctx.isAdmin) { "Admin required" }
             ctx.authenticatedClient.deletePerson(ctx.arguments.personId.internalID)
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

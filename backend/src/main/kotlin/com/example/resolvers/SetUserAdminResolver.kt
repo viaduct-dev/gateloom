@@ -15,9 +15,10 @@ class SetUserAdminResolver(
         try {
             val input = ctx.arguments.input
             userService.setUserAdmin(ctx.authenticatedClient, input.userId, input.isAdmin)
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

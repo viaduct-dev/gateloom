@@ -23,9 +23,10 @@ class ApproveImportRequestResolver(
                 ?: error("Import request not found or not PENDING: $id")
             ctx.requireTenantPermission(authService, req.tenant_name, TenantPermission.EDITOR)
             importRequest = importRequestService.approve(ctx.authenticatedClient, id, ctx.userId, ctx.arguments.note).toGrt(ctx)
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
     }
 }

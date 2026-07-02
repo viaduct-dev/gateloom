@@ -25,9 +25,10 @@ class SyncAsanaAssetResolver(
                 ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "RECONCILE_ASSET"
             )
             syncJob = entity.toGrt(ctx)
+            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
-        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

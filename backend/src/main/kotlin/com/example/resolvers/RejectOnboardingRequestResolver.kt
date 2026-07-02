@@ -23,9 +23,10 @@ class RejectOnboardingRequestResolver(
             val body = """{"status":"REJECTED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
             val entity = svc.updateOnboardingRequest(id, body)
             onboardingRequest = entity.toGrt(ctx)
+            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

@@ -42,9 +42,10 @@ class AddGroupMemberResolver(
                 .person(personGrt)
                 .joinedAt(memberEntity.joined_at)
                 .build()
+            return AddGroupMemberPayload.Builder(ctx).userErrors(errors).groupMember(groupMember).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return AddGroupMemberPayload.Builder(ctx).userErrors(errors).build()
         }
-        return AddGroupMemberPayload.Builder(ctx).userErrors(errors).groupMember(groupMember).build()
     }
 }

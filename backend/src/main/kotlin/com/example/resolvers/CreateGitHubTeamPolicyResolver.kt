@@ -21,9 +21,10 @@ class CreateGitHubTeamPolicyResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, input.permission.name,
             )
+            return CreateGitHubTeamMembershipPayload.Builder(ctx).userErrors(errors).gitHubTeamMembership(gitHubTeamMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return CreateGitHubTeamMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
-        return CreateGitHubTeamMembershipPayload.Builder(ctx).userErrors(errors).gitHubTeamMembership(gitHubTeamMembership).build()
     }
 }

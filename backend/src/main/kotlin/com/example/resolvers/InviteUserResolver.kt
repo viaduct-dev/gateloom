@@ -49,9 +49,10 @@ class InviteUserResolver(
             svc.sendMagicLinkInvite(email, redirectTo, supabaseService.serviceRoleKey, supabaseService.supabaseKey)
 
             person = personEntity.toGrt(ctx)
+            return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return PersonPayload.Builder(ctx).userErrors(errors).build()
         }
-        return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
     }
 }

@@ -60,9 +60,10 @@ class GrantGroupAccessResolver(
                 .group(group)
                 .syncJobs(syncJobs)
                 .build()
+            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).build()
         }
-        return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
     }
 }

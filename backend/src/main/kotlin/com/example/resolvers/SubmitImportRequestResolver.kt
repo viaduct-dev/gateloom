@@ -28,9 +28,10 @@ class SubmitImportRequestResolver(
                 groupName = input.groupName,
                 requestedBy = ctx.userId,
             ).toGrt(ctx)
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
     }
 }

@@ -15,9 +15,10 @@ class DeleteUserResolver(
         try {
             val input = ctx.arguments.input
             userService.deleteUser(ctx.authenticatedClient, input.userId)
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
-        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

@@ -62,9 +62,10 @@ class ImportAsanaIdentitiesResolver(
                     .unmatchedUsernames(emptyList())
                     .build()
             }
+            return ImportAsanaIdentitiesPayload.Builder(ctx).userErrors(errors).importSummary(importSummary).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ImportAsanaIdentitiesPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ImportAsanaIdentitiesPayload.Builder(ctx).userErrors(errors).importSummary(importSummary).build()
     }
 }

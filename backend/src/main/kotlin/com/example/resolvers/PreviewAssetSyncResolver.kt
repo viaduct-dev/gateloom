@@ -33,9 +33,10 @@ class PreviewAssetSyncResolver(
             } else {
                 error("External group not found: $externalGroupId")
             }
+            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
-        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

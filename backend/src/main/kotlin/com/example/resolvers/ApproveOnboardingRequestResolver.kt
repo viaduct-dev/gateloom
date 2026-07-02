@@ -53,9 +53,10 @@ class ApproveOnboardingRequestResolver(
             }
 
             onboardingRequest = entity.toGrt(ctx)
+            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

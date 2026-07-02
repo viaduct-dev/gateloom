@@ -64,9 +64,10 @@ class ImportProviderIdentitiesResolver(
                     .unmatchedUsernames(emptyList())
                     .build()
             }
+            return ImportProviderIdentitiesPayload.Builder(ctx).userErrors(errors).importSummary(importSummary).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ImportProviderIdentitiesPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ImportProviderIdentitiesPayload.Builder(ctx).userErrors(errors).importSummary(importSummary).build()
     }
 }

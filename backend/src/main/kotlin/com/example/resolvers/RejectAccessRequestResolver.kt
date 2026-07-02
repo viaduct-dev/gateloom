@@ -22,9 +22,10 @@ class RejectAccessRequestResolver(
                 ?: error("Access request not found: $requestId")
             ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
             accessRequest = accessRequestService.reject(ctx.authenticatedClient, requestId, ctx.userId, ctx.arguments.note).toGrt(ctx)
+            return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return AccessRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
 }
