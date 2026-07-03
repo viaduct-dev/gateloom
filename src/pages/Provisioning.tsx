@@ -10,9 +10,8 @@ import {
 const DIRECT_IMPORT_TEAM = `
   mutation DirectImportTeam($input: DirectImportTeamInput!) {
     directImportTeam(input: $input) {
-      id
-      name
-      status
+      userErrors { message code field }
+      group { id name status }
     }
   }
 `;

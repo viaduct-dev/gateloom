@@ -219,14 +219,16 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"mutation { inviteUser(email: \"$inviteeEmail\", displayName: \"Invitee Test\") { id email displayName } }"}""")
+                setBody("""{"query":"mutation { inviteUser(email: \"$inviteeEmail\", displayName: \"Invitee Test\") { person { id email displayName } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
             val body = om.readTree(resp.bodyAsText())
             body["errors"] shouldBe null
 
-            val person = body["data"]["inviteUser"]
+            val payload = body["data"]["inviteUser"]
+            payload["userErrors"].size() shouldBe 0
+            val person = payload["person"]
             person["email"].asText() shouldBe inviteeEmail
             person["displayName"].asText() shouldBe "Invitee Test"
             person["id"].asText() shouldNotBe null
@@ -252,13 +254,16 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $preOnboardedToken")
-                setBody("""{"query":"mutation { inviteUser(email: \"someone@example.com\") { id } }"}""")
+                setBody("""{"query":"mutation { inviteUser(email: \"someone@example.com\") { person { id } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
             val body = om.readTree(resp.bodyAsText())
-            body["errors"] shouldNotBe null
-            body["errors"][0]["message"].asText() shouldContain "Admin required"
+            body["errors"] shouldBe null
+            val userErrors = body["data"]["inviteUser"]["userErrors"]
+            userErrors shouldNotBe null
+            userErrors.size() shouldBe 1
+            userErrors[0]["message"].asText() shouldContain "Admin required"
         }
     }
 
@@ -294,14 +299,14 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $inviteeToken")
-                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { notificationEmail: \"$inviteeEmail\", githubUsername: \"newtestuser\", githubUserId: \"99999\" }) { id status submittedAt } }"}""")
+                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { notificationEmail: \"$inviteeEmail\", githubUsername: \"newtestuser\", githubUserId: \"99999\" }) { onboardingRequest { id status submittedAt } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
             val body = om.readTree(resp.bodyAsText())
             body["errors"] shouldBe null
 
-            val request = body["data"]["submitOnboardingIdentities"]
+            val request = body["data"]["submitOnboardingIdentities"]["onboardingRequest"]
             request["status"].asText() shouldBe "PENDING"
             request["submittedAt"].isNull shouldBe false
             // Decode GlobalID to get raw UUID for the approve test
@@ -352,14 +357,14 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"mutation { approveOnboardingRequest(id: \"$encodedId\") { id status } }"}""")
+                setBody("""{"query":"mutation { approveOnboardingRequest(id: \"$encodedId\") { onboardingRequest { id status } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
             val bodyText = resp.bodyAsText()
             val body = om.readTree(bodyText)
             check(body["errors"] == null) { "approveOnboardingRequest returned errors: $bodyText" }
-            body["data"]["approveOnboardingRequest"]["status"].asText() shouldBe "APPROVED"
+            body["data"]["approveOnboardingRequest"]["onboardingRequest"]["status"].asText() shouldBe "APPROVED"
 
             // Verify external identity was created on the person
             val identitiesResp = runBlocking {
@@ -381,12 +386,13 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"mutation { inviteUser(email: \"$preOnboardedEmail\") { id } }"}""")
+                setBody("""{"query":"mutation { inviteUser(email: \"$preOnboardedEmail\") { person { id } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
             val body = om.readTree(resp.bodyAsText())
             body["errors"] shouldBe null
+            body["data"]["inviteUser"]["userErrors"].size() shouldBe 0
 
             // Verify no onboarding request was created for this person
             val requestsResp = runBlocking {

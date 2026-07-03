@@ -287,7 +287,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody("""
                     {
-                        "query": "mutation CreateGroup(${'$'}name: String!, ${'$'}description: String) { createGroup(input: { name: ${'$'}name, description: ${'$'}description }) { id name description createdBy createdAt } }",
+                        "query": "mutation CreateGroup(${'$'}name: String!, ${'$'}description: String) { createGroup(input: { name: ${'$'}name, description: ${'$'}description }) { group { id name description createdBy createdAt } userErrors { message code } } }",
                         "variables": {
                             "name": "Test Group from Integration Test",
                             "description": "Testing group creation with authentication"
@@ -301,7 +301,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
             groupResponse.status shouldBe HttpStatusCode.OK
             groupBody shouldContainJsonKey "data.createGroup"
-            groupBody shouldContainJsonKey "data.createGroup.id"
+            groupBody shouldContainJsonKey "data.createGroup.group.id"
             groupBody shouldContain "Test Group from Integration Test"
         }
     }

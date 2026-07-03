@@ -1,20 +1,17 @@
 package com.example.resolvers
 
-import com.example.SupabaseService
+import com.example.AuthenticatedSupabaseClient
 import com.example.resolvers.resolverbases.QueryResolvers
-import io.ktor.client.HttpClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequest
 
 @Resolver
 class MyOnboardingRequestResolver(
-    private val supabaseService: SupabaseService,
-    private val httpClient: HttpClient,
+    private val serviceClient: AuthenticatedSupabaseClient?,
 ) : QueryResolvers.MyOnboardingRequest() {
     override suspend fun resolve(ctx: Context): OnboardingRequest? {
         val person = ctx.currentPerson() ?: return null
-        val svc = supabaseService.createServiceClient(httpClient)
-            ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
+        val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
         val existing = svc.getOnboardingRequestByPerson(person.id)
         if (existing != null) return existing.toGrt(ctx)

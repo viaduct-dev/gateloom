@@ -1,28 +1,37 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ImportRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
-import viaduct.api.grts.ImportRequest
 import viaduct.api.resolver.Resolver
+import viaduct.api.grts.ImportRequestPayload
 
 @Resolver
 class SubmitImportRequestResolver(
     private val authService: ViaAccessAuthorizationService,
     private val importRequestService: ImportRequestService,
 ) : MutationResolvers.SubmitImportRequest() {
-    override suspend fun resolve(ctx: Context): ImportRequest {
-        val input = ctx.arguments.input
-        ctx.requireTenantPermission(authService, input.tenantName, TenantPermission.EDITOR)
-        return importRequestService.submit(
-            client = ctx.authenticatedClient,
-            tenantName = input.tenantName,
-            teamSlug = input.teamSlug,
-            teamName = input.teamName,
-            org = input.org,
-            groupName = input.groupName,
-            requestedBy = ctx.userId,
-        ).toGrt(ctx)
+    override suspend fun resolve(ctx: Context): ImportRequestPayload {
+        var importRequest: viaduct.api.grts.ImportRequest? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            val input = ctx.arguments.input
+            ctx.requireTenantPermission(authService, input.tenantName, TenantPermission.EDITOR)
+            importRequest = importRequestService.submit(
+                client = ctx.authenticatedClient,
+                tenantName = input.tenantName,
+                teamSlug = input.teamSlug,
+                teamName = input.teamName,
+                org = input.org,
+                groupName = input.groupName,
+                requestedBy = ctx.userId,
+            ).toGrt(ctx)
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+            return ImportRequestPayload.Builder(ctx).userErrors(errors).build()
+        }
     }
 }

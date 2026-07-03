@@ -75,23 +75,23 @@ export default function Import() {
   const registerAndImport = useMutation({
     mutationFn: async ({ team, groupName }: { team: OrgTeam; groupName: string }) => {
       // 1. Register the GitHub team asset (org is read from GITHUB_ORG on the backend)
-      const assetData = await executeGraphQL<{ registerGitHubTeam: { id: string } }>(
+      const assetData = await executeGraphQL<{ registerGitHubTeam: { gitHubTeam: { id: string } } }>(
         REGISTER_GITHUB_TEAM,
         { input: { slug: team.slug, name: team.name } },
       );
-      const assetId = assetData.registerGitHubTeam.id;
+      const assetId = assetData.registerGitHubTeam.gitHubTeam!.id;
       // 2. Create a ViaAccess group
-      const groupData = await executeGraphQL<{ createGroup: { id: string } }>(
+      const groupData = await executeGraphQL<{ createGroup: { group: { id: string } } }>(
         CREATE_GROUP_VIAACCESS,
         { name: groupName }
       );
-      const groupId = groupData.createGroup.id;
+      const groupId = groupData.createGroup.group!.id;
       // 3. Import team members into the group and create the policy that links them
-      const result = await executeGraphQL<{ importGitHubTeam: TeamImportSummary }>(
+      const result = await executeGraphQL<{ importGitHubTeam: { teamImportSummary: TeamImportSummary } }>(
         IMPORT_GITHUB_TEAM,
         { input: { teamSlug: team.slug, groupId, assetId } }
       );
-      return result.importGitHubTeam;
+      return result.importGitHubTeam.teamImportSummary!;
     },
     onSuccess: (summary, { team }) => {
       setTeamImportResults((prev) => ({ ...prev, [team.slug]: summary }));
@@ -104,9 +104,9 @@ export default function Import() {
 
   const importMembers = useMutation({
     mutationFn: () =>
-      executeGraphQL<{ importProviderIdentities: ImportSummary }>(IMPORT_PROVIDER_IDENTITIES),
+      executeGraphQL<{ importProviderIdentities: { importSummary: ImportSummary } }>(IMPORT_PROVIDER_IDENTITIES),
     onSuccess: (data) => {
-      setLastImportSummary(data.importProviderIdentities);
+      setLastImportSummary(data.importProviderIdentities.importSummary!);
       queryClient.invalidateQueries({ queryKey: ["persons"] });
     },
   });

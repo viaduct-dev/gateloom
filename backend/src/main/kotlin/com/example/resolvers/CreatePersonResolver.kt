@@ -1,15 +1,24 @@
 package com.example.resolvers
 
+import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import viaduct.api.resolver.Resolver
-import viaduct.api.grts.Person
+import viaduct.api.grts.PersonPayload
 
 @Resolver
 class CreatePersonResolver : MutationResolvers.CreatePerson() {
-    override suspend fun resolve(ctx: Context): Person {
-        require(ctx.isAdmin) { "Admin required" }
-        val input = ctx.arguments.input
-        val entity = ctx.authenticatedClient.createPerson(input.displayName, input.email)
-        return entity.toGrt(ctx)
+    override suspend fun resolve(ctx: Context): PersonPayload {
+        var person: viaduct.api.grts.Person? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            require(ctx.isAdmin) { "Admin required" }
+            val input = ctx.arguments.input
+            val entity = ctx.authenticatedClient.createPerson(input.displayName, input.email)
+            person = entity.toGrt(ctx)
+            return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+            return PersonPayload.Builder(ctx).userErrors(errors).build()
+        }
     }
 }

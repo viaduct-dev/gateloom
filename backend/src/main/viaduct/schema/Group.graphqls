@@ -77,6 +77,23 @@ input ArchiveGroupInput @scope(to: ["default"]) {
   groupId: ID! @idOf(type: "Group")
 }
 
+type CreateGroupPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  group: Group
+}
+type UpdateGroupPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  group: Group
+}
+type AddGroupMemberPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  groupMember: GroupMember
+}
+type ArchiveGroupPayload implements MutationPayload @scope(to: ["default"]) {
+  userErrors: [UserError!]!
+  group: Group
+}
+
 extend type Query @scope(to: ["default"]) {
   """Get all groups the current user is a member of."""
   groups: [Group!]! @resolver
@@ -90,23 +107,23 @@ extend type Query @scope(to: ["default"]) {
 
 extend type Mutation @scope(to: ["default"]) {
   """Create a new group. The creator automatically becomes a member."""
-  createGroup(input: CreateGroupInput!): Group! @resolver
+  createGroup(input: CreateGroupInput!): CreateGroupPayload! @resolver
 
   """Update a group's name and description. Requires admin. Cannot rename the Admins group."""
-  updateGroup(input: UpdateGroupInput!): Group! @resolver
+  updateGroup(input: UpdateGroupInput!): UpdateGroupPayload! @resolver
 
   """Add a member to a group. Requires TenantAsset(default) EDITOR or higher."""
-  addGroupMember(input: AddGroupMemberInput!): GroupMember! @resolver
+  addGroupMember(input: AddGroupMemberInput!): AddGroupMemberPayload! @resolver
 
   """Remove a member from a group. The member themselves or an EDITOR+ can remove."""
-  removeGroupMember(input: RemoveGroupMemberInput!): Boolean! @resolver
+  removeGroupMember(input: RemoveGroupMemberInput!): VoidPayload! @resolver
 
   """
   Delete a group entirely. Requires admin.
   Enqueues CLEAR_ASSET sync jobs to remove members from all linked external systems,
   then deletes the group record and all its memberships.
   """
-  deleteGroup(groupId: ID! @idOf(type: "Group")): Boolean! @resolver
+  deleteGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
 
   """
   Archive a group. Sets status to DELETING and enqueues RECONCILE_ASSET jobs for
@@ -115,7 +132,7 @@ extend type Mutation @scope(to: ["default"]) {
   DELETING; poll or watch for the final ARCHIVED transition.
   Requires TenantAsset(default) EDITOR.
   """
-  archiveGroup(input: ArchiveGroupInput!): Group! @resolver
+  archiveGroup(input: ArchiveGroupInput!): ArchiveGroupPayload! @resolver
 
   """
   Remove all ViaAccess-provisioned memberships from every external group linked to this group,
@@ -123,5 +140,5 @@ extend type Mutation @scope(to: ["default"]) {
   This is a bootstrap reset — it allows wiping and regenerating all external provisioning from scratch.
   Requires admin.
   """
-  clearGroup(groupId: ID! @idOf(type: "Group")): Boolean! @resolver
+  clearGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
 }

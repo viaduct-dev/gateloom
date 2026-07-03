@@ -29,7 +29,7 @@ function setupMocks({ isEditor = true } = {}) {
     if (query.includes("GetGitHubTeamAssets") || query.includes("githubTeams"))
       return Promise.resolve({ githubTeams: GITHUB_TEAM_ASSETS });
     if (query.includes("DirectImportTeam"))
-      return Promise.resolve({ directImportTeam: { id: "grp-new", name: "Design", status: "ACTIVE" } });
+      return Promise.resolve({ directImportTeam: { userErrors: [], group: { id: "grp-new", name: "Design", status: "ACTIVE" } } });
     return Promise.resolve({});
   });
 }

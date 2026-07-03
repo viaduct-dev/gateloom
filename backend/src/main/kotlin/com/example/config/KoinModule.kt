@@ -1,6 +1,8 @@
 package com.example.config
 
+import com.example.AuthenticatedSupabaseClient
 import com.example.DatabaseConfig
+import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
 import com.example.services.AccessRequestService
@@ -49,6 +51,9 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
+    // Service-role client — factory so serviceRoleKey is read at request time (CRaC-safe)
+    factory<AuthenticatedSupabaseClient?> { get<SupabaseService>().createServiceClient(get()) }
+    single { SmtpMailer }
     singleOf(::AuthService)
     singleOf(::UserService)
     singleOf(::GroupService)
@@ -223,10 +228,12 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::ReconcileToNewUserResolver)
 
     // Resolvers - Onboarding flow
-    singleOf(::InviteUserResolver)
-    singleOf(::SubmitOnboardingIdentitiesResolver)
-    singleOf(::PendingOnboardingRequestsResolver)
-    singleOf(::MyOnboardingRequestResolver)
-    singleOf(::ApproveOnboardingRequestResolver)
-    singleOf(::RejectOnboardingRequestResolver)
+    // These are factories because they inject AuthenticatedSupabaseClient? which is itself
+    // a factory (reads SUPABASE_SERVICE_ROLE_KEY at request time — CRaC-safe).
+    factoryOf(::InviteUserResolver)
+    factoryOf(::SubmitOnboardingIdentitiesResolver)
+    factoryOf(::PendingOnboardingRequestsResolver)
+    factoryOf(::MyOnboardingRequestResolver)
+    factoryOf(::ApproveOnboardingRequestResolver)
+    factoryOf(::RejectOnboardingRequestResolver)
 }

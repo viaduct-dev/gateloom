@@ -73,8 +73,10 @@ interface AsanaProject {
 
 interface UpdateGroupResult {
   updateGroup: {
-    name: string;
-    description?: string;
+    group: {
+      name: string;
+      description?: string;
+    } | null;
   };
 }
 
@@ -272,7 +274,7 @@ export default function Groups() {
       setEditingName(false);
       // Update the open modal to reflect the new name immediately
       if (selectedGroup) {
-        setSelectedGroup({ ...selectedGroup, name: data.updateGroup.name, description: data.updateGroup.description });
+        setSelectedGroup({ ...selectedGroup, name: data.updateGroup.group!.name, description: data.updateGroup.group!.description });
       }
     },
     onError: (err) => console.error("updateGroup error:", err),

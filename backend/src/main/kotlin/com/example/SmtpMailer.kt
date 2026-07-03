@@ -29,7 +29,7 @@ object SmtpMailer {
     // build-time values. Render injects SMTP_HOST/PORT/USER/PASS at container
     // start, after restore — reading here would capture the wrong (or absent) values.
     fun send(to: String, subject: String, body: String) {
-        val host = System.getenv("SMTP_HOST") ?: "127.0.0.1"
+        val host = System.getenv("SMTP_HOST") ?: return  // no SMTP configured — skip silently
         val port = System.getenv("SMTP_PORT") ?: "1025"
         val user = System.getenv("SMTP_USER")
         val pass = System.getenv("SMTP_PASS")
