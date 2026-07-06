@@ -58,6 +58,7 @@ data class ParsedSchema(
     val operations: List<CrudOperation>,
     val fieldResolvers: List<CrudFieldResolver>,
     val postGraphileFields: List<PostGraphileField>,
+    val subtreeTypes: Set<String>,
 )
 
 data class PostGraphileField(
@@ -284,11 +285,31 @@ class SchemaParser {
             }
         }
 
+        // Collect @subtree-annotated types and validate no @resolver fields on them.
+        val subtreeTypes = objectTypeMap.values
+            .filter { typeDef -> typeDef.directives.any { it.name == "subtree" } }
+            .map { it.name }
+            .toSet()
+
+        for (typeDef in objectTypeMap.values.filter { it.name in subtreeTypes }) {
+            for (fd in typeDef.fieldDefinitions) {
+                if (hasResolverDirective(fd)) {
+                    error(
+                        "@subtree type '${typeDef.name}' must not have @resolver fields, " +
+                        "but '${fd.name}' is annotated with @resolver. " +
+                        "Either remove @subtree from '${typeDef.name}' or move the resolver " +
+                        "to a separate type."
+                    )
+                }
+            }
+        }
+
         return ParsedSchema(
             types = crudTypes,
             operations = operations,
             fieldResolvers = fieldResolvers,
             postGraphileFields = postGraphileFields(objectTypeMap, tableTypeNames, collectionNodeTypes),
+            subtreeTypes = subtreeTypes,
         )
     }
 
