@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { executeGraphQL, MY_GROUPS, REMOVE_GROUP_MEMBER_VIAACCESS } from "@/lib/graphql";
+import { executeGraphQL, MY_GROUPS, REMOVE_GROUP_MEMBER_VIAACCESS, type NodeCollection } from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 
 interface Group {
@@ -18,7 +18,7 @@ export default function MyGroupsMenu() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["myGroups", impersonation?.userId],
-    queryFn: () => executeGraphQL<{ myGroups: Group[] }>(MY_GROUPS),
+    queryFn: () => executeGraphQL<{ myGroups: NodeCollection<Group> }>(MY_GROUPS),
     enabled: open,
   });
 
@@ -48,7 +48,7 @@ export default function MyGroupsMenu() {
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const groups = data?.myGroups ?? [];
+  const groups = data?.myGroups.nodes ?? [];
   const myPersonId = shellData?.myPerson?.id;
 
   return (

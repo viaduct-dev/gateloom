@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   executeGraphQL,
+  type NodeCollection,
   PermissionError,
   GET_EXTERNAL_GROUPS_PAGE,
   GET_AVAILABLE_GITHUB_ORGS,
@@ -102,6 +103,10 @@ interface Group {
   members?: GroupMember[];
 }
 
+interface GroupResponse extends Omit<Group, "members"> {
+  members: NodeCollection<GroupMember>;
+}
+
 const SYNC_STATUS_LABELS: Record<string, string> = {
   HEALTHY: "Synced",
   PENDING: "Sync running",
@@ -141,7 +146,7 @@ export default function ExternalGroups() {
       discordServers: DiscordServer[];
       discordServerRoles: DiscordServerRole[];
       googleWorkspaces: GoogleWorkspace[];
-      groups: Group[];
+      groups: NodeCollection<GroupResponse>;
     }>(GET_EXTERNAL_GROUPS_PAGE),
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
     refetchInterval: (query) => {
@@ -348,7 +353,10 @@ export default function ExternalGroups() {
   const discordServerRoles = pageData?.discordServerRoles ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
   const googleWorkspaces = pageData?.googleWorkspaces ?? [];
-  const groups = pageData?.groups ?? [];
+  const groups = (pageData?.groups.nodes ?? []).map((group) => ({
+    ...group,
+    members: group.members.nodes,
+  }));
 
   // Stats
   const allRegisteredCount =

@@ -5,6 +5,10 @@ interface GraphQLResponse<T> {
   errors?: Array<{ message: string }>;
 }
 
+export interface NodeCollection<T> {
+  nodes: T[];
+}
+
 const isDebugLoggingEnabled = import.meta.env.DEV;
 
 function debugLog(...args: unknown[]) {
@@ -263,15 +267,9 @@ export const SEARCH_USERS = `
 export const GET_GROUPS = `
   query GetGroups {
     groups {
-      id
-      name
-      description
-      createdBy
-      createdAt
-      members {
-        id
-        person { id }
-        joinedAt
+      nodes {
+        id name description createdBy createdAt
+        members { nodes { id person { id } joinedAt } }
       }
     }
   }
@@ -280,16 +278,8 @@ export const GET_GROUPS = `
 export const GET_GROUP = `
   query GetGroup($id: ID!) {
     group(id: $id) {
-      id
-      name
-      description
-      createdBy
-      createdAt
-      members {
-        id
-        person { id }
-        joinedAt
-      }
+      id name description createdBy createdAt
+      members { nodes { id person { id } joinedAt } }
     }
   }
 `;
@@ -388,29 +378,32 @@ export const GET_APP_SHELL = `
 export const GET_GROUPS_WITH_SUMMARY = `
   query GetGroupsWithSummary {
     groups {
-      id
-      name
-      description
-      status
-      createdAt
-      members {
-        id
-        person {
-          id
-          displayName
-          email
+      nodes {
+        id name description status createdAt
+        members {
+          nodes {
+            id
+            person {
+              id
+              displayName
+              email
+            }
+            joinedAt
+          }
         }
-        joinedAt
-      }
-      accessSummary {
-        id
-        externalGroupId
-        groupType
-        groupName
-        externalId
-        permission
-        syncStatus
-        lastError
+        externalAccesses {
+          nodes {
+            id
+            externalGroup {
+              id
+              groupType
+              name
+              externalId
+            }
+            permission
+            syncStatus
+          }
+        }
       }
     }
     githubTeams { id }
@@ -507,11 +500,7 @@ export const REMOVE_GROUP_MEMBER_VIAACCESS = `
 
 export const MY_GROUPS = `
   query MyGroups {
-    myGroups {
-      id
-      name
-      description
-    }
+    myGroups { nodes { id name description } }
   }
 `;
 
@@ -692,11 +681,11 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       memberships { id groupId externalGroupId syncStatus }
     }
     groups {
-      id name
-      members {
-        id
-        person { id displayName email }
-        joinedAt
+      nodes {
+        id name
+        members {
+          nodes { id person { id displayName email } joinedAt }
+        }
       }
     }
   }
