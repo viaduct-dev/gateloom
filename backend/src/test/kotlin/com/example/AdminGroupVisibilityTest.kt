@@ -4,6 +4,11 @@ import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import com.github.tomakehurst.wiremock.WireMockServer
+import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -28,7 +33,7 @@ import viaduct.service.ViaductBuilder
  * Verifies that:
  *  1. An admin user can query ALL groups, including groups they are not a member of.
  *  2. A non-admin user can only see groups they are a member of.
- *  3. Groups query returns members and accessSummary inline (no N+1 field resolvers).
+ *  3. Groups query returns members and externalAccesses inline (no N+1 field resolvers).
  *
  * This covers the regression where GroupMembershipChecker rejected groups the admin
  * was not personally a member of, causing GetGroupsWithSummary to fail.
@@ -41,6 +46,7 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
     val om = jacksonObjectMapper()
+    val postGraphile = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
@@ -60,7 +66,7 @@ class AdminGroupVisibilityTest : FunSpec({
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey))
+        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     fun testWithApp(block: suspend ApplicationTestBuilder.() -> Unit) {
@@ -83,6 +89,11 @@ class AdminGroupVisibilityTest : FunSpec({
     var adminToken: String? = null
     var memberToken: String? = null
     var outsiderGroupId: String? = null  // a group the admin is NOT a member of
+    var adminGroupId: String? = null
+    var adminMembershipId: String? = null
+    var memberMembershipId: String? = null
+    var adminPersonId: String? = null
+    var memberPersonId: String? = null
 
     val ts = System.currentTimeMillis()
     val adminEmail = "admin-vis-test-$ts@example.com"
@@ -150,19 +161,20 @@ class AdminGroupVisibilityTest : FunSpec({
                 return om.readTree(fetchResp.bodyAsText())[0]["id"].asText()
             }
 
-            val adminPersonId = getOrCreatePerson(adminUserId, "Admin Test $ts")
-            val memberPersonId = getOrCreatePerson(memberUserId, "Member Test $ts")
+            adminPersonId = getOrCreatePerson(adminUserId, "Admin Test $ts")
+            memberPersonId = getOrCreatePerson(memberUserId, "Member Test $ts")
 
             // ── Create a group the admin IS a member of ────────────────────────
             val adminGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"admin-owned-group-$ts","created_by":"$adminUserId"}""")
             }
-            val adminGroupId = om.readTree(adminGroupResp.bodyAsText())[0]["id"].asText()
+            adminGroupId = om.readTree(adminGroupResp.bodyAsText())[0]["id"].asText()
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
                 adminHeaders(this)
                 setBody("""{"group_id":"$adminGroupId","person_id":"$adminPersonId"}""")
             }
+            adminMembershipId = java.util.UUID.randomUUID().toString()
 
             // ── Create a group the admin is NOT a member of ────────────────────
             val outsiderResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
@@ -175,7 +187,55 @@ class AdminGroupVisibilityTest : FunSpec({
                 adminHeaders(this)
                 setBody("""{"group_id":"$outsiderGroupId","person_id":"$memberPersonId"}""")
             }
+            memberMembershipId = java.util.UUID.randomUUID().toString()
+
+            fun groupNode(groupId: String?, name: String, membershipId: String?, personId: String?) =
+                """
+                {
+                  "id": "$groupId",
+                  "name": "$name",
+                  "members": {
+                    "nodes": [
+                      {
+                        "id": "$membershipId",
+                        "person": { "id": "$personId" },
+                        "joinedAt": "2024-01-01T00:00:00Z"
+                      }
+                    ]
+                  },
+                  "externalAccesses": { "nodes": [] }
+                }
+                """.trimIndent()
+
+            fun allGroupsResponse(nodes: String) =
+                """
+                {
+                  "data": {
+                    "allGroups": {
+                      "nodes": [$nodes]
+                    }
+                  }
+                }
+                """.trimIndent()
+
+            val adminNode = groupNode(adminGroupId, "admin-owned-group-$ts", adminMembershipId, adminPersonId)
+            val memberNode = groupNode(outsiderGroupId, "member-only-group-$ts", memberMembershipId, memberPersonId)
+
+            postGraphile.stubFor(
+                post(urlEqualTo("/"))
+                    .withHeader("Authorization", equalTo("Bearer $memberToken"))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(allGroupsResponse(memberNode)))
+            )
+            postGraphile.stubFor(
+                post(urlEqualTo("/"))
+                    .withHeader("Authorization", equalTo("Bearer $adminToken"))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(allGroupsResponse("$adminNode,$memberNode")))
+            )
         }
+    }
+
+    afterSpec {
+        postGraphile.stop()
     }
 
     test("admin can query all groups including ones they are not a member of") {
@@ -183,14 +243,14 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id person { id } } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } } } externalAccesses { nodes { id externalGroup { id groupType name externalId } permission syncStatus } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
 
-            val groups = body["data"]["groups"]
+            val groups = body["data"]["groups"]["nodes"]
             groups.isArray shouldBe true
             // Admin sees ALL groups — both the one they're in and the outsider group
             (groups.size() >= 2) shouldBe true
@@ -206,14 +266,14 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $memberToken")
-                setBody("""{"query":"{ groups { id name } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
 
-            val groups = body["data"]["groups"]
+            val groups = body["data"]["groups"]["nodes"]
             groups.isArray shouldBe true
             // Member only sees the group they belong to — not the admin's group
             val names = groups.map { it["name"].asText() }
@@ -221,12 +281,12 @@ class AdminGroupVisibilityTest : FunSpec({
         }
     }
 
-    test("groups query returns members and accessSummary inline without errors") {
+    test("groups query returns members and externalAccesses inline without errors") {
         testWithApp {
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { id name members { id person { id } joinedAt } accessSummary { id groupType groupName externalId permission syncStatus } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } joinedAt } } externalAccesses { nodes { id externalGroup { id groupType name externalId } permission syncStatus } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
@@ -234,7 +294,7 @@ class AdminGroupVisibilityTest : FunSpec({
             // No GraphQL errors
             body["errors"] shouldBe null
             // Data is present
-            body["data"]["groups"].isArray shouldBe true
+            body["data"]["groups"]["nodes"].isArray shouldBe true
         }
     }
 })
