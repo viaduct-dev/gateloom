@@ -121,3 +121,34 @@ backend/
 ## Adding New Features
 
 See [IMPLEMENTING_A_RESOURCE.md](../docs/IMPLEMENTING_A_RESOURCE.md) for a complete guide to adding new resources.
+
+## Schema Diff Spike (`./gradlew schemaDiff`)
+
+`backend/spike/schema-diff/` is a spike for generating migration SQL from the GraphQL schema
+using jOOQ's `Meta.migrateTo()` (see `SchemaDiffTask.kt`, `DesiredSchemaParser.kt`,
+`DesiredDdlRenderer.kt` under `buildSrc/`). It diffs a toy `@table`-annotated schema fixture
+against a scoped "before" migration file and writes review-only output to
+`build/schema-diff/review.sql` — it never touches `schema/migrations/core/` and is not wired
+into the normal build.
+
+**Known limitation: it cannot detect renames.** `Meta.migrateTo()` compares two schema
+snapshots with no history between them, so a renamed table or column is indistinguishable from
+"one dropped, an unrelated one added" — jOOQ's own docs state this plainly: the algorithm
+"cannot detect renamings ... or object relocations between containers — only additions,
+removals, and property changes." This isn't a bug or a missing config flag (checked
+`MigrationConfiguration`'s options directly — none control rename detection); it's inherent to
+snapshot-diffing, and other schema-diff tools (Liquibase's `diff-changelog`, etc.) have the
+same limitation for the same reason.
+
+This project has 18 real `RENAME COLUMN`/`RENAME TO` statements in its own migration history
+(e.g. `groups.id → groups._uuid_id` in `V20260703000000__encode_node_ids.sql`). Run against
+that kind of change, `migrateTo()` reports it as a drop-and-add pair — destructive, data-losing
+SQL that doesn't match what the real migration actually did. `SchemaDiffGoldenTest` has a test
+that reproduces this exact case against the real jOOQ interpreter.
+
+**Practical implication:** treat this tool's output as a draft for a human to review, always —
+never auto-apply it, and specifically double-check any `drop table`/`drop column` in its output
+to confirm it's an intentional removal and not a rename or an incompletely-modeled
+desired-state table. If rename-safety becomes a real need, the fix is tracking intent
+explicitly (e.g. a `@renamedFrom("old_name")` directive) rather than trying to infer it from
+two snapshots after the fact.
