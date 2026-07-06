@@ -19,7 +19,9 @@ data class ExternalGroupEntity(
 
 @Serializable
 data class ExternalGroupAccessEntity(
-    val id: String,
+    // After encode_node_ids migration, external_group_accesses.id is a GENERATED TEXT GlobalID.
+    // _uuid_id is the actual UUID PK used for REST API filters.
+    @SerialName("_uuid_id") val id: String,
     val policy_type: String,
     val group_id: String,
     val external_group_id: String,
