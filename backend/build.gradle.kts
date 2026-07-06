@@ -78,6 +78,9 @@ dependencies {
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
 
+    // buildSrc classes available in tests (e.g. SchemaParser)
+    testImplementation(files("buildSrc/build/libs/buildSrc.jar"))
+
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
@@ -218,6 +221,7 @@ val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaC
     schemaDir.set(file("src/main/viaduct/schema"))
     outputDir.set(layout.buildDirectory.dir("generated/crud"))
     basePackage.set("com.example.resolvers")
+    migrationsDir.set(rootProject.file("../schema/migrations/core").absolutePath)
 }
 
 // Add the generated sources to the main source set so they compile with the app.
