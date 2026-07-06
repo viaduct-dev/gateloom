@@ -1,5 +1,6 @@
 import java.io.ByteArrayOutputStream
 import com.example.crud.GenerateSchemaCrudTask
+import com.example.crud.SchemaDiffTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -224,3 +225,12 @@ val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaC
 sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
 tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
 tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }
+
+// ── Schema-diff spike (review-only; never wired into compileKotlin) ─────────
+// See docs: "Schema-Driven CRUD Engine" design doc, Section 4, "Toy Table First" plan.
+// Deliberately not a dependency of any other task — run explicitly with `./gradlew schemaDiff`.
+tasks.register<SchemaDiffTask>("schemaDiff") {
+    schemaDir.set(file("spike/schema-diff/toy-schema"))
+    beforeMigrationFiles.setFrom(fileTree("spike/schema-diff/toy-migrations") { include("*.sql") })
+    outputFile.set(layout.buildDirectory.file("schema-diff/review.sql"))
+}
