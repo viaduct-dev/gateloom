@@ -57,6 +57,14 @@ data class ParsedSchema(
     val types: List<CrudType>,
     val operations: List<CrudOperation>,
     val fieldResolvers: List<CrudFieldResolver>,
+    val postGraphileFields: List<PostGraphileField>,
+    val subtreeTypes: Set<String>,
+)
+
+data class PostGraphileField(
+    val typeName: String,
+    val fieldName: String,
+    val postGraphileName: String,
 )
 
 private val ROOT_TYPES = setOf("Query", "Mutation", "Subscription")
@@ -87,7 +95,7 @@ private fun unwrapType(type: Type<*>): UnwrappedType {
             val inner = unwrapInner(type.type)
             UnwrappedType(inner.name, nullable = true, isList = true)
         }
-        is TypeName -> UnwrappedType((type as TypeName).name, nullable = true, isList = false)
+        is TypeName -> UnwrappedType(type.name ?: error("TypeName has no name"), nullable = true, isList = false)
         else -> throw IllegalArgumentException("Unknown type wrapper: $type")
     }
 }
@@ -102,7 +110,7 @@ private fun unwrapInner(type: Type<*>): InnerResult {
             val deeper = unwrapInner(type.type)
             InnerResult(deeper.name, isList = true)
         }
-        is TypeName -> InnerResult((type as TypeName).name, isList = false)
+        is TypeName -> InnerResult(type.name ?: error("TypeName has no name"), isList = false)
         else -> throw IllegalArgumentException("Unknown type: $type")
     }
 }
@@ -154,7 +162,8 @@ fun toTableName(typeName: String): String {
  *  - Non-root object types (not Query/Mutation/Subscription) without a @scope directive
  *    or with known table-like structure become CrudTypes.
  *  - Root Query/Mutation fields that return a known table type produce CrudOperations.
- *  - Fields on non-root types that return another known table type produce CrudFieldResolvers.
+ *  - Fields on non-root types that return another known table type produce CrudFieldResolvers only
+ *    when explicitly marked with @crudResolver.
  *  - The @fk(column: "...") directive on a field overrides the default FK column name.
  */
 private fun hasNonNullIdField(typeDef: ObjectTypeDefinition): Boolean =
@@ -172,10 +181,14 @@ class SchemaParser {
         val document = Parser.parse(schemaContent)
 
         // 1. Collect non-root object types that have id: ID! (table types)
+        val objectTypeMap = mutableMapOf<String, ObjectTypeDefinition>()
         val typeMap = mutableMapOf<String, ObjectTypeDefinition>()
         for (def in document.definitions) {
-            if (def is ObjectTypeDefinition && def.name !in ROOT_TYPES && hasNonNullIdField(def)) {
-                typeMap[def.name] = def
+            if (def is ObjectTypeDefinition && def.name !in ROOT_TYPES) {
+                objectTypeMap[def.name] = def
+                if (hasNonNullIdField(def)) {
+                    typeMap[def.name] = def
+                }
             }
         }
 
@@ -202,6 +215,12 @@ class SchemaParser {
         }
 
         val tableTypeNames = typeMap.keys.toSet()
+        val collectionNodeTypes = objectTypeMap.mapValues { (_, typeDef) ->
+            typeDef.fieldDefinitions
+                .firstOrNull { it.name == "nodes" }
+                ?.let { unwrapType(it.type).name }
+                ?.takeIf { it in tableTypeNames }
+        }.filterValues { it != null }
 
         // 3. Collect CrudOperations from Query / Mutation extension types
         //    Skip fields with @resolver — those have hand-written resolvers.
@@ -239,12 +258,11 @@ class SchemaParser {
             }
         }
 
-        // 4. Collect CrudFieldResolvers from non-root types
-        //    Skip fields with @resolver — those have hand-written resolvers.
+        // 4. Collect opt-in CrudFieldResolvers from non-root types.
         val fieldResolvers = mutableListOf<CrudFieldResolver>()
         for (typeDef in typeMap.values) {
             for (fd in typeDef.fieldDefinitions) {
-                if (hasResolverDirective(fd)) continue
+                if (hasResolverDirective(fd) || fd.directives.none { it.name == "crudResolver" }) continue
                 val unwrapped = unwrapType(fd.type)
                 if (unwrapped.name !in tableTypeNames) continue
 
@@ -267,10 +285,72 @@ class SchemaParser {
             }
         }
 
+        // Collect @subtree-annotated types and validate no @resolver fields on them.
+        val subtreeTypes = objectTypeMap.values
+            .filter { typeDef -> typeDef.directives.any { it.name == "subtree" } }
+            .map { it.name }
+            .toSet()
+
+        for (typeDef in objectTypeMap.values.filter { it.name in subtreeTypes }) {
+            for (fd in typeDef.fieldDefinitions) {
+                if (hasResolverDirective(fd)) {
+                    error(
+                        "@subtree type '${typeDef.name}' must not have @resolver fields, " +
+                        "but '${fd.name}' is annotated with @resolver. " +
+                        "Either remove @subtree from '${typeDef.name}' or move the resolver " +
+                        "to a separate type."
+                    )
+                }
+            }
+        }
+
         return ParsedSchema(
             types = crudTypes,
             operations = operations,
             fieldResolvers = fieldResolvers,
+            postGraphileFields = postGraphileFields(objectTypeMap, tableTypeNames, collectionNodeTypes),
+            subtreeTypes = subtreeTypes,
         )
     }
+
+    private fun postGraphileFields(
+        objectTypeMap: Map<String, ObjectTypeDefinition>,
+        tableTypeNames: Set<String>,
+        collectionNodeTypes: Map<String, String?>,
+    ): List<PostGraphileField> {
+        val objectTypeNames = objectTypeMap.keys
+        return objectTypeMap.values.flatMap { typeDef ->
+            typeDef.fieldDefinitions.mapNotNull { fd ->
+                if (hasResolverDirective(fd)) {
+                    return@mapNotNull null
+                }
+                val unwrapped = unwrapType(fd.type)
+                val postGraphileName = when {
+                    unwrapped.name !in objectTypeNames -> fd.name
+                    typeDef.name in collectionNodeTypes && fd.name == "nodes" -> fd.name
+                    unwrapped.name in tableTypeNames -> directRelationName(fd.name)
+                    unwrapped.name in collectionNodeTypes ->
+                        reverseRelationName(
+                            childTypeName = collectionNodeTypes.getValue(unwrapped.name)
+                                ?: return@mapNotNull null,
+                            parentTypeName = typeDef.name,
+                        )
+                    else -> return@mapNotNull null
+                }
+                PostGraphileField(typeDef.name, fd.name, postGraphileName)
+            }
+        }
+    }
+
+    private fun directRelationName(fieldName: String): String =
+        "${fieldName}By${toPascalCase("${toSnakeCase(fieldName)}_id")}"
+
+    private fun reverseRelationName(childTypeName: String, parentTypeName: String): String =
+        "${toLowerCamelCase(toTableName(childTypeName))}By${toPascalCase("${toSnakeCase(parentTypeName)}_id")}"
+
+    private fun toPascalCase(snakeCase: String): String =
+        snakeCase.split("_").joinToString("") { part -> part.replaceFirstChar { it.uppercaseChar() } }
+
+    private fun toLowerCamelCase(snakeCase: String): String =
+        toPascalCase(snakeCase).replaceFirstChar { it.lowercaseChar() }
 }

@@ -37,6 +37,18 @@ private val jooqMetadataTemplate = stTemplate(
             <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
         )
 
+        private val postGraphileFieldNames: <mdl.postGraphileFieldNamesType> = mapOf(
+            <mdl.postGraphileEntries: { e | "<e.key>" to "<e.postGraphileName>"}; separator=",\n">
+        )
+
+        private val postGraphileFields: <mdl.postGraphileFieldsType> = setOf(
+            <mdl.postGraphileEntries: { e | "<e.key>"}; separator=",\n">
+        )
+
+        val subtreeTypes: <mdl.subtreeTypesType> = setOf(
+            <mdl.subtreeTypeEntries: { name | "<name>"}; separator=",\n">
+        )
+
         fun getTable(typeName: String): <mdl.tableReturnType> =
             tables[typeName] ?: error("No table mapping for type '${"$"}{typeName}'")
 
@@ -44,6 +56,14 @@ private val jooqMetadataTemplate = stTemplate(
         fun getColumn(typeName: String, fieldName: String): <mdl.columnReturnType> =
             columns["${"$"}{typeName}.${"$"}{fieldName}"]
                 ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
+
+        fun isPostGraphileField(typeName: String, fieldName: String): Boolean =
+            "${"$"}{typeName}.${"$"}{fieldName}" in postGraphileFields
+
+        fun getPostGraphileFieldName(typeName: String, fieldName: String): String =
+            postGraphileFieldNames["${"$"}{typeName}.${"$"}{fieldName}"] ?: fieldName
+
+        fun isSubtreeType(typeName: String): Boolean = typeName in subtreeTypes
     }
     """
 )
@@ -58,6 +78,11 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
     @get:Input
     abstract val basePackage: Property<String>
+
+    /** Directory where Flyway migration SQL files live. If set, a smart-comment migration is emitted. */
+    @get:Optional
+    @get:Input
+    abstract val migrationsDir: Property<String>
 
     @TaskAction
     fun generate() {
@@ -104,7 +129,7 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
             logger.lifecycle("  wrote $className.kt")
         }
 
-        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed.types))
+        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed))
             .write(outFile(outRoot, pkg, "GeneratedJooqMetadata"))
         logger.lifecycle("  wrote GeneratedJooqMetadata.kt")
 
@@ -117,6 +142,19 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         STContents(koinModuleTemplate, KoinModuleModel(pkg, allResolverNames))
             .write(outFile(outRoot, pkg, "GeneratedKoinModule"))
         logger.lifecycle("  wrote GeneratedKoinModule.kt")
+
+        if (migrationsDir.isPresent) {
+            val migDir = File(migrationsDir.get())
+            val migrationSql = generatePostGraphileSmartCommentMigration(parsed)
+            if (migrationSql != null) {
+                val migFile = File(migDir, "V20260702000000__postgraphile_smart_comments.sql")
+                if (!migFile.exists()) {
+                    migDir.mkdirs()
+                    migFile.writeText(migrationSql)
+                    logger.lifecycle("  wrote ${migFile.name}")
+                }
+            }
+        }
 
         logger.lifecycle(
             "generateSchemaCrud: generated ${parsed.types.size} DBO(s), " +
@@ -132,13 +170,89 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         return File(dir, "$className.kt")
     }
 
+    /**
+     * Generate a Flyway migration SQL file that adds PostGraphile smart comments to FK constraints
+     * wherever the Viaduct field name differs from the PostGraphile default name.
+     *
+     * - Direct relations (child.field → parent) use @fieldName on the child table's FK constraint.
+     * - Reverse relations (parent.field → children) use @foreignFieldName on the child table's FK constraint.
+     *
+     * Only emits comments for table-backed types (payload types have no real FK constraints).
+     * Returns null if there are no applicable mappings.
+     */
+    private fun generatePostGraphileSmartCommentMigration(parsed: ParsedSchema): String? {
+        val tableTypeNames = parsed.types.map { it.name }.toSet()
+        val tableNameByType = parsed.types.associate { it.name to it.tableName }
+
+        // Collect comments per constraint: constraintKey → map of directive → fieldName
+        // constraintKey = "public.{childTable}/{constraintName}"
+        data class ConstraintComment(val childTable: String, val constraintName: String, val directive: String, val viaductName: String)
+        val comments = mutableListOf<ConstraintComment>()
+
+        for (pgField in parsed.postGraphileFields) {
+            if (pgField.fieldName == pgField.postGraphileName) continue
+            // Only process fields on table-backed types
+            if (pgField.typeName !in tableTypeNames) continue
+
+            val parentType = pgField.typeName
+            val viaductName = pgField.fieldName
+            val pgName = pgField.postGraphileName
+
+            val expectedDirectName = "${viaductName}By${toPascalCase("${toSnakeCase(viaductName)}_id")}"
+            val isDirectRelation = pgName == expectedDirectName
+
+            if (isDirectRelation) {
+                // e.g. GroupMember.person: child table is group_members, FK col is person_id
+                val childTable = tableNameByType[parentType] ?: continue
+                val fkCol = "${toSnakeCase(viaductName)}_id"
+                comments += ConstraintComment(childTable, "${childTable}_${fkCol}_fkey", "@fieldName", viaductName)
+            } else {
+                // Reverse relation: e.g. Group.members → groupMembersByGroupId
+                // child table plural is prefix before "By" in pgName
+                val byIndex = pgName.indexOf("By")
+                if (byIndex < 0) continue
+                val childTableCamel = pgName.substring(0, byIndex)
+                val childTable = toSnakeCase(childTableCamel)
+                val fkCol = "${toSnakeCase(parentType)}_id"
+                comments += ConstraintComment(childTable, "${childTable}_${fkCol}_fkey", "@foreignFieldName", viaductName)
+            }
+        }
+
+        if (comments.isEmpty()) return null
+
+        // Group by constraint so we can emit one COMMENT per constraint (combining directives)
+        val grouped = comments.groupBy { "${it.childTable}/${it.constraintName}" }
+
+        val lines = mutableListOf<String>()
+        lines += "-- PostGraphile smart comments: align relationship field names with Viaduct schema."
+        lines += "-- Generated by GenerateSchemaCrudTask — do not edit by hand."
+        lines += ""
+
+        for ((_, entries) in grouped) {
+            val first = entries.first()
+            val directives = entries.joinToString("\\n") { "${it.directive} ${it.viaductName}" }
+            lines += "COMMENT ON CONSTRAINT ${first.constraintName} ON public.${first.childTable}"
+            lines += "    IS E'$directives';"
+            lines += ""
+        }
+
+        return lines.joinToString("\n")
+    }
+
+    private fun toPascalCase(snakeCase: String): String =
+        snakeCase.split("_").joinToString("") { it.replaceFirstChar { c -> c.uppercaseChar() } }
+
     class KoinModuleModel(val packageName: String, resolverClassNames: List<String>) {
         val resolverClassNames: List<String> = resolverClassNames
     }
 
-    class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
+    class JooqMetadataModel(val packageName: String, parsedSchema: ParsedSchema) {
+        private val types = parsedSchema.types
         val tablesType = "Map<String, Table<*>>"
         val columnsType = "Map<String, Field<Any>>"
+        val postGraphileFieldNamesType = "Map<String, String>"
+        val postGraphileFieldsType = "Set<String>"
+        val subtreeTypesType = "Set<String>"
         val tableReturnType = "Table<*>"
         val columnReturnType = "Field<Any>"
         val tableEntries: List<TableEntry> = types.map {
@@ -153,8 +267,16 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
                 )
             }
         }
+        val postGraphileEntries: List<PostGraphileEntry> = parsedSchema.postGraphileFields.map {
+            PostGraphileEntry(
+                key = "${it.typeName}.${it.fieldName}",
+                postGraphileName = it.postGraphileName,
+            )
+        }
+        val subtreeTypeEntries: List<String> = parsedSchema.subtreeTypes.sorted()
 
         class TableEntry(val typeName: String, val tableName: String)
         class ColumnEntry(val key: String, val tableName: String, val colName: String)
+        class PostGraphileEntry(val key: String, val postGraphileName: String)
     }
 }
