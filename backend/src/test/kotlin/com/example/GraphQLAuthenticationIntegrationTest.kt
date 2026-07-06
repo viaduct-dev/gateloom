@@ -4,6 +4,11 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
+import com.github.tomakehurst.wiremock.WireMockServer
+import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.any
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -13,6 +18,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -61,11 +67,6 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         .withScopedSchemas(scopes)
         .build()
 
-    val koin = koinApplication {
-        slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey))
-    }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
-
     // Create a Supabase client for test user authentication
     val supabaseClient = createSupabaseClient(
         supabaseUrl = supabaseUrl,
@@ -74,10 +75,43 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         install(Auth)
     }
 
+    val postGraphile = WireMockServer(0).also { it.start() }
+
+    val koin = koinApplication {
+        slf4jLogger()
+        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
+    }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
+
     var accessToken: String? = null
 
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+
+    // Default stub: handle allGroups (groups query) and groupById (mutation result fetch).
+    postGraphile.stubFor(
+        any(urlEqualTo("/")).willReturn(
+            aResponse()
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                    {
+                      "data": {
+                        "allGroups": { "nodes": [] },
+                        "groupById": {
+                          "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                          "name": "Test Group from Integration Test",
+                          "description": "Testing group creation with authentication",
+                          "createdBy": "test-user",
+                          "status": "ACTIVE",
+                          "createdAt": "2024-01-01T00:00:00Z",
+                          "updatedAt": "2024-01-01T00:00:00Z",
+                          "members": { "nodes": [] },
+                          "externalAccesses": { "nodes": [] }
+                        }
+                      }
+                    }
+                """.trimIndent())
+        )
+    )
 
     beforeSpec {
         // Create and authenticate a test user, then promote to admin so createGroup passes.
@@ -150,7 +184,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                     adminHeaders()
                     setBody("""{"name":"test-editor-group","created_by":"$userId"}""")
                 }
-                val groupId = om.readTree(groupResp.bodyAsText())[0]["id"].asText()
+                val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Add person to group
                 adminHttp.post("$supabaseUrl/rest/v1/group_members") {
@@ -305,7 +339,30 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
     }
 
+    test("subtree query forwards exactly the requested fields") {
+        accessToken shouldNotBe null
+        postGraphile.resetRequests()
+
+        testWithApp {
+            client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody("""{"query":"{ groups { nodes { id name } } }"}""")
+            }
+        }
+
+        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        requests.size shouldBe 1
+        val body = requests[0].bodyAsString
+        // The forwarded query must contain exactly the fields selected — no more, no less.
+        body shouldContain "id"
+        body shouldContain "name"
+        // description was not selected, so it must not appear in the subtree query
+        body.shouldNotContain("description")
+    }
+
     afterSpec {
+        postGraphile.stop()
         // Cleanup: sign out
         runBlocking {
             try {

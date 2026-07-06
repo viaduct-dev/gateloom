@@ -1,6 +1,7 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.TenantAssetPolicyResolvers
+import com.example.subtree.groupRootRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Group
 

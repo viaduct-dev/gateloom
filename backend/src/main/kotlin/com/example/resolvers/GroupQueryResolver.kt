@@ -2,6 +2,8 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.GroupService
+import com.example.subtree.SubtreeClient
+import com.example.subtree.fetchGroup
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Group
 
@@ -12,11 +14,11 @@ import viaduct.api.grts.Group
 @Resolver
 class GroupQueryResolver(
     private val groupService: GroupService,
-    private val postGraphileSubtreeClient: PostGraphileSubtreeClient,
+    private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.Group() {
     override suspend fun resolve(ctx: Context): Group? {
         val groupId = ctx.arguments.id.internalID
         groupService.getGroupById(ctx.authenticatedClient, groupId) ?: return null
-        return postGraphileSubtreeClient.fetchGroup(ctx, groupId, ctx.selections())
+        return subtreeClient.fetchGroup(ctx, groupId, ctx.selections())
     }
 }
