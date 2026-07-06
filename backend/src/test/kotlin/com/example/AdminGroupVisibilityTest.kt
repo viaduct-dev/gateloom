@@ -193,16 +193,16 @@ class AdminGroupVisibilityTest : FunSpec({
                 {
                   "id": "$groupId",
                   "name": "$name",
-                  "groupMembersByGroupId": {
+                  "members": {
                     "nodes": [
                       {
                         "id": "$membershipId",
-                        "personByPersonId": { "id": "$personId" },
+                        "person": { "id": "$personId" },
                         "joinedAt": "2024-01-01T00:00:00Z"
                       }
                     ]
                   },
-                  "externalGroupAccessesByGroupId": { "nodes": [] }
+                  "externalAccesses": { "nodes": [] }
                 }
                 """.trimIndent()
 
