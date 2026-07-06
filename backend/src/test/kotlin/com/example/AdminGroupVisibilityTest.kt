@@ -34,6 +34,12 @@ import viaduct.service.ViaductBuilder
  *  1. An admin user can query ALL groups, including groups they are not a member of.
  *  2. A non-admin user can only see groups they are a member of.
  *  3. Groups query returns members and externalAccesses inline (no N+1 field resolvers).
+ *  4. GroupMembershipChecker fires even when Group is reached through a mutation's
+ *     groupRootRef (grantGroupAccess.groupAccessResult.group) rather than the top-level
+ *     group(id:) query. grantGroupAccess only requires tenant EDITOR permission — it never
+ *     checks that the caller belongs to the groupId they passed in — so the checker on the
+ *     Group type is the only thing preventing that mutation from being used to read back
+ *     data (members, etc.) for an arbitrary group the caller isn't part of.
  *
  * This covers the regression where GroupMembershipChecker rejected groups the admin
  * was not personally a member of, causing GetGroupsWithSummary to fail.
@@ -295,6 +301,82 @@ class AdminGroupVisibilityTest : FunSpec({
             body["errors"] shouldBe null
             // Data is present
             body["data"]["groups"]["nodes"].isArray shouldBe true
+        }
+    }
+
+    test("GroupMembershipChecker blocks grantGroupAccess from leaking a non-member group's data") {
+        // adminGroupId is a group memberToken's user is NOT a member of. grantGroupAccess only
+        // requires tenant EDITOR permission (has_tenant_permission), which is earned by group
+        // membership on ANY group with an EDITOR+ tenant_asset_policies grant — it has nothing
+        // to do with the groupId argument passed to the mutation. So we make memberToken's user
+        // an EDITOR on the "github" tenant via a *different* bootstrap group, then call
+        // grantGroupAccess(groupId: adminGroupId, ...) and confirm the response's
+        // groupAccessResult.group is rejected by the checker rather than leaking admin's group.
+        val nonMemberGroupId = adminGroupId
+        nonMemberGroupId shouldNotBe null
+
+        val editorGroupId: String
+        val externalGroupId: String
+
+        runBlocking {
+            // Bootstrap group that only grants github-tenant EDITOR — memberToken's user is a
+            // member of THIS group, not of nonMemberGroupId.
+            val editorGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                adminHeaders(this)
+                setBody("""{"name":"member-github-editor-group-$ts","created_by":"$memberPersonId"}""")
+            }
+            editorGroupId = om.readTree(editorGroupResp.bodyAsText())[0]["id"].asText()
+            adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                adminHeaders(this)
+                setBody("""{"group_id":"$editorGroupId","person_id":"$memberPersonId"}""")
+            }
+
+            val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=id") {
+                header("Authorization", "Bearer $supabaseServiceKey")
+                header("apikey", supabaseServiceKey)
+            }
+            val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["id"].asText()
+            adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+                adminHeaders(this)
+                setBody("""{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
+            }
+
+            // An external group the mutation will grant access to — any real GITHUB_TEAM row works.
+            val externalGroupResp = adminHttp.post("$supabaseUrl/rest/v1/external_groups") {
+                adminHeaders(this)
+                setBody("""{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"team-$ts","name":"team-$ts"}""")
+            }
+            externalGroupId = om.readTree(externalGroupResp.bodyAsText())[0]["id"].asText()
+        }
+
+        val encodedGroupId = java.util.Base64.getEncoder().encodeToString("Group:$nonMemberGroupId".toByteArray())
+        postGraphile.stubFor(
+            post(urlEqualTo("/"))
+                .withHeader("Authorization", equalTo("Bearer $memberToken"))
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupById":{"id":"$encodedGroupId","name":"admin-owned-group-$ts","description":null,"createdBy":"admin","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"nodes":[]},"externalAccesses":{"nodes":[]}}}}"""
+                    )
+                )
+        )
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $memberToken")
+                setBody(
+                    """{"query":"mutation(${'$'}groupId: ID!, ${'$'}assetId: ID!) { grantGroupAccess(groupId: ${'$'}groupId, grants: [{ assetId: ${'$'}assetId, permission: \"MEMBER\" }]) { userErrors { message } groupAccessResult { group { id name } } } }",
+                       "variables": {"groupId":"$encodedGroupId","assetId":"$externalGroupId"}}"""
+                )
+            }
+
+            response.status shouldBe HttpStatusCode.OK
+            val body = om.readTree(response.bodyAsText())
+            // The mutation itself succeeds (tenant EDITOR permission is sufficient to grant
+            // access), but the checker on Group must reject the nested group ref since
+            // memberToken's user is not a member of nonMemberGroupId — the group data must
+            // not leak into the response.
+            body["errors"] shouldNotBe null
         }
     }
 })
