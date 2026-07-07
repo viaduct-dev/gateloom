@@ -55,7 +55,7 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
     val om = jacksonObjectMapper()
-    val postGraphile = WireMockServer(0).also { it.start() }
+    val subtreeUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
@@ -75,7 +75,7 @@ class AdminGroupVisibilityTest : FunSpec({
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
+        modules(appModule(supabaseUrl, supabaseAnonKey, subtreeUpstream.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     fun testWithApp(block: suspend ApplicationTestBuilder.() -> Unit) {
@@ -199,7 +199,7 @@ class AdminGroupVisibilityTest : FunSpec({
             }
             memberMembershipId = java.util.UUID.randomUUID().toString()
 
-            // pg_graphql wraps every list result in edges/node, unlike PostGraphile's flat nodes.
+            // pg_graphql wraps every list result in edges/node, not a flat nodes array.
             fun groupEdge(groupId: String?, name: String, membershipId: String?, personId: String?) =
                 """
                 {
@@ -239,12 +239,12 @@ class AdminGroupVisibilityTest : FunSpec({
             val adminEdge = groupEdge(encodeGroupId(adminGroupId), "admin-owned-group-$ts", adminMembershipId, adminPersonId)
             val memberEdge = groupEdge(encodeGroupId(outsiderGroupId), "member-only-group-$ts", memberMembershipId, memberPersonId)
 
-            postGraphile.stubFor(
+            subtreeUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .withHeader("Authorization", equalTo("Bearer $memberToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(memberEdge)))
             )
-            postGraphile.stubFor(
+            subtreeUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(adminEdge, memberEdge)))
@@ -253,7 +253,7 @@ class AdminGroupVisibilityTest : FunSpec({
     }
 
     afterSpec {
-        postGraphile.stop()
+        subtreeUpstream.stop()
     }
 
     test("admin can query all groups including ones they are not a member of") {
@@ -368,7 +368,7 @@ class AdminGroupVisibilityTest : FunSpec({
         }
 
         val encodedGroupId = java.util.Base64.getEncoder().encodeToString("Group:$nonMemberGroupId".toByteArray())
-        postGraphile.resetRequests()
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -390,8 +390,8 @@ class AdminGroupVisibilityTest : FunSpec({
             payload["userErrors"][0]["message"].asText() shouldContain "Group not found"
             // No group data leaked back to the caller.
             payload["groupAccessResult"].isNull shouldBe true
-            // The resolver never got far enough to call PostGraphile.
-            postGraphile.findAll(postRequestedFor(urlEqualTo("/"))) shouldHaveSize 0
+            // The resolver never got far enough to call the subtree upstream.
+            subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/"))) shouldHaveSize 0
         }
     }
 })

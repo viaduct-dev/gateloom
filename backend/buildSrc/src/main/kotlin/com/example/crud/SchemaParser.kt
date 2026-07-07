@@ -57,14 +57,14 @@ data class ParsedSchema(
     val types: List<CrudType>,
     val operations: List<CrudOperation>,
     val fieldResolvers: List<CrudFieldResolver>,
-    val postGraphileFields: List<PostGraphileField>,
+    val relationFields: List<RelationField>,
     val subtreeTypes: Set<String>,
 )
 
-data class PostGraphileField(
+data class RelationField(
     val typeName: String,
     val fieldName: String,
-    val postGraphileName: String,
+    val pgGraphqlName: String,
 )
 
 private val ROOT_TYPES = setOf("Query", "Mutation", "Subscription")
@@ -196,9 +196,9 @@ private fun validateNoReachableResolvers(
             val fieldPath = (path + fd.name).joinToString(".")
             error(
                 "@subtree type '${path.first()}' transitively reaches '$fieldPath', which is " +
-                "annotated with @resolver. @subtree types are served entirely by PostGraphile in " +
+                "annotated with @resolver. @subtree types are served entirely by pg_graphql in " +
                 "a single fragment, so every field reachable from them — directly or through " +
-                "other types — must be resolvable by PostGraphile. Either remove @resolver from " +
+                "other types — must be resolvable by pg_graphql. Either remove @resolver from " +
                 "'$fieldPath' or remove @subtree from '${path.first()}'."
             )
         }
@@ -320,10 +320,10 @@ class SchemaParser {
         }
 
         // Collect @subtree-annotated types and validate that no @resolver field is reachable
-        // from them. A @subtree type is served entirely by PostGraphile in one round-trip, so
+        // from them. A @subtree type is served entirely by pg_graphql in one round-trip, so
         // any field that requires a hand-written Viaduct resolver — whether on the @subtree
         // type itself or on any type reachable through its fields — would silently break: the
-        // forwarded fragment would ask PostGraphile for a field it doesn't know how to resolve.
+        // forwarded fragment would ask pg_graphql for a field it doesn't know how to resolve.
         val subtreeTypes = objectTypeMap.values
             .filter { typeDef -> typeDef.directives.any { it.name == "subtree" } }
             .map { it.name }
@@ -337,13 +337,13 @@ class SchemaParser {
             types = crudTypes,
             operations = operations,
             fieldResolvers = fieldResolvers,
-            postGraphileFields = postGraphileFields(objectTypeMap, tableTypeNames, collectionNodeTypes),
+            relationFields = relationFields(objectTypeMap, tableTypeNames, collectionNodeTypes),
             subtreeTypes = subtreeTypes,
         )
     }
 
     /**
-     * pg_graphql's default relation field names (unlike PostGraphile's `xByYId` pattern):
+     * pg_graphql's default relation field names:
      *  - forward (many-to-one, on the child): the FK column name with its `_id` suffix
      *    dropped, camelCased — e.g. `group_id` -> `group`, `tenant_asset_id` -> `tenantAsset`.
      *  - reverse (one-to-many, on the parent): the child table's plural name with `Collection`
@@ -351,11 +351,11 @@ class SchemaParser {
      * These are computed here (rather than derived from a live schema) so the generator can
      * detect exactly which fields need an explicit @graphql FK-constraint rename.
      */
-    private fun postGraphileFields(
+    private fun relationFields(
         objectTypeMap: Map<String, ObjectTypeDefinition>,
         tableTypeNames: Set<String>,
         collectionNodeTypes: Map<String, String?>,
-    ): List<PostGraphileField> {
+    ): List<RelationField> {
         val objectTypeNames = objectTypeMap.keys
         return objectTypeMap.values.flatMap { typeDef ->
             typeDef.fieldDefinitions.mapNotNull { fd ->
@@ -363,7 +363,7 @@ class SchemaParser {
                     return@mapNotNull null
                 }
                 val unwrapped = unwrapType(fd.type)
-                val postGraphileName = when {
+                val pgGraphqlName = when {
                     unwrapped.name !in objectTypeNames -> fd.name
                     typeDef.name in collectionNodeTypes && fd.name == "nodes" -> fd.name
                     unwrapped.name in tableTypeNames -> forwardRelationDefaultName(fd.name)
@@ -374,7 +374,7 @@ class SchemaParser {
                         )
                     else -> return@mapNotNull null
                 }
-                PostGraphileField(typeDef.name, fd.name, postGraphileName)
+                RelationField(typeDef.name, fd.name, pgGraphqlName)
             }
         }
     }

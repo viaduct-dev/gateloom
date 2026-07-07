@@ -68,8 +68,8 @@ class SchemaParserSubtreeTest : FunSpec({
 
     test("@subtree type fails when a @resolver field is reachable through another type") {
         // Widget is @subtree and has no @resolver fields itself, but it points at Gizmo,
-        // which does. Since the whole Widget subtree is forwarded to PostGraphile in one
-        // fragment, Gizmo.computed would silently break — PostGraphile has no way to resolve
+        // which does. Since the whole Widget subtree is forwarded to pg_graphql in one
+        // fragment, Gizmo.computed would silently break — pg_graphql has no way to resolve
         // a field that requires hand-written Viaduct logic.
         val schema = """
             directive @subtree on OBJECT
