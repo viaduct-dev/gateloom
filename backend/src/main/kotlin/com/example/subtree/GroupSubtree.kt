@@ -31,13 +31,19 @@ fun ResolverExecutionContext<Query>.groupRootRef(groupId: String): Group =
             .build(),
     )
 
-private val GROUP_SUBTREE = Subtree(root = SubtreeRoot(field = "allGroups"))
+// pg_graphql's root query field for a table renamed to "Group" is "groupCollection" (the
+// table-name-derived, lowerCamelCase root field pg_graphql generates for every exposed table).
+private val GROUP_SUBTREE = Subtree(root = SubtreeRoot(field = "groupCollection"))
 
+// pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection query
+// filtered by the real UUID primary key (uuidId, from the encode_node_ids migration's _uuid_id
+// column), wrapped by SubtreeClient into the edges/node shape a single Group fragment expects.
 private fun groupSubtree(groupId: String) = Subtree(
     root = SubtreeRoot(
-        field = "groupById",
-        arguments = "(id: \$id)",
+        field = "groupCollection",
+        arguments = "(filter: {uuidId: {eq: \$id}})",
         variableDefinitions = "\$id: UUID!",
         variables = buildJsonObject { put("id", groupId) },
+        singleViaFilteredCollection = true,
     ),
 )

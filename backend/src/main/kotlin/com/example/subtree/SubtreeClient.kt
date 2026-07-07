@@ -11,16 +11,23 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import com.example.resolvers.graphQLContext
 import graphql.language.AstPrinter
 import graphql.language.AstTransformer
 import graphql.language.Document
 import graphql.language.Field
+import graphql.language.FragmentDefinition
+import graphql.language.InlineFragment
 import graphql.language.NodeVisitorStub
+import graphql.language.SelectionSet as AstSelectionSet
+import graphql.language.TypeName
 import graphql.util.TraversalControl
 import graphql.util.TraverserContext
 import graphql.util.TreeTransformerUtil
@@ -33,12 +40,11 @@ import viaduct.api.types.CompositeOutput
 
 class SubtreeClient(
     private val httpClient: HttpClient,
-    private val configuredEndpoint: String? = null,
+    private val endpoint: String,
+    /** Supabase anon key — PostgREST/Kong require this on every request, same as SupabaseClient. */
+    private val apiKey: String? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val endpoint: String get() = configuredEndpoint?.takeIf { it.isNotBlank() }
-        ?: System.getenv("SUBTREE_URL")?.takeIf { it.isNotBlank() }
-        ?: error("SUBTREE_URL is required for subtree-owned types")
 
     suspend fun <T : CompositeOutput> fetch(
         ctx: ExecutionContext,
@@ -46,9 +52,12 @@ class SubtreeClient(
         selections: SelectionSet<T>,
     ): T {
         val fragment = (selections as InternalSelectionSet).engineSelectionSet.toFragment()
-        val fragmentDoc = fragment.parsedDocument.stripTypename()
+        val fragmentDoc = fragment.parsedDocument
+            .stripTypename()
+            .collectionTypesToConnectionTypes()
+            .nodesToEdges()
         val response = fetchJson(ctx, subtree.root, fragmentDoc)
-        return response.toGRT(ctx, selections)
+        return response.edgesToNodes().jsonObject.toGRT(ctx, selections)
     }
 
     private suspend fun fetchJson(
@@ -57,19 +66,33 @@ class SubtreeClient(
         fragmentDoc: String,
     ): JsonObject {
         val variableDefinitions = root.variableDefinitions.takeIf { it.isNotBlank() }?.let { "($it)" }.orEmpty()
+        // pg_graphql has no bespoke "by id" field — a single-row lookup is just a filtered
+        // Connection, so the spread has to land one level deeper (inside edges.node) than for a
+        // genuine list fetch, where the GRT Collection fragment already expects that shape itself.
+        val rootSelection = if (root.singleViaFilteredCollection) {
+            "${root.field}${root.arguments} { edges { node { ...Main } } } }"
+        } else {
+            "${root.field}${root.arguments} { ...Main } }"
+        }
+        val queryText = "query ViaductSubtree$variableDefinitions { $rootSelection $fragmentDoc"
         val response = httpClient.post(endpoint) {
             header("Authorization", "Bearer ${ctx.graphQLContext.accessToken}")
-            header("X-User-Id", ctx.graphQLContext.userId)
+            apiKey?.let { header("apikey", it) }
             contentType(ContentType.Application.Json)
             setBody(json.encodeToString(GraphQLRequest.serializer(), GraphQLRequest(
-                query = "query ViaductSubtree$variableDefinitions { ${root.field}${root.arguments} { ...Main } } $fragmentDoc",
+                query = queryText,
                 variables = root.variables,
             )))
         }
         val envelope = json.parseToJsonElement(response.bodyAsText()).jsonObject
         envelope["errors"]?.let { error("Subtree fetch failed: $it") }
-        return envelope["data"]?.jsonObject?.get(root.responseKey)?.jsonObject
+        val data = envelope["data"]?.jsonObject?.get(root.responseKey)
             ?: error("Subtree response did not include '${root.responseKey}'")
+        if (!root.singleViaFilteredCollection) return data.jsonObject
+        val edges = data.jsonObject["edges"]?.jsonArray
+            ?: error("Subtree response for '${root.responseKey}' did not include 'edges'")
+        return edges.firstOrNull()?.jsonObject?.get("node")?.jsonObject
+            ?: error("Subtree response for '${root.responseKey}' matched no rows")
     }
 }
 
@@ -79,6 +102,14 @@ data class SubtreeRoot(
     val variableDefinitions: String = "",
     val variables: JsonObject = buildJsonObject {},
     val responseKey: String = field,
+    /**
+     * True for single-entity lookups implemented as `field(filter: {...}) { edges { node {
+     * ...Main } } }` — pg_graphql has no dedicated "by id" field, so every filtered lookup goes
+     * through the same Connection shape as a list query. False for genuine list fetches, where
+     * the forwarded fragment is already Collection/Connection-shaped and spreads directly onto
+     * the root field.
+     */
+    val singleViaFilteredCollection: Boolean = false,
 )
 
 data class Subtree(val root: SubtreeRoot)
@@ -96,6 +127,81 @@ private val stripTypenameVisitor = object : NodeVisitorStub() {
 
 private fun Document.stripTypename(): String =
     AstPrinter.printAstCompact(AstTransformer().transform(this, stripTypenameVisitor))
+
+/**
+ * pg_graphql only exposes Relay-style connections (`{ edges { node { ... } } }`) — unlike
+ * PostGraphile, it has no "simple collections" mode that produces a flat `nodes` array. Since
+ * our own Viaduct schema uses flat `nodes` for GroupCollection/GroupMemberCollection/
+ * ExternalGroupAccessCollection (and changing that would ripple into every frontend query and
+ * resolver touching those types), SubtreeClient instead adapts at the boundary: every `nodes {
+ * ... }` selection sent to pg_graphql is rewritten to `edges { node { ... } }`, and the JSON
+ * response is rewritten back (`edges[].node` -> flat array) before it reaches the existing
+ * JsonDomain -> GRTDomain mapper.
+ */
+private val nodesToEdgesVisitor = object : NodeVisitorStub() {
+    override fun visitField(node: Field, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {
+        val innerSelectionSet = node.selectionSet
+        if (node.name != "nodes" || innerSelectionSet == null) return super.visitField(node, context)
+        val nodeField = Field.newField("node", innerSelectionSet).build()
+        val edgesField = Field.newField(
+            "edges",
+            AstSelectionSet.newSelectionSet().selection(nodeField).build(),
+        ).build()
+        return TreeTransformerUtil.changeNode(context, edgesField)
+    }
+}
+
+private fun String.nodesToEdges(): String =
+    AstPrinter.printAstCompact(AstTransformer().transform(graphql.parser.Parser().parseDocument(this), nodesToEdgesVisitor))
+
+/**
+ * The Viaduct fragment's type condition names a GRT Collection type (e.g. `GroupCollection`)
+ * that doesn't exist in pg_graphql's schema — the equivalent there is the base entity's
+ * Connection type (`GroupConnection`, since `groups` was renamed to `Group` for exactly this
+ * purpose — see V20260707000000__enable_pg_graphql.sql). Rewriting `<X>Collection` -> `<X>Connection`
+ * wherever it appears as a fragment/inline-fragment type condition covers every Collection type
+ * generically, with no per-type mapping needed.
+ */
+private val collectionToConnectionVisitor = object : NodeVisitorStub() {
+    override fun visitFragmentDefinition(node: FragmentDefinition, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {
+        val typeCondition = node.typeCondition
+        val name = typeCondition?.name
+        if (typeCondition == null || name == null || !name.endsWith("Collection")) return super.visitFragmentDefinition(node, context)
+        return TreeTransformerUtil.changeNode(context, node.transform { it.typeCondition(TypeName(connectionTypeName(name))) })
+    }
+
+    override fun visitInlineFragment(node: InlineFragment, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {
+        val typeCondition = node.typeCondition
+        val name = typeCondition?.name
+        if (typeCondition == null || name == null || !name.endsWith("Collection")) return super.visitInlineFragment(node, context)
+        return TreeTransformerUtil.changeNode(context, node.transform { it.typeCondition(TypeName(connectionTypeName(name))) })
+    }
+}
+
+private fun connectionTypeName(collectionTypeName: String): String =
+    "${collectionTypeName.removeSuffix("Collection")}Connection"
+
+private fun String.collectionTypesToConnectionTypes(): String =
+    AstPrinter.printAstCompact(AstTransformer().transform(graphql.parser.Parser().parseDocument(this), collectionToConnectionVisitor))
+
+/** Reverses [nodesToEdges]: flattens every `edges: [{ node: {...} }]` back into a `nodes: [...]`. */
+private fun JsonElement.edgesToNodes(): JsonElement = when (this) {
+    is JsonObject -> buildJsonObject {
+        for ((key, value) in this@edgesToNodes) {
+            if (key == "edges" && value is JsonArray) {
+                put("nodes", buildJsonArray {
+                    for (edge in value.jsonArray) {
+                        add((edge.jsonObject["node"] ?: edge).edgesToNodes())
+                    }
+                })
+            } else {
+                put(key, value.edgesToNodes())
+            }
+        }
+    }
+    is JsonArray -> buildJsonArray { for (item in this@edgesToNodes) add(item.edgesToNodes()) }
+    else -> this
+}
 
 @Serializable
 private data class GraphQLRequest(val query: String, val variables: JsonElement)
