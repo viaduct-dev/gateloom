@@ -342,6 +342,15 @@ class SchemaParser {
         )
     }
 
+    /**
+     * pg_graphql's default relation field names (unlike PostGraphile's `xByYId` pattern):
+     *  - forward (many-to-one, on the child): the FK column name with its `_id` suffix
+     *    dropped, camelCased — e.g. `group_id` -> `group`, `tenant_asset_id` -> `tenantAsset`.
+     *  - reverse (one-to-many, on the parent): the child table's plural name with `Collection`
+     *    appended, camelCased — e.g. `group_members` -> `groupMembersCollection`.
+     * These are computed here (rather than derived from a live schema) so the generator can
+     * detect exactly which fields need an explicit @graphql FK-constraint rename.
+     */
     private fun postGraphileFields(
         objectTypeMap: Map<String, ObjectTypeDefinition>,
         tableTypeNames: Set<String>,
@@ -357,12 +366,11 @@ class SchemaParser {
                 val postGraphileName = when {
                     unwrapped.name !in objectTypeNames -> fd.name
                     typeDef.name in collectionNodeTypes && fd.name == "nodes" -> fd.name
-                    unwrapped.name in tableTypeNames -> directRelationName(fd.name)
+                    unwrapped.name in tableTypeNames -> forwardRelationDefaultName(fd.name)
                     unwrapped.name in collectionNodeTypes ->
-                        reverseRelationName(
+                        reverseRelationDefaultName(
                             childTypeName = collectionNodeTypes.getValue(unwrapped.name)
                                 ?: return@mapNotNull null,
-                            parentTypeName = typeDef.name,
                         )
                     else -> return@mapNotNull null
                 }
@@ -371,11 +379,12 @@ class SchemaParser {
         }
     }
 
-    private fun directRelationName(fieldName: String): String =
-        "${fieldName}By${toPascalCase("${toSnakeCase(fieldName)}_id")}"
+    /** Forward relation default: the FK column name (== Viaduct field name, by convention) minus `_id`. */
+    private fun forwardRelationDefaultName(fieldName: String): String = fieldName
 
-    private fun reverseRelationName(childTypeName: String, parentTypeName: String): String =
-        "${toLowerCamelCase(toTableName(childTypeName))}By${toPascalCase("${toSnakeCase(parentTypeName)}_id")}"
+    /** Reverse relation default: `<childTableCamelCase>Collection`. */
+    private fun reverseRelationDefaultName(childTypeName: String): String =
+        "${toLowerCamelCase(toTableName(childTypeName))}Collection"
 
     private fun toPascalCase(snakeCase: String): String =
         snakeCase.split("_").joinToString("") { part -> part.replaceFirstChar { it.uppercaseChar() } }
