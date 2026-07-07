@@ -274,7 +274,9 @@ class SubtreeClientIntegrationTest : FunSpec({
         )[0]["_uuid_id"].asText()
         val encodedId = java.util.Base64.getEncoder().encodeToString("Group:$testGroupUuid".toByteArray())
 
-        stubPostGraphile("""{"data":{"groupById":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"nodes":[]},"externalAccesses":{"nodes":[]}}}}""")
+        // pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection
+        // query filtered by uuidId, wrapped in the same edges/node shape as a list query.
+        stubPostGraphile("""{"data":{"groupCollection":{"edges":[{"node":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
         postGraphile.resetRequests()
 
         testWithApp {
@@ -293,7 +295,7 @@ class SubtreeClientIntegrationTest : FunSpec({
 
         // The UUID must travel as a variable, not be inlined into the query string
         query shouldContain "\$id"
-        query shouldContain "groupById"
+        query shouldContain "groupCollection"
         variables["id"].asText() shouldBe testGroupUuid
     }
 

@@ -198,30 +198,35 @@ class AdminGroupVisibilityTest : FunSpec({
             }
             memberMembershipId = java.util.UUID.randomUUID().toString()
 
-            fun groupNode(groupId: String?, name: String, membershipId: String?, personId: String?) =
+            // pg_graphql wraps every list result in edges/node, unlike PostGraphile's flat nodes.
+            fun groupEdge(groupId: String?, name: String, membershipId: String?, personId: String?) =
                 """
                 {
-                  "id": "$groupId",
-                  "name": "$name",
-                  "members": {
-                    "nodes": [
-                      {
-                        "id": "$membershipId",
-                        "person": { "id": "$personId" },
-                        "joinedAt": "2024-01-01T00:00:00Z"
-                      }
-                    ]
-                  },
-                  "externalAccesses": { "nodes": [] }
+                  "node": {
+                    "id": "$groupId",
+                    "name": "$name",
+                    "members": {
+                      "edges": [
+                        {
+                          "node": {
+                            "id": "$membershipId",
+                            "person": { "id": "$personId" },
+                            "joinedAt": "2024-01-01T00:00:00Z"
+                          }
+                        }
+                      ]
+                    },
+                    "externalAccesses": { "edges": [] }
+                  }
                 }
                 """.trimIndent()
 
-            fun allGroupsResponse(nodes: String) =
+            fun groupCollectionResponse(vararg edges: String) =
                 """
                 {
                   "data": {
-                    "allGroups": {
-                      "nodes": [$nodes]
+                    "groupCollection": {
+                      "edges": [${edges.joinToString(",")}]
                     }
                   }
                 }
@@ -230,18 +235,18 @@ class AdminGroupVisibilityTest : FunSpec({
             fun encodeGroupId(uuid: String?): String? =
                 uuid?.let { java.util.Base64.getEncoder().encodeToString("Group:$it".toByteArray()) }
 
-            val adminNode = groupNode(encodeGroupId(adminGroupId), "admin-owned-group-$ts", adminMembershipId, adminPersonId)
-            val memberNode = groupNode(encodeGroupId(outsiderGroupId), "member-only-group-$ts", memberMembershipId, memberPersonId)
+            val adminEdge = groupEdge(encodeGroupId(adminGroupId), "admin-owned-group-$ts", adminMembershipId, adminPersonId)
+            val memberEdge = groupEdge(encodeGroupId(outsiderGroupId), "member-only-group-$ts", memberMembershipId, memberPersonId)
 
             postGraphile.stubFor(
                 post(urlEqualTo("/"))
                     .withHeader("Authorization", equalTo("Bearer $memberToken"))
-                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(allGroupsResponse(memberNode)))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(memberEdge)))
             )
             postGraphile.stubFor(
                 post(urlEqualTo("/"))
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
-                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(allGroupsResponse("$adminNode,$memberNode")))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(adminEdge, memberEdge)))
             )
         }
     }

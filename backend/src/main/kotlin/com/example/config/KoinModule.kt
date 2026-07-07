@@ -34,6 +34,10 @@ import org.koin.dsl.module
  * Request-scoped context creation is handled directly by the auth plugin.
  */
 fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = null) = module {
+    // @subtree types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
+    // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
+    // a separately-hosted service. subtreeUrl is only overridden by tests (WireMock).
+    val resolvedSubtreeUrl = subtreeUrl ?: "$supabaseUrl/graphql/v1"
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -61,7 +65,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
-    single { SubtreeClient(get(), subtreeUrl) }
+    single { SubtreeClient(get(), resolvedSubtreeUrl, supabaseKey) }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no

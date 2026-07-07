@@ -87,7 +87,9 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
-    // Default stub: handle allGroups (groups query) and groupById (mutation result fetch).
+    // Default stub: handle groupCollection (both the groups list query and the filtered
+    // single-group lookup used for mutation result fetches — pg_graphql has no dedicated
+    // "by id" field, so both go through the same edges/node connection shape and field name).
     postGraphile.stubFor(
         any(urlEqualTo("/")).willReturn(
             aResponse()
@@ -95,17 +97,22 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 .withBody("""
                     {
                       "data": {
-                        "allGroups": { "nodes": [] },
-                        "groupById": {
-                          "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
-                          "name": "Test Group from Integration Test",
-                          "description": "Testing group creation with authentication",
-                          "createdBy": "test-user",
-                          "status": "ACTIVE",
-                          "createdAt": "2024-01-01T00:00:00Z",
-                          "updatedAt": "2024-01-01T00:00:00Z",
-                          "members": { "nodes": [] },
-                          "externalAccesses": { "nodes": [] }
+                        "groupCollection": {
+                          "edges": [
+                            {
+                              "node": {
+                                "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                                "name": "Test Group from Integration Test",
+                                "description": "Testing group creation with authentication",
+                                "createdBy": "test-user",
+                                "status": "ACTIVE",
+                                "createdAt": "2024-01-01T00:00:00Z",
+                                "updatedAt": "2024-01-01T00:00:00Z",
+                                "members": { "edges": [] },
+                                "externalAccesses": { "edges": [] }
+                              }
+                            }
+                          ]
                         }
                       }
                     }
