@@ -1,5 +1,6 @@
 import java.io.ByteArrayOutputStream
 import com.example.crud.GenerateSchemaCrudTask
+import com.example.crud.SchemaDiffTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -85,6 +86,9 @@ dependencies {
 
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
+
+    // buildSrc classes available in tests (e.g. SchemaParser)
+    testImplementation(files("buildSrc/build/libs/buildSrc.jar"))
 
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
@@ -228,9 +232,19 @@ val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaC
     schemaDir.set(file("src/main/viaduct/schema"))
     outputDir.set(layout.buildDirectory.dir("generated/crud"))
     basePackage.set("com.example.resolvers")
+    migrationsDir.set(rootProject.file("../schema/migrations/core").absolutePath)
 }
 
 // Add the generated sources to the main source set so they compile with the app.
 sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
 tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
 tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }
+
+// ── Schema-diff spike (review-only; never wired into compileKotlin) ─────────
+// See docs: "Schema-Driven CRUD Engine" design doc, Section 4, "Toy Table First" plan.
+// Deliberately not a dependency of any other task — run explicitly with `./gradlew schemaDiff`.
+tasks.register<SchemaDiffTask>("schemaDiff") {
+    schemaDir.set(file("spike/schema-diff/toy-schema"))
+    beforeMigrationFiles.setFrom(fileTree("spike/schema-diff/toy-migrations") { include("*.sql") })
+    outputFile.set(layout.buildDirectory.file("schema-diff/review.sql"))
+}

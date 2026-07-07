@@ -40,9 +40,10 @@ class ImpersonateUserResolver(
                 .userId(authUserId)
                 .email(email)
                 .build()
+            return ImpersonateUserPayload.Builder(ctx).userErrors(errors).impersonationToken(impersonationToken).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ImpersonateUserPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ImpersonateUserPayload.Builder(ctx).userErrors(errors).impersonationToken(impersonationToken).build()
     }
 }

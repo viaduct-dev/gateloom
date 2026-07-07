@@ -53,9 +53,10 @@ class RequestGroupAccessResolver(
                 requestedPermission = input.requestedPermission,
                 requestedBy = ctx.userId,
             ).toGrt(ctx)
+            return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return AccessRequestPayload.Builder(ctx).userErrors(errors).build()
         }
-        return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
 }

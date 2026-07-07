@@ -24,10 +24,10 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.api.bootstrap.ViaductTenantAPIBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleBootstrapper
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.runtime.SchemaConfiguration
-import viaduct.service.runtime.StandardViaduct
+import viaduct.service.ViaductBuilder
 
 /**
  * Integration tests for Phase 4: approval workflow, requestable assets, and access request state machine.
@@ -70,12 +70,8 @@ class Phase4AccessRequestTest : FunSpec({
         SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
 
-    val viaduct = StandardViaduct.Builder()
-        .withTenantAPIBootstrapperBuilder(
-            ViaductTenantAPIBootstrapper.Builder()
-                .tenantPackagePrefix("com.example")
-                .tenantCodeInjector(cracInjector)
-        )
+    val viaduct = ViaductBuilder()
+        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
         .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
         .build()
 
@@ -190,14 +186,14 @@ class Phase4AccessRequestTest : FunSpec({
             // Grant EDITOR on default to editorUser (via group)
             val editorGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"editor-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(editorGroupId, editorPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on default to requesterUser (via group)
             val requesterGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"requester-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(requesterGroupId, requesterPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$requesterGroupId","permission":"REQUESTER"}""")
 
@@ -220,21 +216,21 @@ class Phase4AccessRequestTest : FunSpec({
             // Grant EDITOR on github tenant to editorUser (needed for setAssetRequestable)
             val editorGitHubGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"editor-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(editorGitHubGroupId, editorPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGitHubGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on github tenant to requesterUser (requestGroupAccess checks asset.tenant_name)
             val githubRequesterGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"requester-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(githubRequesterGroupId, requesterPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$githubRequesterGroupId","permission":"REQUESTER"}""")
 
             // Create a group for the requester to request access with
             testGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"access-test-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(testGroupId, requesterPersonId)
 
             println("Phase4 setup: editor=$editorEmail requester=$requesterEmail asset=$testAssetId group=$testGroupId")

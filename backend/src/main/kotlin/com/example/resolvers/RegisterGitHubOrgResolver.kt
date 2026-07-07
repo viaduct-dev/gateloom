@@ -21,9 +21,10 @@ class RegisterGitHubOrgResolver(
             val input = ctx.arguments.input
             val (group, org) = viaAccessService.createGitHubOrgGroup(ctx.authenticatedClient, input.org, input.name)
             gitHubOrg = org.toGrt(ctx, group)
+            return RegisterGitHubOrgPayload.Builder(ctx).userErrors(errors).gitHubOrg(gitHubOrg).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return RegisterGitHubOrgPayload.Builder(ctx).userErrors(errors).build()
         }
-        return RegisterGitHubOrgPayload.Builder(ctx).userErrors(errors).gitHubOrg(gitHubOrg).build()
     }
 }

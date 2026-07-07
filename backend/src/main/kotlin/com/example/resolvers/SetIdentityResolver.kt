@@ -25,9 +25,10 @@ class SetIdentityResolver(
                 verified = true
             )
             externalIdentity = entity.toGrt(ctx)
+            return ExternalIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ExternalIdentityPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ExternalIdentityPayload.Builder(ctx).userErrors(errors).externalIdentity(externalIdentity).build()
     }
 }

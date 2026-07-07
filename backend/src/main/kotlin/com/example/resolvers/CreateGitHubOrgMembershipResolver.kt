@@ -21,9 +21,10 @@ class CreateGitHubOrgMembershipResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, input.permission.name,
             )
+            return CreateGitHubOrgMembershipPayload.Builder(ctx).userErrors(errors).gitHubOrgMembership(gitHubOrgMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return CreateGitHubOrgMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
-        return CreateGitHubOrgMembershipPayload.Builder(ctx).userErrors(errors).gitHubOrgMembership(gitHubOrgMembership).build()
     }
 }

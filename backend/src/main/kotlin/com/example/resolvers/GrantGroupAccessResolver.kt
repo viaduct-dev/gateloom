@@ -4,6 +4,7 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import com.example.services.ViaAccessService
+import com.example.subtree.groupRootRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GrantGroupAccessPayload
 import viaduct.api.grts.SyncJob
@@ -49,9 +50,10 @@ class GrantGroupAccessResolver(
                 .group(ctx.groupRootRef(groupId))
                 .syncJobs(syncJobs)
                 .build()
+            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).build()
         }
-        return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
     }
 }

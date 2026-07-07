@@ -24,9 +24,10 @@ class RegisterDiscordServerResolver(
                 ctx.authenticatedClient, input.guildId, input.name
             )
             discordServer = discord.toGrt(ctx, group)
+            return RegisterDiscordServerPayload.Builder(ctx).userErrors(errors).discordServer(discordServer).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return RegisterDiscordServerPayload.Builder(ctx).userErrors(errors).build()
         }
-        return RegisterDiscordServerPayload.Builder(ctx).userErrors(errors).discordServer(discordServer).build()
     }
 }

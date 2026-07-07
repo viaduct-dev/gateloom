@@ -332,7 +332,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$groupId")
+            parameter("_uuid_id", "eq.$groupId")
         }
         return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -447,7 +447,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$groupId")
+            parameter("_uuid_id", "eq.$groupId")
         }
     }
 
@@ -674,7 +674,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$groupId")
+            parameter("_uuid_id", "eq.$groupId")
             contentType(ContentType.Application.Json)
             setBody("""{"status":"$status"}""")
         }
@@ -692,7 +692,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$groupId")
+            parameter("_uuid_id", "eq.$groupId")
             parameter("select", "*")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -876,7 +876,7 @@ class AuthenticatedSupabaseClient(
         httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             contentType(ContentType.Application.Json)
             setBody(body)
         }
@@ -1005,7 +1005,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -1105,7 +1105,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -1184,7 +1184,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -1307,7 +1307,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -1397,7 +1397,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -2017,7 +2017,7 @@ class AuthenticatedSupabaseClient(
         httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }

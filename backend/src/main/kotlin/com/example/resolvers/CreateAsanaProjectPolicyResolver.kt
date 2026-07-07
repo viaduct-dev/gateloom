@@ -21,9 +21,10 @@ class CreateAsanaProjectPolicyResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, input.permission.name,
             )
+            return CreateAsanaProjectMembershipPayload.Builder(ctx).userErrors(errors).asanaProjectMembership(asanaProjectMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return CreateAsanaProjectMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
-        return CreateAsanaProjectMembershipPayload.Builder(ctx).userErrors(errors).asanaProjectMembership(asanaProjectMembership).build()
     }
 }

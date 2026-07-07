@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
+import com.example.subtree.groupRootRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ArchiveGroupPayload
 
@@ -33,9 +34,10 @@ class ArchiveGroupResolver(
                 ?: error("Group $groupId not found after status update")
 
             group = ctx.groupRootRef(groupId)
+            return ArchiveGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return ArchiveGroupPayload.Builder(ctx).userErrors(errors).build()
         }
-        return ArchiveGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

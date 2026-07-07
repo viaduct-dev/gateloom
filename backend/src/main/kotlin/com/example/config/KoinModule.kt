@@ -5,6 +5,7 @@ import com.example.DatabaseConfig
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
+import com.example.subtree.SubtreeClient
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -32,7 +33,7 @@ import org.koin.dsl.module
  * can survive CRaC checkpoint/restore independently of the server.
  * Request-scoped context creation is handled directly by the auth plugin.
  */
-fun appModule(supabaseUrl: String, supabaseKey: String, postGraphileUrl: String? = null) = module {
+fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = null) = module {
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -60,7 +61,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String, postGraphileUrl: String?
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
-    single { PostGraphileSubtreeClient(get(), postGraphileUrl) }
+    single { SubtreeClient(get(), subtreeUrl) }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no

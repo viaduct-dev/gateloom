@@ -21,9 +21,10 @@ class CreateGoogleWorkspaceMembershipResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, "MEMBER",
             )
+            return CreateGoogleWorkspaceMembershipPayload.Builder(ctx).userErrors(errors).googleWorkspaceMembership(googleWorkspaceMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
+            return CreateGoogleWorkspaceMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
-        return CreateGoogleWorkspaceMembershipPayload.Builder(ctx).userErrors(errors).googleWorkspaceMembership(googleWorkspaceMembership).build()
     }
 }

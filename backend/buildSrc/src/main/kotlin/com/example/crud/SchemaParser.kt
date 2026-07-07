@@ -58,6 +58,7 @@ data class ParsedSchema(
     val operations: List<CrudOperation>,
     val fieldResolvers: List<CrudFieldResolver>,
     val postGraphileFields: List<PostGraphileField>,
+    val subtreeTypes: Set<String>,
 )
 
 data class PostGraphileField(
@@ -174,6 +175,40 @@ private fun hasNonNullIdField(typeDef: ObjectTypeDefinition): Boolean =
 private fun hasResolverDirective(field: FieldDefinition): Boolean =
     field.directives.any { it.name == "resolver" }
 
+/**
+ * Walk every type reachable from [typeName] through field return types (skipping scalars/enums
+ * and types not present in [objectTypeMap], e.g. built-in/interface-only types) and fail if any
+ * reachable field has an @resolver directive. [visited] guards against revisiting a type already
+ * on the current path — @subtree graphs are commonly cyclic, e.g. Group -> ExternalGroupAccess
+ * -> Group.
+ */
+private fun validateNoReachableResolvers(
+    typeName: String,
+    objectTypeMap: Map<String, ObjectTypeDefinition>,
+    path: List<String>,
+    visited: MutableSet<String> = mutableSetOf(),
+) {
+    if (!visited.add(typeName)) return
+    val typeDef = objectTypeMap[typeName] ?: return
+
+    for (fd in typeDef.fieldDefinitions) {
+        if (hasResolverDirective(fd)) {
+            val fieldPath = (path + fd.name).joinToString(".")
+            error(
+                "@subtree type '${path.first()}' transitively reaches '$fieldPath', which is " +
+                "annotated with @resolver. @subtree types are served entirely by PostGraphile in " +
+                "a single fragment, so every field reachable from them — directly or through " +
+                "other types — must be resolvable by PostGraphile. Either remove @resolver from " +
+                "'$fieldPath' or remove @subtree from '${path.first()}'."
+            )
+        }
+        val returnTypeName = unwrapType(fd.type).name
+        if (returnTypeName in objectTypeMap) {
+            validateNoReachableResolvers(returnTypeName, objectTypeMap, path + fd.name, visited)
+        }
+    }
+}
+
 class SchemaParser {
 
     fun parse(schemaContent: String): ParsedSchema {
@@ -284,11 +319,26 @@ class SchemaParser {
             }
         }
 
+        // Collect @subtree-annotated types and validate that no @resolver field is reachable
+        // from them. A @subtree type is served entirely by PostGraphile in one round-trip, so
+        // any field that requires a hand-written Viaduct resolver — whether on the @subtree
+        // type itself or on any type reachable through its fields — would silently break: the
+        // forwarded fragment would ask PostGraphile for a field it doesn't know how to resolve.
+        val subtreeTypes = objectTypeMap.values
+            .filter { typeDef -> typeDef.directives.any { it.name == "subtree" } }
+            .map { it.name }
+            .toSet()
+
+        for (rootTypeName in subtreeTypes) {
+            validateNoReachableResolvers(rootTypeName, objectTypeMap, path = listOf(rootTypeName))
+        }
+
         return ParsedSchema(
             types = crudTypes,
             operations = operations,
             fieldResolvers = fieldResolvers,
             postGraphileFields = postGraphileFields(objectTypeMap, tableTypeNames, collectionNodeTypes),
+            subtreeTypes = subtreeTypes,
         )
     }
 
