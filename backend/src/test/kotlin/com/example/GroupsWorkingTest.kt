@@ -73,7 +73,7 @@ class GroupsWorkingTest : FunSpec({
             val groupId = om.readTree(adminHttp.post("$supabaseUrl/rest/v1/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"bootstrap-editor-group","created_by":"$userId"}""")
-            }.bodyAsText())[0]["id"].asText()
+            }.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
                 header("Authorization", "Bearer $supabaseServiceRoleKey")
