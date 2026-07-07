@@ -78,6 +78,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     var accessToken: String? = null
+    var userId: String? = null
     val ts = System.currentTimeMillis()
     val testEmail = "subtree-client-test-$ts@example.com"
     val testPassword = "TestPassword123!"
@@ -88,7 +89,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             val supabaseClient = createSupabaseClient(supabaseUrl, supabaseAnonKey) { install(Auth) }
             supabaseClient.auth.signUpWith(Email) { email = testEmail; password = testPassword }
             supabaseClient.auth.signInWith(Email) { email = testEmail; password = testPassword }
-            val userId = supabaseClient.auth.currentUserOrNull()!!.id
+            userId = supabaseClient.auth.currentUserOrNull()!!.id
 
             // Promote to admin so the groups query is unrestricted
             adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
@@ -257,7 +258,20 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── groupById variable forwarding ───────────────────────────────────────────
 
     test("groupById forwards uuid as a dollar-id variable, not inline") {
-        val testGroupUuid = "00000000-0000-0000-0000-000000000001"
+        // GroupQueryResolver checks the group exists in Postgres before consulting the
+        // subtree, so a real row is required — a fabricated UUID would short-circuit
+        // before PostGraphile is ever called.
+        val testGroupUuid = om.readTree(
+            runBlocking {
+                adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("apikey", supabaseServiceKey)
+                    header("Prefer", "return=representation")
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"name":"groupbyid-test-$ts","created_by":"$userId"}""")
+                }.bodyAsText()
+            }
+        )[0]["_uuid_id"].asText()
         val encodedId = java.util.Base64.getEncoder().encodeToString("Group:$testGroupUuid".toByteArray())
 
         stubPostGraphile("""{"data":{"groupById":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"nodes":[]},"externalAccesses":{"nodes":[]}}}}""")
