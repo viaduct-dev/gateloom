@@ -32,18 +32,19 @@ import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 /**
- * Integration tests for SubtreeClient — verifies the shape of requests forwarded to
- * PostGraphile (WireMocked) by making real GraphQL requests through the Viaduct stack.
+ * Integration tests for SubtreeClient — verifies the shape of requests forwarded to the
+ * pg_graphql subtree upstream (WireMocked) by making real GraphQL requests through the
+ * Viaduct stack.
  *
  * Requires a running local Supabase instance (`supabase start`).
  *
  * What these tests cover:
  *  - Fragment spread structure: forwarded query uses `{ ...Main }` syntax
  *  - __typename exclusion: Viaduct injects __typename internally but it must not appear in
- *    the fragment sent to PostGraphile
+ *    the fragment sent upstream
  *  - Field selection precision: only the fields present in the client query are forwarded
  *  - groupById variable forwarding: the UUID is passed as a `$id` variable, not inline
- *  - Subtree error propagation: a PostGraphile `errors` response surfaces as a GraphQL error
+ *  - Subtree error propagation: an upstream `errors` response surfaces as a GraphQL error
  */
 class SubtreeClientIntegrationTest : FunSpec({
     val om = jacksonObjectMapper()
@@ -54,7 +55,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
-    val postGraphile = WireMockServer(0).also { it.start() }
+    val subtreeUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
@@ -74,7 +75,7 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
+        modules(appModule(supabaseUrl, supabaseAnonKey, subtreeUpstream.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     var accessToken: String? = null
@@ -143,12 +144,12 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     afterSpec {
-        postGraphile.stop()
+        subtreeUpstream.stop()
         adminHttp.close()
     }
 
-    fun stubPostGraphile(responseBody: String) {
-        postGraphile.stubFor(
+    fun stubSubtreeUpstream(responseBody: String) {
+        subtreeUpstream.stubFor(
             any(urlEqualTo("/")).willReturn(
                 aResponse()
                     .withHeader("Content-Type", "application/json")
@@ -174,8 +175,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Fragment structure ──────────────────────────────────────────────────────
 
     test("forwarded query uses fragment spread syntax") {
-        stubPostGraphile("""{"data":{"allGroups":{"nodes":[]}}}""")
-        postGraphile.resetRequests()
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -185,7 +186,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val query = om.readTree(requests[0].bodyAsString)["query"].asText()
         // The outer query field must delegate to the fragment via a spread
@@ -196,9 +197,9 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     // ── __typename exclusion ────────────────────────────────────────────────────
 
-    test("__typename is not forwarded to PostGraphile") {
-        stubPostGraphile("""{"data":{"allGroups":{"nodes":[]}}}""")
-        postGraphile.resetRequests()
+    test("__typename is not forwarded upstream") {
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -208,7 +209,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val query = om.readTree(requests[0].bodyAsString)["query"].asText()
         query shouldNotContain "__typename"
@@ -217,8 +218,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Field selection precision ───────────────────────────────────────────────
 
     test("only selected fields are forwarded — extra fields are absent") {
-        stubPostGraphile("""{"data":{"allGroups":{"nodes":[]}}}""")
-        postGraphile.resetRequests()
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -229,7 +230,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val query = om.readTree(requests[0].bodyAsString)["query"].asText()
         query shouldContain "id"
@@ -238,8 +239,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("additional selected fields are forwarded") {
-        stubPostGraphile("""{"data":{"allGroups":{"nodes":[]}}}""")
-        postGraphile.resetRequests()
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -249,7 +250,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val query = om.readTree(requests[0].bodyAsString)["query"].asText()
         query shouldContain "description"
@@ -260,7 +261,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     test("groupById forwards uuid as a dollar-id variable, not inline") {
         // GroupQueryResolver checks the group exists in Postgres before consulting the
         // subtree, so a real row is required — a fabricated UUID would short-circuit
-        // before PostGraphile is ever called.
+        // before the subtree upstream is ever called.
         val testGroupUuid = om.readTree(
             runBlocking {
                 adminHttp.post("$supabaseUrl/rest/v1/groups") {
@@ -276,8 +277,8 @@ class SubtreeClientIntegrationTest : FunSpec({
 
         // pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection
         // query filtered by uuidId, wrapped in the same edges/node shape as a list query.
-        stubPostGraphile("""{"data":{"groupCollection":{"edges":[{"node":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
-        postGraphile.resetRequests()
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[{"node":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -287,7 +288,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val forwarded = om.readTree(requests[0].bodyAsString)
         val query = forwarded["query"].asText()
@@ -301,15 +302,15 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     // ── Error propagation ───────────────────────────────────────────────────────
 
-    test("PostGraphile errors response surfaces as a GraphQL error") { // subtree error propagation
-        postGraphile.stubFor(
+    test("upstream errors response surfaces as a GraphQL error") { // subtree error propagation
+        subtreeUpstream.stubFor(
             any(urlEqualTo("/")).willReturn(
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody("""{"errors":[{"message":"relation \"groups\" does not exist"}]}""")
             )
         )
-        postGraphile.resetRequests()
+        subtreeUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
