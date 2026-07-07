@@ -129,14 +129,13 @@ private fun Document.stripTypename(): String =
     AstPrinter.printAstCompact(AstTransformer().transform(this, stripTypenameVisitor))
 
 /**
- * pg_graphql only exposes Relay-style connections (`{ edges { node { ... } } }`) — unlike
- * PostGraphile, it has no "simple collections" mode that produces a flat `nodes` array. Since
- * our own Viaduct schema uses flat `nodes` for GroupCollection/GroupMemberCollection/
- * ExternalGroupAccessCollection (and changing that would ripple into every frontend query and
- * resolver touching those types), SubtreeClient instead adapts at the boundary: every `nodes {
- * ... }` selection sent to pg_graphql is rewritten to `edges { node { ... } }`, and the JSON
- * response is rewritten back (`edges[].node` -> flat array) before it reaches the existing
- * JsonDomain -> GRTDomain mapper.
+ * pg_graphql only exposes Relay-style connections (`{ edges { node { ... } } }`) — there's no
+ * mode that produces a flat `nodes` array. Since our own Viaduct schema uses flat `nodes` for
+ * GroupCollection/GroupMemberCollection/ExternalGroupAccessCollection (and changing that would
+ * ripple into every frontend query and resolver touching those types), SubtreeClient instead
+ * adapts at the boundary: every `nodes { ... }` selection sent to pg_graphql is rewritten to
+ * `edges { node { ... } }`, and the JSON response is rewritten back (`edges[].node` -> flat
+ * array) before it reaches the existing JsonDomain -> GRTDomain mapper.
  */
 private val nodesToEdgesVisitor = object : NodeVisitorStub() {
     override fun visitField(node: Field, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {

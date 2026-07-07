@@ -37,12 +37,12 @@ private val jooqMetadataTemplate = stTemplate(
             <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
         )
 
-        private val postGraphileFieldNames: <mdl.postGraphileFieldNamesType> = mapOf(
-            <mdl.postGraphileEntries: { e | "<e.key>" to "<e.postGraphileName>"}; separator=",\n">
+        private val relationFieldNames: <mdl.relationFieldNamesType> = mapOf(
+            <mdl.relationFieldEntries: { e | "<e.key>" to "<e.pgGraphqlName>"}; separator=",\n">
         )
 
-        private val postGraphileFields: <mdl.postGraphileFieldsType> = setOf(
-            <mdl.postGraphileEntries: { e | "<e.key>"}; separator=",\n">
+        private val relationFields: <mdl.relationFieldsType> = setOf(
+            <mdl.relationFieldEntries: { e | "<e.key>"}; separator=",\n">
         )
 
         val subtreeTypes: <mdl.subtreeTypesType> = setOf(
@@ -57,11 +57,11 @@ private val jooqMetadataTemplate = stTemplate(
             columns["${"$"}{typeName}.${"$"}{fieldName}"]
                 ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
 
-        fun isPostGraphileField(typeName: String, fieldName: String): Boolean =
-            "${"$"}{typeName}.${"$"}{fieldName}" in postGraphileFields
+        fun isRelationField(typeName: String, fieldName: String): Boolean =
+            "${"$"}{typeName}.${"$"}{fieldName}" in relationFields
 
-        fun getPostGraphileFieldName(typeName: String, fieldName: String): String =
-            postGraphileFieldNames["${"$"}{typeName}.${"$"}{fieldName}"] ?: fieldName
+        fun getRelationFieldName(typeName: String, fieldName: String): String =
+            relationFieldNames["${"$"}{typeName}.${"$"}{fieldName}"] ?: fieldName
 
         fun isSubtreeType(typeName: String): Boolean = typeName in subtreeTypes
     }
@@ -145,15 +145,15 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
         if (migrationsDir.isPresent) {
             val migDir = File(migrationsDir.get())
-            val migrationSql = generatePostGraphileSmartCommentMigration(parsed)
+            val migrationSql = generatePgGraphqlSchemaAlignmentMigration(parsed)
             if (migrationSql != null) {
                 // V20260702000000__postgraphile_smart_comments.sql already ran in production
-                // with PostGraphile-specific @fieldName/@foreignFieldName comments — those are
-                // meaningless to pg_graphql and that migration can no longer be edited (Flyway
-                // checksums already-applied files). pg_graphql schema-alignment comments live in
-                // this separate, later migration instead. Like the old file, this is only
-                // written once: once it has run against any database (including production),
-                // Flyway will reject further edits to it — a future schema change that needs a
+                // with an earlier version of this migration's smart comments, which pg_graphql
+                // doesn't recognize and that migration can no longer be edited (Flyway checksums
+                // already-applied files). pg_graphql schema-alignment comments live in this
+                // separate, later migration instead. Like the old file, this is only written
+                // once: once it has run against any database (including production), Flyway
+                // will reject further edits to it — a future schema change that needs a
                 // different set of renames must add a NEW migration file, not edit this one.
                 val migFile = File(migDir, "V20260707000000__enable_pg_graphql.sql")
                 if (!migFile.exists()) {
@@ -184,12 +184,12 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
      * @subtree type (so pg_graphql's Connection/Edge/Node type names line up with our GRT type
      * names), plus FK-constraint renames wherever a relation field name differs from
      * pg_graphql's default (`<fkCol minus _id>` for forward relations, `<childTable>Collection`
-     * for reverse relations — see [SchemaParser.postGraphileFields]).
+     * for reverse relations — see [SchemaParser.relationFields]).
      *
      * Only emits comments for table-backed types (payload types have no real FK constraints).
      * Returns null if there are no applicable renames.
      */
-    private fun generatePostGraphileSmartCommentMigration(parsed: ParsedSchema): String? {
+    private fun generatePgGraphqlSchemaAlignmentMigration(parsed: ParsedSchema): String? {
         val tableTypeNames = parsed.types.map { it.name }.toSet()
         val tableNameByType = parsed.types.associate { it.name to it.tableName }
 
@@ -219,14 +219,14 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         data class ConstraintComment(val childTable: String, val constraintName: String, val directiveKey: String, val viaductName: String)
         val comments = mutableListOf<ConstraintComment>()
 
-        for (pgField in parsed.postGraphileFields) {
-            if (pgField.fieldName == pgField.postGraphileName) continue
+        for (pgField in parsed.relationFields) {
+            if (pgField.fieldName == pgField.pgGraphqlName) continue
             // Only process fields on table-backed types
             if (pgField.typeName !in tableTypeNames) continue
 
             val parentType = pgField.typeName
             val viaductName = pgField.fieldName
-            val pgName = pgField.postGraphileName
+            val pgName = pgField.pgGraphqlName
 
             val isForwardRelation = pgName == viaductName
             if (isForwardRelation) {
@@ -274,8 +274,8 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         private val types = parsedSchema.types
         val tablesType = "Map<String, Table<*>>"
         val columnsType = "Map<String, Field<Any>>"
-        val postGraphileFieldNamesType = "Map<String, String>"
-        val postGraphileFieldsType = "Set<String>"
+        val relationFieldNamesType = "Map<String, String>"
+        val relationFieldsType = "Set<String>"
         val subtreeTypesType = "Set<String>"
         val tableReturnType = "Table<*>"
         val columnReturnType = "Field<Any>"
@@ -291,16 +291,16 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
                 )
             }
         }
-        val postGraphileEntries: List<PostGraphileEntry> = parsedSchema.postGraphileFields.map {
-            PostGraphileEntry(
+        val relationFieldEntries: List<RelationFieldEntry> = parsedSchema.relationFields.map {
+            RelationFieldEntry(
                 key = "${it.typeName}.${it.fieldName}",
-                postGraphileName = it.postGraphileName,
+                pgGraphqlName = it.pgGraphqlName,
             )
         }
         val subtreeTypeEntries: List<String> = parsedSchema.subtreeTypes.sorted()
 
         class TableEntry(val typeName: String, val tableName: String)
         class ColumnEntry(val key: String, val tableName: String, val colName: String)
-        class PostGraphileEntry(val key: String, val postGraphileName: String)
+        class RelationFieldEntry(val key: String, val pgGraphqlName: String)
     }
 }
