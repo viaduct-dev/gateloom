@@ -15,13 +15,54 @@ if [ -z "$SUPABASE_WRAPPER" ]; then
     exit 1
 fi
 
-# The mise-installed wrapper downloads supabase-go on its first invocation.
-echo "Bootstrapping the Supabase CLI..." >&2
-"$SUPABASE_WRAPPER" --version >/dev/null
+# A complete CLI installation does not need the mise shim bootstrap.
+if "$SUPABASE_WRAPPER" --version >/dev/null 2>&1; then
+    exec "$SUPABASE_WRAPPER" "$@"
+fi
+
+# The mise package can install only the launcher shim, so bootstrap its pinned Go binary.
+SUPABASE_VERSION="${SUPABASE_VERSION:-$(basename "$(dirname "$SUPABASE_WRAPPER")")}"
+SUPABASE_VERSION="${SUPABASE_VERSION#v}"
+case "$SUPABASE_VERSION" in
+    *[!0-9.]* | "")
+        echo "ERROR: Cannot determine the Supabase CLI version from $SUPABASE_WRAPPER." >&2
+        exit 1
+        ;;
+esac
+
+case "$(uname -s)" in
+    Linux) PLATFORM="linux" ;;
+    Darwin) PLATFORM="darwin" ;;
+    *)
+        echo "ERROR: Unsupported platform for Supabase CLI bootstrap: $(uname -s)" >&2
+        exit 1
+        ;;
+esac
+
+case "$(uname -m)" in
+    x86_64 | amd64) ARCH="amd64" ;;
+    arm64 | aarch64) ARCH="arm64" ;;
+    *)
+        echo "ERROR: Unsupported architecture for Supabase CLI bootstrap: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
+
+INSTALL_DIR="$(dirname "$SUPABASE_GO")"
+ARCHIVE="$(mktemp)"
+trap 'rm -f "$ARCHIVE"' EXIT
+mkdir -p "$INSTALL_DIR"
+echo "Installing Supabase CLI v$SUPABASE_VERSION..." >&2
+curl --fail --location --silent --show-error \
+    "https://github.com/supabase/cli/releases/download/v$SUPABASE_VERSION/supabase_${SUPABASE_VERSION}_${PLATFORM}_${ARCH}.tar.gz" \
+    --output "$ARCHIVE"
+tar -xzf "$ARCHIVE" -C "$INSTALL_DIR"
+rm -f "$ARCHIVE"
+trap - EXIT
 
 if [ -x "$SUPABASE_GO" ]; then
     exec "$SUPABASE_GO" "$@"
 fi
 
-# Some Supabase distributions are already the final CLI binary.
-exec "$SUPABASE_WRAPPER" "$@"
+echo "ERROR: Supabase CLI archive did not install $SUPABASE_GO." >&2
+exit 1

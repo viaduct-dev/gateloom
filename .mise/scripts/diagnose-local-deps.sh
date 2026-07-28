@@ -18,6 +18,9 @@ echo "OS: $OS_NAME"
 echo "WSL: $IS_WSL"
 echo "Kernel: $(uname -r)"
 echo "User: $(id -un) (uid $(id -u))"
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    echo "WARNING: Running through sudo; rerun mise as $SUDO_USER."
+fi
 if [ "$IS_WSL" = true ]; then
     echo "WSL distribution: ${WSL_DISTRO_NAME:-<unknown>}"
 fi

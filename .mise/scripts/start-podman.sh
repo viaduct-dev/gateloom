@@ -23,6 +23,9 @@ fi
 if ! command -v curl >/dev/null 2>&1; then
     fail "curl is required to verify the Podman API socket."
 fi
+if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    fail "Do not run mise with sudo. Podman, mise tools, and Supabase data are user-scoped."
+fi
 
 case "$OS_NAME" in
     Darwin)

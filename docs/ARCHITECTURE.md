@@ -99,7 +99,7 @@ mise run supabase-start
 
 The diagnostic output includes WSL detection, systemd status, the selected socket, tool installation, all Supabase container states, and logs from containers that exited unsuccessfully.
 
-On Windows, run all development commands inside a WSL 2 distribution, not PowerShell or Command Prompt. `podman info` must work inside that distribution. Enabling systemd in WSL is recommended but not required because the startup task can run the Podman API service directly.
+On Windows, run all development commands inside a WSL 2 distribution as your normal Linux user, not through `sudo`, PowerShell, or Command Prompt. `podman info` must work inside that distribution. Enabling systemd in WSL is recommended but not required because the startup task can run the Podman API service directly.
 
 **Backend won't start:**
 
