@@ -101,6 +101,8 @@ fi
 
 section "Supabase Containers"
 HAS_SUPABASE_CONTAINERS=false
+DB_STATE="missing"
+GATEWAY_STATE="missing"
 if podman info >/dev/null 2>&1; then
     CONTAINERS="$(podman ps -a --filter name=supabase_ \
         --format '{{.Names}}\t{{.Status}}\t{{.Image}}' 2>&1)"
@@ -110,6 +112,9 @@ if podman info >/dev/null 2>&1; then
     else
         echo "No Supabase containers found."
     fi
+
+    DB_STATE="$(podman inspect --format '{{.State.Status}}' supabase_db_supabase 2>/dev/null || echo missing)"
+    GATEWAY_STATE="$(podman inspect --format '{{.State.Status}}' supabase_kong_supabase 2>/dev/null || echo missing)"
 
     EXITED_CONTAINERS="$(podman ps -a --filter name=supabase_ --filter status=exited \
         --format '{{.Names}}' 2>/dev/null)"
@@ -130,6 +135,14 @@ if [ "$API_READY" = true ]; then
     export DOCKER_HOST="$DETECTED_DOCKER_HOST"
     "$SCRIPT_DIR/supabase.sh" status --workdir "$PROJECT_ROOT/supabase" 2>&1
     SUPABASE_STATUS=$?
+    if [ "$SUPABASE_STATUS" -eq 0 ] &&
+        { [ "$DB_STATE" != "running" ] || [ "$GATEWAY_STATE" != "running" ]; }; then
+        echo
+        echo "Supabase CLI reported running, but core containers are not running:"
+        echo "  database: $DB_STATE"
+        echo "  gateway: $GATEWAY_STATE"
+        SUPABASE_STATUS=1
+    fi
 else
     echo "Skipped because the Docker-compatible API is unavailable."
     SUPABASE_STATUS=1
