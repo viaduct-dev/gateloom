@@ -53,6 +53,28 @@ run = """
 DOCKER_HOST="$(bash .mise/scripts/get-podman-socket.sh 2>/dev/null)"
 export DOCKER_HOST
 echo "Using DOCKER_HOST: $DOCKER_HOST"
+# Recover containers left behind by an interrupted Podman/WSL shutdown.
+DB_STATE="$(podman inspect supabase_db_supabase 2>/dev/null | python3 -c "import sys,json; d=json.load(sys.stdin); print(d[0]['State']['Status'])" 2>/dev/null || true)"
+# These containers are recreated below, so older versions may not be known to the Supabase CLI.
+if [ "$DB_STATE" != "running" ]; then
+  SOCKET_PATH="${DOCKER_HOST#unix://}"
+  for container in supabase_auth_supabase supabase_inbucket_supabase; do
+    if curl --silent --fail --max-time 5 --unix-socket "$SOCKET_PATH" \
+        -X DELETE "http://localhost/v1.41/containers/$container?force=true" >/dev/null 2>&1 || \
+        podman rm -f "$container" >/dev/null 2>&1; then
+      echo "Removing orphaned container: $container"
+    fi
+  done
+fi
+if [ -n "$DB_STATE" ] && [ "$DB_STATE" != "running" ]; then
+  echo "Found stale Supabase containers (database: $DB_STATE). Cleaning them up while preserving volumes..."
+  if ! .mise/scripts/supabase.sh stop --workdir "$(pwd)/supabase"; then
+    echo ""
+    echo "Supabase stale-container cleanup failed. Collecting diagnostics..."
+    bash .mise/scripts/diagnose-local-deps.sh || true
+    exit 1
+  fi
+fi
 # Start Supabase. Environment variables from .env.local are passed automatically.
 # This means GITHUB_OAUTH_SECRET, DISCORD_CLIENT_ID etc. are available to GoTrue
 if ! .mise/scripts/supabase.sh start --workdir "$(pwd)/supabase" --exclude vector,logflare; then
@@ -82,7 +104,9 @@ API_EXTERNAL_URL=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1
 GOTRUE_URI_ALLOW_LIST=https://veneering-unbitten-hemstitch.ngrok-free.dev,http://localhost:5173
 ENVEOF
 podman stop supabase_auth_supabase 2>/dev/null && podman rm supabase_auth_supabase 2>/dev/null
-podman run -d --name supabase_auth_supabase --network "$GOTRUE_NETWORK" --env-file "$ENV_FILE" "$GOTRUE_IMAGE" auth
+podman run -d --name supabase_auth_supabase \
+  --label com.supabase.cli.project=supabase \
+  --network "$GOTRUE_NETWORK" --env-file "$ENV_FILE" "$GOTRUE_IMAGE" auth
 rm "$ENV_FILE"
 echo "Auth container patched with OAuth providers"
 # Expose Mailpit SMTP port 1025 to host (needed for Jakarta Mail SMTP sending)
@@ -91,6 +115,7 @@ if ! lsof -i :1025 >/dev/null 2>&1; then
   podman stop "$MAILPIT_CONTAINER" 2>/dev/null || true
   podman rm "$MAILPIT_CONTAINER" 2>/dev/null || true
   podman run -d --name "$MAILPIT_CONTAINER" \
+    --label com.supabase.cli.project=supabase \
     --network supabase_network_supabase \
     -e MP_SMTP_DISABLE_RDNS=true \
     -p 54324:8025 -p 1025:1025 \

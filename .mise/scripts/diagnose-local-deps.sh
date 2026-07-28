@@ -144,8 +144,7 @@ elif [ "$API_READY" != true ]; then
         echo "Run: mise run podman-start"
     fi
 elif [ "$SUPABASE_STATUS" -ne 0 ] && [ "$HAS_SUPABASE_CONTAINERS" = true ]; then
-    echo "Clear stale containers while preserving volumes, then retry:"
-    echo "  mise run stop"
+    echo "Recover stale containers while preserving database volumes:"
     echo "  mise run supabase-start"
 elif [ "$SUPABASE_STATUS" -ne 0 ]; then
     echo "Run: mise run supabase-start"
