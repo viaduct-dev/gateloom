@@ -10,7 +10,8 @@ case "$(uname -s)" in
             RUNTIME_DIR="${TMPDIR:-/tmp}/gateloom-podman-$(id -u)"
         fi
 
-        if [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = "false" ]; then
+        if [ "$(id -u)" -eq 0 ] &&
+            [ "$(podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null)" = "false" ]; then
             echo "unix:///run/podman/podman.sock"
         else
             echo "unix://$RUNTIME_DIR/podman/podman.sock"

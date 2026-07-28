@@ -17,6 +17,7 @@ echo "=== Gateloom Local Dependency Diagnostics ==="
 echo "OS: $OS_NAME"
 echo "WSL: $IS_WSL"
 echo "Kernel: $(uname -r)"
+echo "User: $(id -un) (uid $(id -u))"
 if [ "$IS_WSL" = true ]; then
     echo "WSL distribution: ${WSL_DISTRO_NAME:-<unknown>}"
 fi
