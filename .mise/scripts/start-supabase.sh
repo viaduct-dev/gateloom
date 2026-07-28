@@ -22,11 +22,12 @@ trap on_error ERR
 DOCKER_HOST="$(bash "$SCRIPT_DIR/get-podman-socket.sh" 2>/dev/null)"
 export DOCKER_HOST
 echo "Using DOCKER_HOST: $DOCKER_HOST"
+SOCKET_PATH="${DOCKER_HOST#unix://}"
 
 # Recover containers left behind by an interrupted Podman/WSL shutdown.
 DB_STATE="$(podman inspect --format '{{.State.Status}}' supabase_db_supabase 2>/dev/null || true)"
 if [ "$DB_STATE" != "running" ]; then
-    SOCKET_PATH="${DOCKER_HOST#unix://}"
+    # Remove these first because older custom versions can break Podman's container listing.
     for container in supabase_auth_supabase supabase_inbucket_supabase; do
         if curl --silent --fail --max-time 5 --unix-socket "$SOCKET_PATH" \
             -X DELETE "http://localhost/v1.41/containers/$container?force=true" >/dev/null 2>&1 ||
@@ -40,6 +41,34 @@ if [ -n "$DB_STATE" ] && [ "$DB_STATE" != "running" ]; then
     PHASE="Supabase stale-container cleanup"
     echo "Found stale Supabase containers (database: $DB_STATE). Cleaning them up while preserving volumes..."
     "$SCRIPT_DIR/supabase.sh" stop --workdir "$SUPABASE_WORKDIR"
+fi
+
+if [ "$DB_STATE" != "running" ]; then
+    PHASE="Supabase stale-container removal"
+    # Supabase CLI can mistake stopped Podman containers for a running stack.
+    # Docker API deletion does not remove named volumes unless v=true is requested.
+    for container in \
+        supabase_pooler_supabase \
+        supabase_vector_supabase \
+        supabase_analytics_supabase \
+        supabase_imgproxy_supabase \
+        supabase_studio_supabase \
+        supabase_pg_meta_supabase \
+        supabase_edge_runtime_supabase \
+        supabase_storage_supabase \
+        supabase_rest_supabase \
+        supabase_realtime_supabase \
+        supabase_kong_supabase \
+        supabase_auth_supabase \
+        supabase_inbucket_supabase \
+        supabase_db_supabase; do
+        CONTAINER_STATE="$(podman inspect --format '{{.State.Status}}' "$container" 2>/dev/null || true)"
+        if [ -n "$CONTAINER_STATE" ] && [ "$CONTAINER_STATE" != "running" ]; then
+            curl --silent --fail --max-time 5 --unix-socket "$SOCKET_PATH" \
+                -X DELETE "http://localhost/v1.41/containers/$container?force=true" >/dev/null
+            echo "Removed stale container: $container"
+        fi
+    done
 fi
 
 PHASE="Supabase startup"
@@ -109,4 +138,3 @@ if ! podman port "$MAILPIT_CONTAINER" 1025/tcp >/dev/null 2>&1; then
         "public.ecr.aws/supabase/mailpit:v1.22.3" >/dev/null
     echo "Mailpit SMTP now available at localhost:1025"
 fi
-
