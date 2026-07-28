@@ -80,17 +80,26 @@ To reset locally: `supabase db reset`
 
 ## Podman
 
-Supabase CLI uses Docker-compatible containers. This project uses Podman instead of Docker. The `DOCKER_HOST` environment variable is auto-detected from the Podman machine socket via `.mise/scripts/get-podman-socket.sh`.
+Supabase CLI uses Docker-compatible containers. This project uses Podman instead of Docker. The startup task configures the correct API for each platform:
+
+- **macOS**: initializes and starts a Podman machine, then uses its forwarded socket.
+- **Linux/WSL 2**: uses native rootless Podman and starts a user-owned `podman system service` socket. If systemd is available, the task first tries `podman.socket` activation.
+
+`DOCKER_HOST` is selected by `.mise/scripts/get-podman-socket.sh`; no manual export is normally needed.
 
 ### Troubleshooting
 
-**Podman socket not found:**
+**Podman or Supabase will not start:**
 
 ```bash
-mise run diagnose-podman    # Show socket paths and connectivity
-podman machine stop && podman machine start   # Restart
-podman machine init && podman machine start   # First time setup
+mise run diagnose-podman
+mise run podman-start
+mise run supabase-start
 ```
+
+The diagnostic output includes WSL detection, systemd status, the selected socket, tool installation, all Supabase container states, and logs from containers that exited unsuccessfully.
+
+On Windows, run all development commands inside a WSL 2 distribution, not PowerShell or Command Prompt. `podman info` must work inside that distribution. Enabling systemd in WSL is recommended but not required because the startup task can run the Podman API service directly.
 
 **Backend won't start:**
 

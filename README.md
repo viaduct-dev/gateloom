@@ -38,6 +38,8 @@ mise install
 mise run dev
 ```
 
+On Windows, run these commands inside WSL 2. If local dependencies fail to start, run `mise run diagnose-podman` to report Podman, socket, Supabase container, and failed-container log details.
+
 Services:
 - Frontend: http://localhost:5173
 - GraphQL API: http://localhost:10000/graphql

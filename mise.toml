@@ -35,16 +35,13 @@ VITE_SUPABASE_PROJECT_ID = "mgmfegesdvielbmhixcz"
 
 # Dependency startup tasks
 [tasks.podman-start]
-description = "Start Podman machine"
+description = "Start Podman and its Docker-compatible API"
 run = """
-# Start podman machine if not running
-podman machine start 2>&1 || echo 'Podman already running'
-# Verify socket is accessible
-if ! podman info >/dev/null 2>&1; then
-  echo "WARNING: Podman socket not accessible. Checking connections..."
-  podman system connection list
-  echo "Waiting for socket to be ready..."
-  sleep 2
+if ! bash .mise/scripts/start-podman.sh; then
+  echo ""
+  echo "Podman failed to start. Collecting diagnostics..."
+  bash .mise/scripts/diagnose-local-deps.sh || true
+  exit 1
 fi
 """
 
@@ -52,26 +49,18 @@ fi
 description = "Start dev Supabase (supabase/ dir) with OAuth secrets from .env.local"
 depends = ["podman-start"]
 run = """
-# Use supabase-go directly (supabase shim has a known path issue)
-SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
-if [ ! -x "$SUPABASE_GO" ]; then
-  echo "supabase-go not found at $SUPABASE_GO — run mise install first"
-  exit 1
-fi
-# DOCKER_HOST must be set for supabase-go to find Podman containers
+# DOCKER_HOST must be set for the Supabase CLI to find Podman containers.
 DOCKER_HOST="$(bash .mise/scripts/get-podman-socket.sh 2>/dev/null)"
-# If the script returned a path that doesn't exist, find the real socket
-if ! [ -S "${DOCKER_HOST#unix://}" ] 2>/dev/null; then
-  # Try common locations
-  for sock in /tmp/claude-501/podman/podman-machine-default-api.sock /tmp/podman/podman-machine-default-api.sock; do
-    if [ -S "$sock" ]; then DOCKER_HOST="unix://$sock"; break; fi
-  done
-fi
 export DOCKER_HOST
 echo "Using DOCKER_HOST: $DOCKER_HOST"
-# Start Supabase — env vars from .env.local (loaded by mise [env]) are passed automatically
+# Start Supabase. Environment variables from .env.local are passed automatically.
 # This means GITHUB_OAUTH_SECRET, DISCORD_CLIENT_ID etc. are available to GoTrue
-$SUPABASE_GO start --workdir "$(pwd)/supabase" --exclude vector,logflare
+if ! .mise/scripts/supabase.sh start --workdir "$(pwd)/supabase" --exclude vector,logflare; then
+  echo ""
+  echo "Supabase failed to start. Collecting diagnostics..."
+  bash .mise/scripts/diagnose-local-deps.sh || true
+  exit 1
+fi
 # Patch the auth container with correct OAuth env vars.
 # The supabase CLI ignores [auth.external] config when restoring from volumes,
 # so we recreate the container with the correct env vars explicitly.
@@ -170,10 +159,14 @@ echo "Development processes stopped"
 description = "Stop dev services (NEVER stops test Supabase — use test-supabase-stop for that)"
 run = """
 echo "Stopping Supabase dev instance..."
-supabase stop --workdir "$(pwd)/supabase"
+.mise/scripts/supabase.sh stop --workdir "$(pwd)/supabase"
 # NOTE: no --no-backup — that would delete all data volumes!
-echo "Stopping Podman..."
-podman machine stop
+if [ "$(uname -s)" = "Darwin" ]; then
+  echo "Stopping Podman machine..."
+  podman machine stop
+else
+  echo "Leaving the native Podman service running."
+fi
 """
 
 [tasks.restart]
@@ -187,16 +180,7 @@ mise run dev
 
 [tasks.status]
 description = "Check status of all services"
-run = """
-echo "=== Podman Status ==="
-podman machine list
-echo ""
-echo "=== Podman Connection Info ==="
-podman system connection list
-echo ""
-echo "=== Supabase Status ==="
-supabase status
-"""
+run = "bash .mise/scripts/diagnose-local-deps.sh"
 
 [tasks.tunnel-setup]
 description = "One-time setup: install ngrok, save authtoken, and claim your free static domain"
@@ -261,10 +245,9 @@ run = "./gradlew test"
 description = "Start isolated Supabase instance for E2E tests (ports 55001-55004)"
 depends = ["podman-start"]
 run = """
-SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
-DOCKER_HOST="$(mise run get-docker-host 2>/dev/null || echo 'unix:///tmp/claude-501/podman/podman-machine-default-api.sock')"
+DOCKER_HOST="$(bash .mise/scripts/get-podman-socket.sh)"
 export DOCKER_HOST
-$SUPABASE_GO start --workdir "$(pwd)/supabase-test" --exclude vector,logflare
+.mise/scripts/supabase.sh start --workdir "$(pwd)/supabase-test" --exclude vector,logflare
 """
 
 [tasks.test-supabase-stop]
@@ -272,10 +255,9 @@ description = "Stop ONLY the isolated E2E test Supabase instance (supabase-test/
 run = """
 # SAFETY: This only stops the supabase-test instance, never the dev instance.
 # The --workdir flag scopes this to containers named supabase_*_supabase-test only.
-SUPABASE_GO="$HOME/.local/share/supabase/supabase-go"
-DOCKER_HOST="$(mise run get-docker-host 2>/dev/null || echo 'unix:///tmp/claude-501/podman/podman-machine-default-api.sock')"
+DOCKER_HOST="$(bash .mise/scripts/get-podman-socket.sh)"
 export DOCKER_HOST
-$SUPABASE_GO stop --workdir "$(pwd)/supabase-test" --no-backup
+.mise/scripts/supabase.sh stop --workdir "$(pwd)/supabase-test" --no-backup
 """
 
 [tasks.get-docker-host]
@@ -316,32 +298,5 @@ echo "Track progress: https://dashboard.render.com"
 """
 
 [tasks.diagnose-podman]
-description = "Diagnose Podman socket configuration"
-run = """
-echo "=== Running Podman Diagnostics ==="
-echo ""
-echo "=== Podman Machine Info ==="
-podman machine list
-echo ""
-echo "=== Podman Connection Info ==="
-podman system connection list
-echo ""
-echo "=== Checking Socket Paths ==="
-if [ -d /tmp/podman ]; then
-  echo "Found /tmp/podman directory:"
-  ls -la /tmp/podman/*.sock 2>/dev/null || echo "No sockets found in /tmp/podman"
-else
-  echo "/tmp/podman directory not found"
-fi
-echo ""
-echo "=== Environment Variables ==="
-echo "DOCKER_HOST: $DOCKER_HOST"
-echo ""
-echo "=== Podman Info (checking connectivity) ==="
-if podman info >/dev/null 2>&1; then
-  echo "✓ Podman is accessible"
-  echo "Podman Version: $(podman version --format json | grep -o '"Version":"[^"]*' | head -1 | cut -d'"' -f4)"
-else
-  echo "✗ Cannot connect to Podman"
-fi
-"""
+description = "Diagnose Podman, its API socket, and Supabase"
+run = "bash .mise/scripts/diagnose-local-deps.sh"
