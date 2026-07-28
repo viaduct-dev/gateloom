@@ -13,6 +13,19 @@ section() {
     echo "=== $1 ==="
 }
 
+container_diagnostics() {
+    local container="$1"
+
+    echo
+    echo "--- Container state: $container ---"
+    podman inspect --format \
+        'status={{.State.Status}} exitCode={{.State.ExitCode}} oomKilled={{.State.OOMKilled}} pid={{.State.Pid}} startedAt={{.State.StartedAt}} finishedAt={{.State.FinishedAt}} error={{.State.Error}} restartCount={{.RestartCount}}' \
+        "$container" 2>&1
+    echo
+    echo "--- Last 80 log lines: $container ---"
+    podman logs --timestamps --tail 80 "$container" 2>&1
+}
+
 echo "=== Gateloom Local Dependency Diagnostics ==="
 echo "OS: $OS_NAME"
 echo "WSL: $IS_WSL"
@@ -116,9 +129,19 @@ if podman info >/dev/null 2>&1; then
     DB_STATE="$(podman inspect --format '{{.State.Status}}' supabase_db_supabase 2>/dev/null || echo missing)"
     GATEWAY_STATE="$(podman inspect --format '{{.State.Status}}' supabase_kong_supabase 2>/dev/null || echo missing)"
 
+    if [ "$DB_STATE" != "running" ] && [ "$DB_STATE" != "missing" ]; then
+        container_diagnostics supabase_db_supabase
+    fi
+    if [ "$GATEWAY_STATE" != "running" ] && [ "$GATEWAY_STATE" != "missing" ]; then
+        container_diagnostics supabase_kong_supabase
+    fi
+
     EXITED_CONTAINERS="$(podman ps -a --filter name=supabase_ --filter status=exited \
         --format '{{.Names}}' 2>/dev/null)"
     for container in $EXITED_CONTAINERS; do
+        case "$container" in
+            supabase_db_supabase | supabase_kong_supabase) continue ;;
+        esac
         EXIT_CODE="$(podman inspect --format '{{.State.ExitCode}}' "$container" 2>/dev/null)"
         if [ -n "$EXIT_CODE" ] && [ "$EXIT_CODE" != "0" ]; then
             echo
