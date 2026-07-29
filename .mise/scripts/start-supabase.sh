@@ -24,14 +24,18 @@ export DOCKER_HOST
 echo "Using DOCKER_HOST: $DOCKER_HOST"
 SOCKET_PATH="${DOCKER_HOST#unix://}"
 
+podman_api() {
+    podman --remote --url "$DOCKER_HOST" "$@"
+}
+
 # Recover containers left behind by an interrupted Podman/WSL shutdown.
-DB_STATE="$(podman inspect --format '{{.State.Status}}' supabase_db_supabase 2>/dev/null || true)"
+DB_STATE="$(podman_api inspect --format '{{.State.Status}}' supabase_db_supabase 2>/dev/null || true)"
 if [ "$DB_STATE" != "running" ]; then
     # Remove these first because older custom versions can break Podman's container listing.
     for container in supabase_auth_supabase supabase_inbucket_supabase; do
         if curl --silent --fail --max-time 5 --unix-socket "$SOCKET_PATH" \
             -X DELETE "http://localhost/v1.41/containers/$container?force=true" >/dev/null 2>&1 ||
-            podman rm -f "$container" >/dev/null 2>&1; then
+            podman_api rm -f "$container" >/dev/null 2>&1; then
             echo "Removing orphaned container: $container"
         fi
     done
@@ -43,42 +47,14 @@ if [ -n "$DB_STATE" ] && [ "$DB_STATE" != "running" ]; then
     "$SCRIPT_DIR/supabase.sh" stop --workdir "$SUPABASE_WORKDIR"
 fi
 
-if [ "$DB_STATE" != "running" ]; then
-    PHASE="Supabase stale-container removal"
-    # Supabase CLI can mistake stopped Podman containers for a running stack.
-    # Docker API deletion does not remove named volumes unless v=true is requested.
-    for container in \
-        supabase_pooler_supabase \
-        supabase_vector_supabase \
-        supabase_analytics_supabase \
-        supabase_imgproxy_supabase \
-        supabase_studio_supabase \
-        supabase_pg_meta_supabase \
-        supabase_edge_runtime_supabase \
-        supabase_storage_supabase \
-        supabase_rest_supabase \
-        supabase_realtime_supabase \
-        supabase_kong_supabase \
-        supabase_auth_supabase \
-        supabase_inbucket_supabase \
-        supabase_db_supabase; do
-        CONTAINER_STATE="$(podman inspect --format '{{.State.Status}}' "$container" 2>/dev/null || true)"
-        if [ -n "$CONTAINER_STATE" ] && [ "$CONTAINER_STATE" != "running" ]; then
-            curl --silent --fail --max-time 5 --unix-socket "$SOCKET_PATH" \
-                -X DELETE "http://localhost/v1.41/containers/$container?force=true" >/dev/null
-            echo "Removed stale container: $container"
-        fi
-    done
-fi
-
 PHASE="Supabase startup"
 "$SCRIPT_DIR/supabase.sh" start --workdir "$SUPABASE_WORKDIR" --exclude vector,logflare
 
 # The CLI can lose external-auth settings when restoring from volumes.
 PHASE="Supabase Auth customization"
-GOTRUE_IMAGE="$(podman inspect --format '{{.Image}}' supabase_auth_supabase)"
+GOTRUE_IMAGE="$(podman_api inspect --format '{{.Image}}' supabase_auth_supabase)"
 GOTRUE_NETWORK="$(
-    podman inspect \
+    podman_api inspect \
         --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' \
         supabase_auth_supabase
 )"
@@ -88,7 +64,7 @@ if [ -z "$GOTRUE_IMAGE" ] || [ -z "$GOTRUE_NETWORK" ]; then
 fi
 
 ENV_FILE="$(mktemp)"
-podman inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
+podman_api inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
     supabase_auth_supabase >"$ENV_FILE"
 
 cat >>"$ENV_FILE" <<ENVEOF
@@ -115,9 +91,9 @@ GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI=https://veneering-unbitten-hemstitch.ngrok-
 ENVEOF
 fi
 
-podman stop supabase_auth_supabase >/dev/null
-podman rm supabase_auth_supabase >/dev/null
-podman run -d --name supabase_auth_supabase \
+podman_api stop supabase_auth_supabase >/dev/null
+podman_api rm supabase_auth_supabase >/dev/null
+podman_api run -d --name supabase_auth_supabase \
     --label com.supabase.cli.project=supabase \
     --network "$GOTRUE_NETWORK" --env-file "$ENV_FILE" "$GOTRUE_IMAGE" auth >/dev/null
 rm -f "$ENV_FILE"
@@ -127,10 +103,10 @@ echo "Auth container patched with local OAuth settings"
 # Expose Mailpit SMTP port 1025 to the host for Jakarta Mail.
 PHASE="Supabase Mailpit customization"
 MAILPIT_CONTAINER="supabase_inbucket_supabase"
-if ! podman port "$MAILPIT_CONTAINER" 1025/tcp >/dev/null 2>&1; then
-    podman stop "$MAILPIT_CONTAINER" >/dev/null 2>&1 || true
-    podman rm "$MAILPIT_CONTAINER" >/dev/null 2>&1 || true
-    podman run -d --name "$MAILPIT_CONTAINER" \
+if ! podman_api port "$MAILPIT_CONTAINER" 1025/tcp >/dev/null 2>&1; then
+    podman_api stop "$MAILPIT_CONTAINER" >/dev/null 2>&1 || true
+    podman_api rm "$MAILPIT_CONTAINER" >/dev/null 2>&1 || true
+    podman_api run -d --name "$MAILPIT_CONTAINER" \
         --label com.supabase.cli.project=supabase \
         --network supabase_network_supabase \
         -e MP_SMTP_DISABLE_RDNS=true \
