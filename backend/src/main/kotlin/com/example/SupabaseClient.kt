@@ -126,7 +126,7 @@ open class SupabaseService(
      * Verify a JWT access token with Supabase Auth
      * Returns the user info if valid, throws exception if invalid
      */
-    suspend fun verifyToken(accessToken: String): UserInfo {
+    open suspend fun verifyToken(accessToken: String): UserInfo {
         // Use the admin client to verify the token by fetching user info
         // This makes a request to Supabase Auth to validate the JWT
         val response = adminClient.auth.retrieveUser(accessToken)
