@@ -6,12 +6,9 @@
 # image, enabling near-instant startup on restore.
 #
 # Build stages:
-#   1. builder    – Gradle build + Flyway migrations (migrations run here, not at runtime)
+#   1. builder    – Gradle build
 #   2. checkpoint – Compiles the Viaduct schema, initializes Koin, writes CRaC checkpoint
-#   3. runtime    – Restores from checkpoint; no database tooling needed
-
-# ── Stage: Flyway (copy CLI from official image) ─────────────────────────────
-FROM flyway/flyway:12 AS flyway-dist
+#   3. runtime    – Runs Flyway, then restores from checkpoint
 
 # ── Stage 1: Build the application ──────────────────────────────────────
 FROM azul/zulu-openjdk:21 AS builder
@@ -44,19 +41,6 @@ COPY schema/ /schema/
 
 # Build the application distribution
 RUN ./gradlew installDist --no-daemon -x test
-
-# Stage migrations and Flyway configs where the runner expects them
-RUN mkdir -p /app/migrations && cp -r /schema/migrations/* /app/migrations/
-RUN mkdir -p /app/flyway    && cp -r /schema/flyway/*      /app/flyway/
-COPY backend/scripts/run-migrations.sh /app/scripts/run-migrations.sh
-RUN chmod +x /app/scripts/run-migrations.sh
-
-# Install Flyway and run migrations at build time.
-# DATABASE_URL must be set as a Docker build environment variable in Render
-# (Dashboard → Service → Environment → Add Build Env Var).
-COPY --from=flyway-dist /flyway /opt/flyway
-ARG DATABASE_URL=""
-RUN FLYWAY_HOME=/opt/flyway FLYWAY_CONF_DIR=/app/flyway MIGRATIONS_DIR=/app/migrations /app/scripts/run-migrations.sh
 
 # ── Stage 2: CRaC checkpoint ───────────────────────────────────────────
 FROM azul/zulu-openjdk:21-jdk-crac AS checkpoint
@@ -121,7 +105,7 @@ COPY --from=builder /app/build/install/viaduct-backend/ /app/
 # Copy the CRaC checkpoint image
 COPY --from=checkpoint /app/cr/ /app/cr/
 
-# Copy entrypoint — restores from CRaC checkpoint (no migrations at runtime)
+# Copy entrypoint — runs migrations, then restores from the CRaC checkpoint
 COPY backend/scripts/entrypoint.sh /app/scripts/entrypoint.sh
 RUN chmod +x /app/scripts/entrypoint.sh
 

@@ -219,7 +219,7 @@ if (project.hasProperty("includeFrontend")) {
     }
 }
 
-// Bundle migrations into the JAR under db/migration so Flyway can load them
+// Bundle migrations into the JAR under migrations/ so Flyway can load them
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
