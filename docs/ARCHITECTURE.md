@@ -74,7 +74,7 @@ The production Docker image (`backend/Dockerfile`) uses [CRaC](https://openjdk.o
 Migrations live in `schema/migrations/` and are applied in two ways:
 
 - **Locally**: `supabase start` applies them automatically (via symlink `supabase/migrations` -> `../schema/migrations`)
-- **Production**: The container entrypoint runs Flyway using `DATABASE_URL` before CRaC restore. Migration failure prevents the server from starting.
+- **Production**: The Docker builder runs Flyway using the `DATABASE_URL` build environment variable. Migration failure stops the image build, and the credential is not copied into the runtime image.
 
 To reset locally: `supabase db reset`
 

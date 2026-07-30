@@ -90,7 +90,7 @@ Render will prompt you for the environment variables defined in `render.yaml`. E
 | Render Environment Variable | Supabase Value |
 |----------------------------|----------------|
 | `SUPABASE_PROJECT_ID` | The Project ID from Settings > General |
-| `DATABASE_URL` | The session pooler connection string from the **Connect** dialog |
+| `DATABASE_URL` | The pooler connection string from the **Connect** dialog |
 | `SUPABASE_ANON_KEY` | The `anon` key from the Legacy API keys tab |
 | `SUPABASE_SERVICE_ROLE_KEY` | The `service_role` key from the Legacy API keys tab |
 
@@ -225,7 +225,7 @@ Click **Save Changes**. Render will redeploy the backend automatically.
 - Visit your backend's `/health` endpoint -- it should return `OK`
 
 ### Database migrations
-Migrations from `schema/migrations/` run automatically before the backend starts on every deploy. They use `DATABASE_URL`; a failed migration prevents the backend from starting.
+Migrations from `schema/migrations/` run during the backend image build on every deploy. They use the `DATABASE_URL` build environment variable; a failed migration stops the build.
 
 ### Checking configuration
 Visit your backend's `/setup` endpoint to see the current configuration status of your deployment.
