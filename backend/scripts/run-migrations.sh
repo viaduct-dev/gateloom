@@ -22,8 +22,8 @@ FLYWAY_CONF_DIR="${FLYWAY_CONF_DIR:-/app/flyway}"
 MIGRATIONS_DIR="${MIGRATIONS_DIR:-/app/migrations}"
 
 if [ -z "$DATABASE_URL" ]; then
-    echo "[Migrations] DATABASE_URL not set — skipping"
-    exit 0
+    echo "[Migrations] ERROR: DATABASE_URL is required"
+    exit 1
 fi
 
 # Flyway requires a JDBC URL with user/password passed separately.
