@@ -21,7 +21,12 @@ export default function Setup({ error: initError }: SetupProps = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initError || null);
 
-  const graphqlEndpoint = import.meta.env.VITE_GRAPHQL_ENDPOINT || "http://localhost:8080/graphql";
+  const localHostname =
+    window.location.hostname.includes(":") && !window.location.hostname.startsWith("[")
+      ? `[${window.location.hostname}]`
+      : window.location.hostname;
+  const graphqlEndpoint =
+    import.meta.env.VITE_GRAPHQL_ENDPOINT || `http://${localHostname}:10000/graphql`;
   const backendUrl = graphqlEndpoint.replace("/graphql", "");
 
   const checkBackendStatus = useCallback(async () => {

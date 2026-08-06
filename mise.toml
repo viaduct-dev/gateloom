@@ -7,8 +7,6 @@ podman = "latest"
 # ngrok is installed by `mise run tunnel-setup` into ~/.local/bin/ngrok (not in mise registry)
 
 [env]
-_.file = ".env.local"
-
 # Podman configuration - dynamically detect socket path
 DOCKER_HOST = "{{exec(command='.mise/scripts/get-podman-socket.sh')}}"
 
@@ -16,10 +14,6 @@ DOCKER_HOST = "{{exec(command='.mise/scripts/get-podman-socket.sh')}}"
 SUPABASE_URL = "http://127.0.0.1:54321"
 SUPABASE_ANON_KEY = "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
 SUPABASE_SERVICE_ROLE_KEY = "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
-
-# ngrok stable domain for GitHub OAuth tunneling
-# NGROK_AUTHTOKEN must be set in your shell or .env.local (never commit it)
-NGROK_DOMAIN = "veneering-unbitten-hemstitch.ngrok-free.dev"
 
 # SMTP settings for local dev (Mailpit). In production, set these in Render env vars.
 SMTP_HOST = "127.0.0.1"
@@ -46,7 +40,7 @@ fi
 """
 
 [tasks.supabase-start]
-description = "Start dev Supabase (supabase/ dir) with OAuth secrets from .env.local"
+description = "Start dev Supabase (supabase/ dir) with developer OAuth settings"
 depends = ["podman-start"]
 run = "bash .mise/scripts/start-supabase.sh"
 
@@ -73,7 +67,11 @@ depends = ["build-backend", "build-frontend"]
 description = "Build and start Viaduct GraphQL backend"
 depends = ["deps-start"]
 dir = "backend"
-run = "./gradlew clean run"
+run = """
+#!/usr/bin/env bash
+source ../.mise/scripts/load-local-env.sh
+./gradlew clean run
+"""
 
 [tasks.frontend]
 description = "Start React frontend (with Vite hot-reload)"
@@ -135,57 +133,76 @@ description = "Check status of all services"
 run = "bash .mise/scripts/diagnose-local-deps.sh"
 
 [tasks.tunnel-setup]
-description = "One-time setup: install ngrok, save authtoken, and claim your free static domain"
+description = "Install ngrok and save its authtoken"
 run = """
-set -e
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source .mise/scripts/load-local-env.sh
+
+CONFIG_FILE="${GATELOOM_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/gateloom/env}"
+
 # Install ngrok if not present
 NGROK_BIN="$HOME/.local/bin/ngrok"
 if [ ! -x "$NGROK_BIN" ]; then
   echo "Installing ngrok..."
   mkdir -p "$HOME/.local/bin"
-  curl -sSL https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-darwin-amd64.zip -o /tmp/ngrok.zip
-  unzip -o /tmp/ngrok.zip -d "$HOME/.local/bin"
-  rm /tmp/ngrok.zip
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64)  ARCHIVE_URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-darwin-arm64.zip"; ARCHIVE_TYPE="zip" ;;
+    Darwin-x86_64) ARCHIVE_URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-darwin-amd64.zip"; ARCHIVE_TYPE="zip" ;;
+    Linux-aarch64|Linux-arm64) ARCHIVE_URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-arm64.tgz"; ARCHIVE_TYPE="tgz" ;;
+    Linux-x86_64) ARCHIVE_URL="https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz"; ARCHIVE_TYPE="tgz" ;;
+    *) echo "Unsupported platform: $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+  esac
+  ARCHIVE="$(mktemp)"
+  trap 'rm -f "$ARCHIVE"' EXIT
+  curl --fail --silent --show-error --location "$ARCHIVE_URL" --output "$ARCHIVE"
+  if [ "$ARCHIVE_TYPE" = "zip" ]; then
+    unzip -o "$ARCHIVE" -d "$HOME/.local/bin"
+  else
+    tar -xzf "$ARCHIVE" -C "$HOME/.local/bin"
+  fi
   echo "ngrok installed to $NGROK_BIN"
 fi
 
-if [ -z "${NGROK_AUTHTOKEN}" ]; then
-  echo ""
-  echo "Next steps:"
-  echo "  1. Sign up / log in at https://dashboard.ngrok.com"
-  echo "  2. Copy your authtoken from https://dashboard.ngrok.com/authtokens"
-  echo "  3. Set NGROK_AUTHTOKEN in mise.toml"
-  echo "  4. Claim your free static domain at https://dashboard.ngrok.com/domains"
-  echo "  5. Set NGROK_DOMAIN in mise.toml"
-  echo "  6. Re-run: mise run tunnel-setup"
-  exit 0
+if [ -z "${NGROK_AUTHTOKEN:-}" ]; then
+  echo "NGROK_AUTHTOKEN is not set." >&2
+  echo "Add it to $CONFIG_FILE, then rerun this task." >&2
+  exit 1
 fi
-
-$NGROK_BIN config add-authtoken ${NGROK_AUTHTOKEN}
-echo ""
-echo "Auth token saved."
-echo ""
-echo "Your GitHub OAuth callback URL will be:"
-echo "  https://${NGROK_DOMAIN}/auth/v1/callback"
+"$NGROK_BIN" config add-authtoken "$NGROK_AUTHTOKEN"
+echo "Auth token saved in ngrok's user configuration."
+if [ -n "${NGROK_DOMAIN:-}" ]; then
+  NGROK_HOST="${NGROK_DOMAIN#http://}"
+  NGROK_HOST="${NGROK_HOST#https://}"
+  NGROK_HOST="${NGROK_HOST%/}"
+  echo "OAuth callback URL: https://${NGROK_HOST}/auth/v1/callback"
+fi
 """
 
 [tasks.tunnel]
 description = "Start stable ngrok tunnel exposing local Supabase on your static domain"
 run = """
+#!/usr/bin/env bash
+set -Eeuo pipefail
+source .mise/scripts/load-local-env.sh
+
+CONFIG_FILE="${GATELOOM_ENV_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/gateloom/env}"
 NGROK_BIN="$HOME/.local/bin/ngrok"
 if [ ! -x "$NGROK_BIN" ]; then
   echo "ngrok not installed — run 'mise run tunnel-setup' first."
   exit 1
 fi
-if [ -z "${NGROK_AUTHTOKEN}" ] || [ -z "${NGROK_DOMAIN}" ]; then
-  echo "ERROR: Set NGROK_AUTHTOKEN and NGROK_DOMAIN in mise.toml first."
-  echo "Run 'mise run tunnel-setup' to get started."
+if [ -z "${NGROK_DOMAIN:-}" ]; then
+  echo "NGROK_DOMAIN is not set. Add it to $CONFIG_FILE." >&2
   exit 1
 fi
-echo "Starting tunnel: https://${NGROK_DOMAIN} -> http://127.0.0.1:54321"
-echo "GitHub OAuth callback URL: https://${NGROK_DOMAIN}/auth/v1/callback"
+NGROK_HOST="${NGROK_DOMAIN#http://}"
+NGROK_HOST="${NGROK_HOST#https://}"
+NGROK_HOST="${NGROK_HOST%/}"
+echo "Starting tunnel: https://${NGROK_HOST} -> http://127.0.0.1:54321"
+echo "OAuth callback URL: https://${NGROK_HOST}/auth/v1/callback"
 echo ""
-$NGROK_BIN http --domain=${NGROK_DOMAIN} 54321
+"$NGROK_BIN" http --domain="$NGROK_HOST" 54321
 """
 
 [tasks.test]

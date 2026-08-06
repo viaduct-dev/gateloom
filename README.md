@@ -46,6 +46,74 @@ Services:
 - GraphiQL: http://localhost:10000/graphiql
 - Supabase Studio: http://127.0.0.1:54323
 
+### Local browser access from WSL
+
+Normally, open the frontend at http://localhost:5173. If Windows cannot forward
+localhost to WSL, get the current WSL address with `hostname -I`, then add these
+values to `~/.config/gateloom/env`:
+
+```dotenv
+LOCAL_FRONTEND_URL=http://<wsl-ip>:5173
+ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://<wsl-ip>:5173
+```
+
+Restart with `mise run restart`, then open the `LOCAL_FRONTEND_URL`. The
+frontend uses the browser hostname for the local GraphQL endpoint, so it works
+through either localhost or the WSL address.
+
+### Local OAuth with ngrok
+
+Email and password authentication works locally without ngrok. GitHub and
+Discord OAuth require a public callback URL. Store developer-specific settings
+outside the repository:
+
+```bash
+mkdir -p ~/.config/gateloom
+chmod 700 ~/.config/gateloom
+touch ~/.config/gateloom/env
+chmod 600 ~/.config/gateloom/env
+```
+
+Add the providers you use to `~/.config/gateloom/env`:
+
+```dotenv
+NGROK_AUTHTOKEN=
+NGROK_DOMAIN=
+GITHUB_OAUTH_CLIENT_ID=
+GITHUB_OAUTH_SECRET=
+DISCORD_CLIENT_ID=
+DISCORD_CLIENT_SECRET=
+```
+
+Values already exported in the shell take precedence over this file. Set
+`GATELOOM_ENV_FILE` to use a different external file.
+
+Claim a static domain in the ngrok dashboard. In each OAuth provider, register
+this exact callback URL:
+
+```text
+https://<ngrok-domain>/auth/v1/callback
+```
+
+Install and configure ngrok once:
+
+```bash
+mise run tunnel-setup
+```
+
+Start the tunnel and leave it running:
+
+```bash
+mise run tunnel
+```
+
+In another terminal, restart Gateloom so Supabase Auth picks up the provider
+configuration:
+
+```bash
+mise run restart
+```
+
 ## Documentation
 
 See [AGENTS.md](./AGENTS.md) and the docs in [docs/](./docs/) for:

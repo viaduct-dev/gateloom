@@ -26,11 +26,14 @@ function debugError(...args: unknown[]) {
  * - Host:port from Render: example.onrender.com:443
  * - Hostname only: example.onrender.com
  * - Internal Render hostname: viaduct-backend:10000 (derives public URL from current location)
- * - Local development: http://localhost:8080/graphql
+ * - Local development: http://localhost:10000/graphql
  */
 function normalizeGraphQLEndpoint(endpoint: string | undefined): string {
   if (!endpoint) {
-    return "http://localhost:8080/graphql";
+    const hostname = typeof window === "undefined" ? "localhost" : window.location.hostname;
+    const formattedHostname =
+      hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
+    return `http://${formattedHostname}:10000/graphql`;
   }
 
   // Already a full URL

@@ -8,6 +8,9 @@ SUPABASE_WORKDIR="$PROJECT_ROOT/supabase"
 PHASE="Supabase startup"
 ENV_FILE=""
 
+# shellcheck source=load-local-env.sh
+source "$SCRIPT_DIR/load-local-env.sh"
+
 on_error() {
     local status=$?
     trap - ERR
@@ -67,28 +70,64 @@ ENV_FILE="$(mktemp)"
 podman_api inspect --format '{{range .Config.Env}}{{println .}}{{end}}' \
     supabase_auth_supabase >"$ENV_FILE"
 
-cat >>"$ENV_FILE" <<ENVEOF
-GOTRUE_SITE_URL=https://veneering-unbitten-hemstitch.ngrok-free.dev
-API_EXTERNAL_URL=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1
-GOTRUE_URI_ALLOW_LIST=https://veneering-unbitten-hemstitch.ngrok-free.dev,http://localhost:5173
-ENVEOF
-
-if [ -n "${GITHUB_OAUTH_SECRET:-}" ]; then
-    cat >>"$ENV_FILE" <<ENVEOF
-GOTRUE_EXTERNAL_GITHUB_ENABLED=true
-GOTRUE_EXTERNAL_GITHUB_CLIENT_ID=Ov23liwFPuO95YlqL368
-GOTRUE_EXTERNAL_GITHUB_SECRET=${GITHUB_OAUTH_SECRET}
-GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback
-ENVEOF
+LOCAL_FRONTEND_URL="${LOCAL_FRONTEND_URL:-http://localhost:5173}"
+LOCAL_FRONTEND_URL="${LOCAL_FRONTEND_URL%/}"
+LOCAL_AUTH_URL="${LOCAL_AUTH_URL:-http://127.0.0.1:54321}"
+LOCAL_AUTH_URL="${LOCAL_AUTH_URL%/}"
+PUBLIC_AUTH_URL="$LOCAL_AUTH_URL"
+if [ -n "${NGROK_DOMAIN:-}" ]; then
+    NGROK_HOST="${NGROK_DOMAIN#http://}"
+    NGROK_HOST="${NGROK_HOST#https://}"
+    NGROK_HOST="${NGROK_HOST%/}"
+    PUBLIC_AUTH_URL="https://$NGROK_HOST"
 fi
 
+REDIRECT_URLS="http://localhost:5173,http://localhost:5173/onboard"
+REDIRECT_URLS="$REDIRECT_URLS,http://127.0.0.1:5173,http://127.0.0.1:5173/onboard"
+case ",$REDIRECT_URLS," in
+    *",$LOCAL_FRONTEND_URL,"*) ;;
+    *) REDIRECT_URLS="$REDIRECT_URLS,$LOCAL_FRONTEND_URL,$LOCAL_FRONTEND_URL/onboard" ;;
+esac
+
+# Remove settings restored from a previous auth container before adding the
+# current developer's configuration.
+FILTERED_ENV_FILE="${ENV_FILE}.filtered"
+awk -F= '
+    $1 !~ /^(GOTRUE_SITE_URL|API_EXTERNAL_URL|GOTRUE_URI_ALLOW_LIST)$/ &&
+    $1 !~ /^GOTRUE_EXTERNAL_(GITHUB|DISCORD)_(ENABLED|CLIENT_ID|SECRET|REDIRECT_URI)$/
+' "$ENV_FILE" >"$FILTERED_ENV_FILE"
+mv "$FILTERED_ENV_FILE" "$ENV_FILE"
+
+cat >>"$ENV_FILE" <<ENVEOF
+GOTRUE_SITE_URL=$LOCAL_FRONTEND_URL
+API_EXTERNAL_URL=$PUBLIC_AUTH_URL/auth/v1
+GOTRUE_URI_ALLOW_LIST=$REDIRECT_URLS
+ENVEOF
+
+GITHUB_STATUS="disabled"
+if [ -n "${GITHUB_OAUTH_CLIENT_ID:-}" ] && [ -n "${GITHUB_OAUTH_SECRET:-}" ]; then
+    cat >>"$ENV_FILE" <<ENVEOF
+GOTRUE_EXTERNAL_GITHUB_ENABLED=true
+GOTRUE_EXTERNAL_GITHUB_CLIENT_ID=${GITHUB_OAUTH_CLIENT_ID}
+GOTRUE_EXTERNAL_GITHUB_SECRET=${GITHUB_OAUTH_SECRET}
+GOTRUE_EXTERNAL_GITHUB_REDIRECT_URI=$PUBLIC_AUTH_URL/auth/v1/callback
+ENVEOF
+    GITHUB_STATUS="enabled"
+else
+    echo "GOTRUE_EXTERNAL_GITHUB_ENABLED=false" >>"$ENV_FILE"
+fi
+
+DISCORD_STATUS="disabled"
 if [ -n "${DISCORD_CLIENT_ID:-}" ] && [ -n "${DISCORD_CLIENT_SECRET:-}" ]; then
     cat >>"$ENV_FILE" <<ENVEOF
 GOTRUE_EXTERNAL_DISCORD_ENABLED=true
 GOTRUE_EXTERNAL_DISCORD_CLIENT_ID=${DISCORD_CLIENT_ID}
 GOTRUE_EXTERNAL_DISCORD_SECRET=${DISCORD_CLIENT_SECRET}
-GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI=https://veneering-unbitten-hemstitch.ngrok-free.dev/auth/v1/callback
+GOTRUE_EXTERNAL_DISCORD_REDIRECT_URI=$PUBLIC_AUTH_URL/auth/v1/callback
 ENVEOF
+    DISCORD_STATUS="enabled"
+else
+    echo "GOTRUE_EXTERNAL_DISCORD_ENABLED=false" >>"$ENV_FILE"
 fi
 
 podman_api stop supabase_auth_supabase >/dev/null
@@ -98,7 +137,10 @@ podman_api run -d --name supabase_auth_supabase \
     --network "$GOTRUE_NETWORK" --env-file "$ENV_FILE" "$GOTRUE_IMAGE" auth >/dev/null
 rm -f "$ENV_FILE"
 ENV_FILE=""
-echo "Auth container patched with local OAuth settings"
+echo "Auth URL: $PUBLIC_AUTH_URL"
+echo "OAuth callback URL: $PUBLIC_AUTH_URL/auth/v1/callback"
+echo "Frontend URL: $LOCAL_FRONTEND_URL"
+echo "OAuth providers: GitHub $GITHUB_STATUS, Discord $DISCORD_STATUS"
 
 # Expose Mailpit SMTP port 1025 to the host for Jakarta Mail.
 PHASE="Supabase Mailpit customization"

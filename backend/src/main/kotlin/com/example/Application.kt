@@ -151,8 +151,13 @@ fun Application.configureApplication(
 
         val allowedOrigins = System.getenv("ALLOWED_ORIGINS")
             ?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }
-            ?: listOf("http://localhost:5173", "http://127.0.0.1:5173",
-                      "http://localhost:5174", "http://127.0.0.1:5174")
+            ?: listOfNotNull(
+                "http://localhost:5173",
+                "http://127.0.0.1:5173",
+                "http://localhost:5174",
+                "http://127.0.0.1:5174",
+                System.getenv("LOCAL_FRONTEND_URL")?.takeIf { it.isNotBlank() },
+            )
 
         val normalizedAllowed = allowedOrigins.map { raw ->
             when {

@@ -21,7 +21,7 @@ import kotlinx.coroutines.runBlocking
  * End-to-end test for the self-signup onboarding flow.
  *
  * Requires the backend and frontend to be running. Configure via environment variables:
- *   E2E_APP_URL     — browser-facing app URL (default: https://veneering-unbitten-hemstitch.ngrok-free.dev)
+ *   E2E_APP_URL     — browser-facing app URL (default: http://localhost:5173)
  *   E2E_API_URL     — GraphQL API URL for test calls, direct to backend (default: http://localhost:10000/graphql)
  *   SUPABASE_URL    — Supabase URL (default: http://127.0.0.1:54321)
  *
@@ -39,7 +39,7 @@ class OnboardingFlowE2ETest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
-    val appUrl = System.getenv("E2E_APP_URL") ?: "https://veneering-unbitten-hemstitch.ngrok-free.dev"
+    val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
     // API calls from the test JVM go direct to the backend (bypasses ngrok rate limiting)
     val apiUrl = System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql"
 

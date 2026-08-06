@@ -1,8 +1,25 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from './types';
 
+function normalizeLocalSupabaseUrl(configuredUrl: string | undefined): string | undefined {
+  if (!configuredUrl || typeof window === "undefined") {
+    return configuredUrl;
+  }
+
+  try {
+    const url = new URL(configuredUrl);
+    const localHostnames = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
+    if (localHostnames.has(url.hostname) && !localHostnames.has(window.location.hostname)) {
+      url.hostname = window.location.hostname;
+    }
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return configuredUrl;
+  }
+}
+
 // Try to get config from environment variables first (local development)
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
+const SUPABASE_URL = normalizeLocalSupabaseUrl(import.meta.env.VITE_SUPABASE_URL);
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
 // Check if we have local config
