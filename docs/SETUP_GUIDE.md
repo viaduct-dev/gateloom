@@ -85,11 +85,12 @@ After signing in, you'll see the Blueprint configuration page:
 
 ### Step 3: Enter your Supabase credentials
 
-Render will prompt you for the environment variables defined in `render.yaml`. Enter the three values you copied from Supabase:
+Render will prompt you for the environment variables defined in `render.yaml`. Enter the API credentials and database connection string from Supabase:
 
 | Render Environment Variable | Supabase Value |
 |----------------------------|----------------|
 | `SUPABASE_PROJECT_ID` | The Project ID from Settings > General |
+| `DATABASE_URL` | The pooler connection string from the **Connect** dialog |
 | `SUPABASE_ANON_KEY` | The `anon` key from the Legacy API keys tab |
 | `SUPABASE_SERVICE_ROLE_KEY` | The `service_role` key from the Legacy API keys tab |
 
@@ -224,7 +225,7 @@ Click **Save Changes**. Render will redeploy the backend automatically.
 - Visit your backend's `/health` endpoint -- it should return `OK`
 
 ### Database migrations
-Migrations from `schema/migrations/` run automatically on every backend deploy. The backend derives the database connection from the Supabase Project ID and service role key.
+Migrations from `schema/migrations/` run during the backend image build on every deploy. They use the `DATABASE_URL` build environment variable; a failed migration stops the build.
 
 ### Checking configuration
 Visit your backend's `/setup` endpoint to see the current configuration status of your deployment.

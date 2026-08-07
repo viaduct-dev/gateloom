@@ -1,5 +1,6 @@
 package com.example.services
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,10 +15,15 @@ data class ExternalGroupEntity(
 )
 
 @Serializable
-data class PolicyEntity(
-    val id: String,
+data class ExternalGroupAccessEntity(
+    // After encode_node_ids migration, external_group_accesses.id is a GENERATED TEXT GlobalID.
+    // _uuid_id is the actual UUID PK used for REST API filters.
+    @SerialName("_uuid_id") val id: String,
     val policy_type: String,
     val group_id: String,
+    val external_group_id: String,
+    val permission: String,
+    val sync_status: String,
     val created_at: String
 )
 
