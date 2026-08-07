@@ -102,6 +102,20 @@ application {
     mainClass.set("com.example.CracMainKt")
 }
 
+val migrateLocal by tasks.registering(JavaExec::class) {
+    description = "Apply Flyway migrations to the local Supabase database"
+    group = "application"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("com.example.FlywayMigrateKt")
+    dependsOn("classes")
+
+    // Never inherit a production DATABASE_URL into the local mise workflow.
+    environment(
+        "DATABASE_URL",
+        "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+    )
+}
+
 // ── Dev Supabase (shared, idempotent start) ──────────────────────────────────
 val projectRoot = rootProject.projectDir.parentFile
 val startPodmanScript = projectRoot.resolve(".mise/scripts/start-podman.sh")

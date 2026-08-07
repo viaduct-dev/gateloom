@@ -39,7 +39,7 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
   - PostgreSQL: `postgresql://postgres:postgres@127.0.0.1:54322/postgres`
   - Studio: http://127.0.0.1:54323
 - **Production**: Hosted Supabase project (supabase.com)
-- **Migrations**: `schema/migrations/*.sql` — applied automatically on deploy and by `supabase start` locally (via symlink at `supabase/migrations`)
+- **Migrations**: `schema/migrations/*.sql` — applied by Flyway during deployment and by the local `supabase-start` mise task
 - **Auth**: Supabase Auth with email provider. JWT expiry: 3600s. Email confirmation disabled for local dev.
 
 ## Tool Management — mise
@@ -73,7 +73,7 @@ The production Docker image (`backend/Dockerfile`) uses [CRaC](https://openjdk.o
 
 Migrations live in `schema/migrations/` and are applied in two ways:
 
-- **Locally**: `supabase start` applies them automatically (via symlink `supabase/migrations` -> `../schema/migrations`)
+- **Locally**: `mise run supabase-start` starts Supabase, runs the backend's `migrateLocal` Flyway task, and refreshes PostgREST's schema cache
 - **Production**: The Docker build's `migrations` stage runs them using `SUPABASE_SERVICE_ROLE_KEY` (passed as a build arg, never baked into the final image)
 
 To reset locally: `supabase db reset`

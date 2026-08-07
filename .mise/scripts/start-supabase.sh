@@ -53,6 +53,14 @@ fi
 PHASE="Supabase startup"
 "$SCRIPT_DIR/supabase.sh" start --workdir "$SUPABASE_WORKDIR" --exclude vector,logflare
 
+PHASE="Local database migrations"
+(
+    cd "$PROJECT_ROOT/backend"
+    ./gradlew migrateLocal
+)
+podman_api exec supabase_db_supabase \
+    psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema';" >/dev/null
+
 # The CLI can lose external-auth settings when restoring from volumes.
 PHASE="Supabase Auth customization"
 GOTRUE_IMAGE="$(podman_api inspect --format '{{.Image}}' supabase_auth_supabase)"
