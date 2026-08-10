@@ -10,6 +10,9 @@ import io.ktor.server.application.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.util.*
+import graphql.language.Field
+import graphql.language.OperationDefinition
+import graphql.parser.Parser
 
 /**
  * Public operations that don't require authentication.
@@ -35,6 +38,38 @@ private fun isPublicOperation(requestBody: String, objectMapper: ObjectMapper): 
         }
     } catch (e: Exception) {
         return false
+    }
+}
+
+/**
+ * Return true only when the selected operation contains introspection fields
+ * exclusively. Substring checks are unsafe because GraphQL permits combining
+ * introspection and application fields in the same operation.
+ */
+internal fun isIntrospectionOperation(requestBody: String, objectMapper: ObjectMapper): Boolean {
+    return try {
+        val json = objectMapper.readTree(requestBody)
+        val query = json.get("query")?.asText() ?: return false
+        val operationName = json.get("operationName")
+            ?.takeUnless { it.isNull }
+            ?.asText()
+            ?.takeUnless { it.isBlank() }
+        val operations = Parser().parseDocument(query)
+            .definitions
+            .filterIsInstance<OperationDefinition>()
+        val operation = if (operationName == null) {
+            operations.singleOrNull()
+        } else {
+            operations.singleOrNull { it.name == operationName }
+        } ?: return false
+
+        operation.operation == OperationDefinition.Operation.QUERY &&
+            operation.selectionSet.selections.isNotEmpty() &&
+            operation.selectionSet.selections.all { selection ->
+                selection is Field && selection.name.startsWith("__")
+            }
+    } catch (_: Exception) {
+        false
     }
 }
 
@@ -73,10 +108,7 @@ val GraphQLAuthentication = createApplicationPlugin(
 
         // Check for introspection — pass through unauthenticated, but flag separately
         // so the router uses the default schema instead of the narrow public schema.
-        val query = try { objectMapper.readTree(requestBody)?.get("query")?.asText() ?: "" } catch (_: Exception) { "" }
-        if (query.trimStart().startsWith("query IntrospectionQuery") ||
-            query.contains("__schema") || query.contains("__type")
-        ) {
+        if (isIntrospectionOperation(requestBody, objectMapper)) {
             call.attributes.put(IsIntrospectionKey, true)
             return@onCall
         }

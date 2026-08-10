@@ -35,7 +35,7 @@ class DatabaseConfig {
             // last-known migration so Flyway skips all existing migrations and only runs new ones.
             // Once flyway_schema_history exists this setting is ignored.
             .baselineOnMigrate(true)
-            .baselineVersion("20260610000000")
+            .baselineVersion("20260730000000")
             .load()
             .migrate()
         logger.info("Flyway: applied ${result.migrationsExecuted} migration(s)")

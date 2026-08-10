@@ -74,7 +74,7 @@ The production Docker image (`backend/Dockerfile`) uses [CRaC](https://openjdk.o
 Migrations live in `schema/migrations/` and are applied in two ways:
 
 - **Locally**: `mise run supabase-start` starts Supabase, runs the backend's `migrateLocal` Flyway task, and refreshes PostgREST's schema cache
-- **Production**: The Docker build's `migrations` stage runs them using `SUPABASE_SERVICE_ROLE_KEY` (passed as a build arg, never baked into the final image)
+- **Production**: The Docker builder runs Flyway using the `DATABASE_URL` build environment variable. Migration failure stops the image build, and the credential is not copied into the runtime image.
 
 To reset locally: `supabase db reset`
 

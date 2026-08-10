@@ -3,11 +3,16 @@ package com.example.services
 import com.example.AuthenticatedSupabaseClient
 import com.example.SupabaseService
 import com.example.config.RequestContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
 data class CheckboxGroupEntity(
-    val id: String,
+    // After the encode_node_ids migration, the groups table PK is _uuid_id (UUID).
+    // The `id` column is a GENERATED TEXT column containing the encoded GlobalID.
+    // We map _uuid_id → id here so all call sites that pass id to globalIDFor()
+    // or use it as a UUID filter key continue to receive the raw UUID.
+    @SerialName("_uuid_id") val id: String,
     val name: String,
     val description: String? = null,
     val created_by: String,
