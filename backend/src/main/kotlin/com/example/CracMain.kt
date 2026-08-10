@@ -23,9 +23,8 @@ import io.ktor.server.engine.*
 import org.crac.Core
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
-import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 private val logger = org.slf4j.LoggerFactory.getLogger("CracMain")
@@ -77,7 +76,7 @@ fun main() {
     val cracInjector = DelegatingTenantCodeInjector()
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"), com.example.resolvers.generatedCrudModule)
+        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"))
     }.koin
 
     // Eagerly resolve all singletons to force class loading and object creation
@@ -112,20 +111,20 @@ fun main() {
     logger.info("Pre-initializing Viaduct schema...")
 
     val scopes = listOf(
-        SchemaScopeInfo("public",   setOf("public")),
-        SchemaScopeInfo("default",  setOf("default", "public")),
-        SchemaScopeInfo("github",   setOf("default", "github",  "public")),
-        SchemaScopeInfo("asana",    setOf("default", "asana",   "public")),
-        SchemaScopeInfo("discord",  setOf("default", "discord", "public")),
-        SchemaScopeInfo("google",   setOf("default", "google",  "public")),
-        SchemaScopeInfo("admin",    setOf("default", "github", "asana", "discord", "google", "admin", "public"))
-    ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
+        SchemaScopeInfo.Scoped("public", setOf("public")),
+        SchemaScopeInfo.Scoped("default", setOf("default", "public")),
+        SchemaScopeInfo.Scoped("github", setOf("default", "github", "public")),
+        SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
+        SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
+        SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
+    )
 
     val viaAccessService = koin.get<ViaAccessService>()
 
     val viaduct = ViaductBuilder()
-        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
-        .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
+        .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
+        .withScopedSchemas(scopes)
         .withCheckerExecutorFactoryCreator { _ ->
             object : CheckerExecutorFactory {
                 private val groupChecker = GroupMembershipCheckerExecutorFactory(groupService)

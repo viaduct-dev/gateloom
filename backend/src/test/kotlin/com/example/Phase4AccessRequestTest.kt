@@ -24,9 +24,8 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
-import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 /**
@@ -61,18 +60,18 @@ class Phase4AccessRequestTest : FunSpec({
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
-        SchemaScopeInfo("public",  setOf("public")),
-        SchemaScopeInfo("default", setOf("default", "public")),
-        SchemaScopeInfo("github",  setOf("default", "github", "public")),
-        SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("discord", setOf("default", "discord","public")),
-        SchemaScopeInfo("google",  setOf("default", "google", "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
-    ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
+        SchemaScopeInfo.Scoped("public", setOf("public")),
+        SchemaScopeInfo.Scoped("default", setOf("default", "public")),
+        SchemaScopeInfo.Scoped("github", setOf("default", "github", "public")),
+        SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
+        SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
+        SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
+    )
 
     val viaduct = ViaductBuilder()
-        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
-        .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
+        .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
+        .withScopedSchemas(scopes)
         .build()
 
     val koin = koinApplication {
@@ -157,12 +156,12 @@ class Phase4AccessRequestTest : FunSpec({
                 }
 
             suspend fun lookupPersonId(authUserId: String): String {
-                val body = adminGet("/rest/v1/persons?auth_user_id=eq.$authUserId&select=id").bodyAsText()
+                val body = adminGet("/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id").bodyAsText()
                 val node = objectMapper.readTree(body)
                 check(node.isArray && node.size() > 0) {
                     "No person row found for auth_user_id=$authUserId — run `supabase db reset` to apply the person-model migration. body=$body"
                 }
-                return node[0]["id"].asText()
+                return node[0]["_uuid_id"].asText()
             }
 
             // Create editor user
@@ -209,9 +208,10 @@ class Phase4AccessRequestTest : FunSpec({
                 adminPost("/rest/v1/external_groups", """{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"test-org/test-team-$ts","name":"test-team-$ts","requestable":false}""").bodyAsText()
             )
             testAssetId = assetBody[0]["id"].asText()
+            val testAssetUuid = assetBody[0]["_uuid_id"].asText()
 
             // Also insert a github_team_groups row required by the schema
-            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetId","org":"test-org","slug":"test-team-$ts"}""")
+            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetUuid","org":"test-org","slug":"test-team-$ts"}""")
 
             // Grant EDITOR on github tenant to editorUser (needed for setAssetRequestable)
             val editorGitHubGroupId = objectMapper.readTree(
@@ -311,12 +311,23 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
-                    """{ pendingAccessRequests(tenantName: "github") { id status requestedBy } }"""))
+                    """{ pendingAccessRequests(tenantName: "github") {
+                        id
+                        status
+                        requestedBy
+                        externalGroup { id }
+                        group { id }
+                    } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContainJsonKey "data.pendingAccessRequests"
             body shouldContain "PENDING"
+            val request = objectMapper.readTree(body)["data"]["pendingAccessRequests"]
+                .first { it["id"].asText() == accessRequestId }
+            request["externalGroup"]["id"].asText() shouldBe testAssetId
+            request["group"]["id"].asText() shouldBe java.util.Base64.getEncoder()
+                .encodeToString("Group:$testGroupId".toByteArray())
         }
     }
 

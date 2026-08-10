@@ -74,6 +74,8 @@ class OnboardingFlowE2ETest : FunSpec({
     }
 
     beforeSpec {
+        if (!e2eEnabled) return@beforeSpec
+
         playwright = Playwright.create()
         browser = playwright.chromium().launch()
 
@@ -108,15 +110,15 @@ class OnboardingFlowE2ETest : FunSpec({
 
             // Delete trigger-created blank person for new user
             val blankPersons = om.readTree(
-                http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&display_name=is.null&select=id") {
+                http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&display_name=is.null&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }.bodyAsText()
             )
             if (blankPersons.isArray) {
                 blankPersons.forEach { p ->
-                    val id = p["id"]?.asText() ?: return@forEach
-                    http.delete("$supabaseUrl/rest/v1/persons?id=eq.$id") {
+                    val id = p["_uuid_id"]?.asText() ?: return@forEach
+                    http.delete("$supabaseUrl/rest/v1/persons?_uuid_id=eq.$id") {
                         header("Authorization", "Bearer $supabaseServiceKey")
                         header("apikey", supabaseServiceKey)
                     }
@@ -126,6 +128,8 @@ class OnboardingFlowE2ETest : FunSpec({
     }
 
     afterSpec {
+        if (!e2eEnabled) return@afterSpec
+
         runBlocking {
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {

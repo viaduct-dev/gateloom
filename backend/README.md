@@ -122,33 +122,37 @@ backend/
 
 See [IMPLEMENTING_A_RESOURCE.md](../docs/IMPLEMENTING_A_RESOURCE.md) for a complete guide to adding new resources.
 
-## Schema Diff Spike (`./gradlew schemaDiff`)
+## Schema Model and Review Diff
 
-`backend/spike/schema-diff/` is a spike for generating migration SQL from the GraphQL schema
-using jOOQ's `Meta.migrateTo()` (see `SchemaDiffTask.kt`, `DesiredSchemaParser.kt`,
-`DesiredDdlRenderer.kt` under `buildSrc/`). It diffs a toy `@table`-annotated schema fixture
-against a scoped "before" migration file and writes review-only output to
-`build/schema-diff/review.sql` — it never touches `schema/migrations/core/` and is not wired
-into the normal build.
+`./gradlew hibernateSchemaSnapshot` builds a convention-based Hibernate model from Viaduct's
+assembled GraphQL schema and writes a Liquibase snapshot under `build/schema-diff/`.
 
-**Known limitation: it cannot detect renames.** `Meta.migrateTo()` compares two schema
-snapshots with no history between them, so a renamed table or column is indistinguishable from
-"one dropped, an unrelated one added" — jOOQ's own docs state this plainly: the algorithm
-"cannot detect renamings ... or object relocations between containers — only additions,
-removals, and property changes." This isn't a bug or a missing config flag (checked
-`MigrationConfiguration`'s options directly — none control rename detection); it's inherent to
-snapshot-diffing, and other schema-diff tools (Liquibase's `diff-changelog`, etc.) have the
-same limitation for the same reason.
+`./gradlew hibernateSchemaDiff` compares that model with local PostgreSQL and writes
+`build/schema-diff/hibernate-review.postgresql.sql`. It is explicit-only, scoped to the modeled
+tables, and never applies SQL or writes into `schema/migrations/core/`. Override the target with
+the `schemaDiffUrl`, `schemaDiffUser`, and `schemaDiffPassword` Gradle properties.
 
-This project has 18 real `RENAME COLUMN`/`RENAME TO` statements in its own migration history
-(e.g. `groups.id → groups._uuid_id` in `V20260703000000__encode_node_ids.sql`). Run against
-that kind of change, `migrateTo()` reports it as a drop-and-add pair — destructive, data-losing
-SQL that doesn't match what the real migration actually did. `SchemaDiffGoldenTest` has a test
-that reproduces this exact case against the real jOOQ interpreter.
+`./gradlew schemaGenerationIntegrationTest` starts local Supabase, generates fixture tables and
+relationships from GraphQL, enables default-deny RLS, and queries them through pg_graphql.
 
-**Practical implication:** treat this tool's output as a draft for a human to review, always —
-never auto-apply it, and specifically double-check any `drop table`/`drop column` in its output
-to confirm it's an intentional removal and not a rename or an incompletely-modeled
-desired-state table. If rename-safety becomes a real need, the fix is tracking intent
-explicitly (e.g. a `@renamedFrom("old_name")` directive) rather than trying to infer it from
-two snapshots after the fact.
+Snapshot diffing cannot reliably detect renames. Treat this output as a draft for human review,
+confirm every reported removal is intentional, and convert accepted changes into a normal
+Flyway migration. Never apply the generated Liquibase SQL directly.
+
+Foreign keys to Supabase `auth.users`, database defaults, unique constraints, and pg_graphql
+comments remain Flyway-owned because they are outside the generated local object model.
+Liquibase may report them, including spurious UUID defaults on relationship columns; those
+reports are review noise unless the GraphQL design explicitly changes.
+
+## Production Schema Upgrade Verification
+
+`./gradlew productionSchemaUpgradeIntegrationTest` is the deployment gate for schema conversion
+migrations. It refuses non-local JDBC URLs, creates a uniquely named disposable database, applies
+Flyway through `V20260730000000`, seeds linked production-shaped data, applies later migrations,
+and verifies data preservation, constraints, RLS helpers, post-upgrade writes, and pg_graphql.
+
+The migration directory must include the production baseline and the candidate migrations. To
+verify a branch that has not yet rebased onto `main`, set `MIGRATION_UPGRADE_MIGRATIONS_DIR` to a
+temporary directory containing the exact `origin/main` migrations plus the candidates. The test
+drops its database on completion unless `MIGRATION_UPGRADE_KEEP_DATABASE=true` is set for a
+review-only Hibernate diff.

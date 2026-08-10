@@ -19,9 +19,8 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
-import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 /**
@@ -47,18 +46,18 @@ class InviteUserTest : FunSpec({
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
-        SchemaScopeInfo("public",  setOf("public")),
-        SchemaScopeInfo("default", setOf("default", "public")),
-        SchemaScopeInfo("github",  setOf("default", "github", "public")),
-        SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("discord", setOf("default", "discord","public")),
-        SchemaScopeInfo("google",  setOf("default", "google", "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
-    ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
+        SchemaScopeInfo.Scoped("public", setOf("public")),
+        SchemaScopeInfo.Scoped("default", setOf("default", "public")),
+        SchemaScopeInfo.Scoped("github", setOf("default", "github", "public")),
+        SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
+        SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
+        SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
+    )
 
     val viaduct = ViaductBuilder()
-        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
-        .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
+        .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
+        .withScopedSchemas(scopes)
         .build()
 
     val koin = koinApplication {
@@ -147,16 +146,16 @@ class InviteUserTest : FunSpec({
                 serviceHeaders(this)
                 setBody("""{"display_name":"Pre Onboarded","email":"$preOnboardedEmail"}""")
             }
-            val personResp = http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$preAuthId&select=id") {
+            val personResp = http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$preAuthId&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
-            preOnboardedPersonId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+            preOnboardedPersonId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             // Give them an external identity so they count as already onboarded
             http.post("$supabaseUrl/rest/v1/external_identities") {
                 serviceHeaders(this)
-                setBody("""{"person_id":"$preOnboardedPersonId","provider":"github","external_user_id":"existinguser","external_username":"existinguser"}""")
+                setBody("""{"person_id":"$preOnboardedPersonId","provider":"github","external_user_id":"existinguser-$ts","external_username":"existinguser-$ts"}""")
             }
         }
     }
@@ -206,9 +205,22 @@ class InviteUserTest : FunSpec({
             }
             // Clean up persons by the timestamp-scoped test emails
             for (email in testEmails) {
-                http.delete("$supabaseUrl/rest/v1/persons?email=eq.$email") {
+                val personsResp = http.get("$supabaseUrl/rest/v1/persons?email=eq.$email&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
+                }
+                for (person in om.readTree(personsResp.bodyAsText())) {
+                    val personId = person["_uuid_id"].asText()
+                    for (table in listOf("onboarding_requests", "external_identities", "group_members")) {
+                        http.delete("$supabaseUrl/rest/v1/$table?person_id=eq.$personId") {
+                            header("Authorization", "Bearer $supabaseServiceKey")
+                            header("apikey", supabaseServiceKey)
+                        }
+                    }
+                    http.delete("$supabaseUrl/rest/v1/persons?_uuid_id=eq.$personId") {
+                        header("Authorization", "Bearer $supabaseServiceKey")
+                        header("apikey", supabaseServiceKey)
+                    }
                 }
             }
         }
@@ -299,7 +311,7 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $inviteeToken")
-                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { notificationEmail: \"$inviteeEmail\", githubUsername: \"newtestuser\", githubUserId: \"99999\" }) { onboardingRequest { id status submittedAt } userErrors { message code } } }"}""")
+                setBody("""{"query":"mutation { submitOnboardingIdentities(input: { notificationEmail: \"$inviteeEmail\", githubUsername: \"newtestuser-$ts\", githubUserId: \"github-id-$ts\" }) { onboardingRequest { id status submittedAt } userErrors { message code } } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
@@ -319,7 +331,7 @@ class InviteUserTest : FunSpec({
             val resp = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ pendingOnboardingRequests { id personId githubUsername status submittedAt } }"}""")
+                setBody("""{"query":"{ pendingOnboardingRequests { id person { id } githubUsername status submittedAt } }"}""")
             }
 
             resp.status shouldBe HttpStatusCode.OK
@@ -376,8 +388,8 @@ class InviteUserTest : FunSpec({
             val identities = om.readTree(identitiesResp.bodyAsText())
             identities.isArray shouldBe true
             identities.size() shouldBe 1
-            identities[0]["external_username"].asText() shouldBe "newtestuser"
-            identities[0]["external_user_id"].asText() shouldBe "99999"
+            identities[0]["external_username"].asText() shouldBe "newtestuser-$ts"
+            identities[0]["external_user_id"].asText() shouldBe "github-id-$ts"
         }
     }
 

@@ -1,3 +1,5 @@
+@file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
@@ -11,5 +13,5 @@ class GroupsQueryResolver(
     private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.Groups() {
     override suspend fun resolve(ctx: Context): GroupCollection =
-        subtreeClient.fetchGroups(ctx, ctx.selections())
+        subtreeClient.fetchGroups(ctx, ctx.ownedSelections())
 }

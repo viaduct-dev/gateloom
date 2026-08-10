@@ -164,9 +164,6 @@ export default function Dashboard() {
                       {unhealthyEntries.map((e) => (
                         <div key={e.id} className="rounded-lg bg-slate-900 px-3 py-2 text-xs">
                           <span className="text-slate-400">{e.groupName}</span>
-                          {e.lastError && (
-                            <p className="mt-0.5 text-orange-300/80 break-words">{e.lastError}</p>
-                          )}
                         </div>
                       ))}
                     </div>

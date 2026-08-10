@@ -18,5 +18,5 @@ internal fun com.example.services.TenantAssetEntity.toGrt(ctx: viaduct.api.conte
     TenantAsset.Builder(ctx)
         .id(ctx.globalIDFor(TenantAsset.Reflection, id))
         .tenantName(tenant_name)
-        .createdAt(created_at)
+        .createdAt(created_at.toGraphQLInstant())
         .build()

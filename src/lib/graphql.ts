@@ -429,7 +429,7 @@ export const GET_PERSON_EXTERNAL_IDENTITIES = `
   query GetPersonExternalIdentities($personId: ID!) {
     personExternalIdentities(personId: $personId) {
       id
-      personId
+      person { id }
       provider
       externalUserId
       externalUsername
@@ -540,7 +540,7 @@ export const GET_PENDING_IMPORT_REQUESTS = `
       requestedAt
       reviewedAt
       reviewerNote
-      resultGroupId
+      resultGroup { id }
       resultImported
       resultAlreadyMember
     }
@@ -837,7 +837,7 @@ export const GET_SYNC_JOB = `
   query GetSyncJob($id: ID!) {
     syncJob(id: $id) {
       id
-      externalGroupId
+      externalGroup { id }
       groupType
       action
       status
@@ -880,8 +880,8 @@ export const GET_PENDING_ACCESS_REQUESTS = `
     pendingAccessRequests(tenantName: $tenantName) {
       id
       tenantName
-      externalGroupId
-      groupId
+      externalGroup { id }
+      group { id }
       requestedPermission
       status
       requestedBy
