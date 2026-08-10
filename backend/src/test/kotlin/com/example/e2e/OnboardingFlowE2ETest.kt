@@ -94,9 +94,9 @@ class OnboardingFlowE2ETest : FunSpec({
             // Sign in as admin
             val tokenResp = http.post(apiUrl) {
                 contentType(ContentType.Application.Json)
-                setBody("""{"query":"mutation { signIn(input: { email: \"$adminEmail\", password: \"$testPassword\" }) { accessToken } }"}""")
+                setBody("""{"query":"mutation { signIn(input: { email: \"$adminEmail\", password: \"$testPassword\" }) { session { accessToken } } }"}""")
             }
-            adminToken = om.readTree(tokenResp.bodyAsText())["data"]["signIn"]["accessToken"].asText()
+            adminToken = om.readTree(tokenResp.bodyAsText())["data"]["signIn"]["session"]["accessToken"].asText()
             adminToken shouldNotBe null
 
             // Create the new user's auth account

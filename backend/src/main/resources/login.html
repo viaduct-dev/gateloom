@@ -160,21 +160,27 @@ async function signIn(e) {
       body: JSON.stringify({
         query: `mutation SignIn($email: String!, $password: String!) {
           signIn(input: { email: $email, password: $password }) {
-            accessToken
-            refreshToken
+            session {
+              accessToken
+              refreshToken
+            }
+            userErrors {
+              message
+            }
           }
         }`,
         variables: { email, password }
       })
     });
     const body = await res.json();
-    const data = body.data?.signIn;
-    if (!data) {
-      const msg = body.errors?.[0]?.message ?? 'Sign in failed';
+    const payload = body.data?.signIn;
+    const session = payload?.session;
+    if (!session) {
+      const msg = body.errors?.[0]?.message ?? payload?.userErrors?.[0]?.message ?? 'Sign in failed';
       throw new Error(msg.replace(/^.*Authentication failed: /, '').replace(/\{.*\}/, '').trim());
     }
-    localStorage.setItem('viaaccess_token', data.accessToken);
-    localStorage.setItem('viaaccess_refresh_token', data.refreshToken);
+    localStorage.setItem('viaaccess_token', session.accessToken);
+    localStorage.setItem('viaaccess_refresh_token', session.refreshToken);
     window.location.href = '/graphiql';
   } catch (err) {
     errorEl.textContent = err.message;

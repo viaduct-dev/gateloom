@@ -2,7 +2,7 @@ import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
-import { executeGraphQL, GET_APP_SHELL, PermissionError } from "@/lib/graphql";
+import { executeGraphQL, GET_APP_SHELL, GET_EXTERNAL_GROUPS_PAGE, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
@@ -39,6 +39,7 @@ export default function AppShell() {
     googleWorkspaces?: Array<{ memberships: Array<{ syncStatus: string }> }>;
   }>({
     queryKey: ["externalGroupsPage"],
+    queryFn: () => executeGraphQL(GET_EXTERNAL_GROUPS_PAGE),
     enabled: false,
   });
 
