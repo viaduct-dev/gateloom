@@ -76,7 +76,7 @@ fun main() {
     val cracInjector = DelegatingTenantCodeInjector()
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"), com.example.resolvers.generatedCrudModule)
+        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"))
     }.koin
 
     // Eagerly resolve all singletons to force class loading and object creation
@@ -117,10 +117,7 @@ fun main() {
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped(
-            "admin",
-            setOf("default", "github", "asana", "discord", "google", "admin", "public"),
-        ),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaAccessService = koin.get<ViaAccessService>()

@@ -51,8 +51,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
 
     // Database (lazy DataSource — credentials read after CRaC restore)
     single { DatabaseConfig() }
-    // DSLContext is a factory: each call creates a new context backed by the shared pool
-    factory { get<DatabaseConfig>().dslContext() }
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
@@ -181,6 +179,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::RejectAccessRequestResolver)
     singleOf(::CancelAccessRequestResolver)
     singleOf(::SetAssetRequestableResolver)
+    singleOf(::AccessRequestExternalGroupResolver)
+    singleOf(::AccessRequestGroupResolver)
 
     // Resolvers - Tenant permission check & import requests
     singleOf(::HasTenantPermissionResolver)
@@ -188,6 +188,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::SubmitImportRequestResolver)
     singleOf(::ApproveImportRequestResolver)
     singleOf(::RejectImportRequestResolver)
+    singleOf(::ImportRequestResultGroupResolver)
 
     // Resolvers - Person management
     singleOf(::CreatePersonResolver)
@@ -239,4 +240,5 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     factoryOf(::MyOnboardingRequestResolver)
     factoryOf(::ApproveOnboardingRequestResolver)
     factoryOf(::RejectOnboardingRequestResolver)
+    singleOf(::OnboardingRequestPersonResolver)
 }

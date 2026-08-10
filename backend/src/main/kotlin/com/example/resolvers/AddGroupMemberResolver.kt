@@ -34,13 +34,13 @@ class AddGroupMemberResolver(
             val personEntity = ctx.authenticatedClient.getPersonById(personId)
             val personGrt = personEntity?.toGrt(ctx) ?: Person.Builder(ctx)
                 .id(ctx.globalIDFor(Person.Reflection, personId))
-                .createdAt("")
+                .createdAt(java.time.Instant.EPOCH)
                 .build()
 
             groupMember = viaduct.api.grts.GroupMember.Builder(ctx)
                 .id(memberEntity.id)
                 .person(personGrt)
-                .joinedAt(memberEntity.joined_at)
+                .joinedAt(memberEntity.joined_at.toGraphQLInstant())
                 .build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))

@@ -8,28 +8,15 @@ status transition commits, re-calling approveAccessRequest replays them.
 type AccessRequest implements Node @scope(to: ["default"]) {
   id: ID!
   tenantName: String!
-  externalGroupId: String!
-  groupId: String!
+  externalGroup: ExternalGroup! @resolver
+  group: Group! @resolver
   requestedPermission: String!
   status: AccessRequestStatus!
-  requestedBy: String!
-  reviewedBy: String
-  requestedAt: String!
-  reviewedAt: String
+  requestedBy: ID!
+  reviewedBy: ID
+  requestedAt: DateTime!
+  reviewedAt: DateTime
   reviewerNote: String
-}
-
-"""
-A discoverable external group that a REQUESTER can ask for access to.
-Deliberately does not expose membership state, group grants, or sync health.
-"""
-type RequestableAsset @scope(to: ["default"]) {
-  id: ID!
-  tenantName: String!
-  groupType: String!
-  name: String!
-  externalId: String!
-  availablePermissions: [String!]!
 }
 
 enum AccessRequestStatus @scope(to: ["default"]) {
@@ -40,7 +27,7 @@ enum AccessRequestStatus @scope(to: ["default"]) {
 }
 
 input RequestGroupAccessInput @scope(to: ["default"]) {
-  assetId: ID!
+  assetId: ID! @idOf(type: "ExternalGroup")
   groupId: ID! @idOf(type: "Group")
   requestedPermission: String!
 }

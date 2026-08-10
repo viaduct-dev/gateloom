@@ -63,11 +63,11 @@ class GroupsWorkingTest : FunSpec({
                 builder.contentType(ContentType.Application.Json)
             }
             // Look up the person created by the auto-trigger
-            val personBody = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
+            val personBody = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceRoleKey")
                 header("apikey", supabaseServiceRoleKey)
             }.bodyAsText()
-            val personId = om.readTree(personBody)[0]["id"].asText()
+            val personId = om.readTree(personBody)[0]["_uuid_id"].asText()
 
             // Create a bootstrap group owned by this user, then grant EDITOR
             val groupId = om.readTree(adminHttp.post("$supabaseUrl/rest/v1/groups") {

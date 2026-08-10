@@ -11,7 +11,10 @@ mockk-jvm = "1.13.3"
 supabase = "3.2.5"
 ktor = "3.2.0"
 java-jwt = "4.4.0"
-jooq = "3.19.18"
+liquibase = "5.0.3"
+liquibaseHibernate = "5.0.3"
+hibernate = "7.3.4.Final"
+picocli = "4.7.7"
 flyway = "11.8.2"
 hikari = "6.3.0"
 postgresql = "42.7.5"
@@ -45,7 +48,10 @@ supabase-postgrest-kt = { group = "io.github.jan-tennert.supabase", name = "post
 supabase-auth-kt = { group = "io.github.jan-tennert.supabase", name = "gotrue-kt", version.ref = "supabase" }
 ktor-client-cio = { group = "io.ktor", name = "ktor-client-cio", version.ref = "ktor" }
 java-jwt = { group = "com.auth0", name = "java-jwt", version.ref = "java-jwt" }
-jooq = { group = "org.jooq", name = "jooq", version.ref = "jooq" }
+liquibase-core = { group = "org.liquibase", name = "liquibase-core", version.ref = "liquibase" }
+liquibase-hibernate = { group = "org.liquibase.ext", name = "liquibase-hibernate7", version.ref = "liquibaseHibernate" }
+hibernate-core = { group = "org.hibernate.orm", name = "hibernate-core", version.ref = "hibernate" }
+picocli = { group = "info.picocli", name = "picocli", version.ref = "picocli" }
 flyway-core = { group = "org.flywaydb", name = "flyway-core", version.ref = "flyway" }
 flyway-database-postgresql = { group = "org.flywaydb", name = "flyway-database-postgresql", version.ref = "flyway" }
 hikaricp = { group = "com.zaxxer", name = "HikariCP", version.ref = "hikari" }
