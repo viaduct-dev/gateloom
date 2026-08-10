@@ -8,13 +8,13 @@ type Group implements Node @scope(to: ["default"]) @subtree {
   name: String!
   description: String
   """Audit metadata only — carries no permission weight."""
-  createdBy: String!
+  createdBy: ID!
   status: GroupStatus!
   members: GroupMemberCollection!
   """External groups this group grants access to."""
   externalAccesses: ExternalGroupAccessCollection!
-  createdAt: String!
-  updatedAt: String!
+  createdAt: DateTime!
+  updatedAt: DateTime!
 }
 
 type GroupCollection @scope(to: ["default"]) @subtree {
@@ -43,18 +43,18 @@ type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree {
   externalGroup: ExternalGroup!
   permission: String!
   syncStatus: PolicySyncStatus!
-  createdAt: String!
+  createdAt: DateTime!
 }
 
 """A registered external group managed by a provider integration."""
-type ExternalGroup implements Node @scope(to: ["default"]) {
+type ExternalGroup implements Node @scope(to: ["default"]) @subtree {
   id: ID!
   groupType: String!
   tenantName: String!
   externalId: String!
   name: String!
   requestable: Boolean!
-  createdAt: String!
+  createdAt: DateTime!
 }
 
 enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
@@ -67,7 +67,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
 type GroupMember @scope(to: ["default"]) @subtree {
   id: ID!
   person: Person!
-  joinedAt: String!
+  joinedAt: DateTime!
 }
 
 input CreateGroupInput @scope(to: ["default"]) {

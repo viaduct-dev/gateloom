@@ -64,7 +64,7 @@ class AdminGroupVisibilityTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
@@ -160,14 +160,14 @@ class AdminGroupVisibilityTest : FunSpec({
                 }
                 if (insertResp.status.value == 201) {
                     val node = om.readTree(insertResp.bodyAsText())
-                    return if (node.isArray) node[0]["id"].asText() else node["id"].asText()
+                    return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
                 // On conflict (409) fetch the existing record
-                val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=id") {
+                val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                return om.readTree(fetchResp.bodyAsText())[0]["id"].asText()
+                return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
             }
 
             adminPersonId = getOrCreatePerson(adminUserId, "Admin Test $ts")

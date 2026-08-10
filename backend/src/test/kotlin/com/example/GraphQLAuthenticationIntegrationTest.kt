@@ -59,7 +59,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
@@ -180,11 +180,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
+                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                val personId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+                val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Create a bootstrap group for this test user
                 val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {

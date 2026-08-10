@@ -5,8 +5,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ExternalGroupEntity(
-    @SerialName("id") val databaseId: String,
-    @SerialName("_uuid_id") val uuidId: String? = null,
+    @SerialName("_uuid_id") val id: String,
     val group_type: String,
     val tenant_name: String,
     val external_id: String,
@@ -135,8 +134,10 @@ data class GitHubOrgMembershipEntity(
 
 @Serializable
 data class SyncJobEntity(
-    @SerialName("id") val databaseId: String,
-    @SerialName("_uuid_id") val uuidId: String? = null,
+    // After the viaaccess_root_subtrees migration, sync_jobs' PK is _uuid_id (UUID);
+    // id is a GENERATED TEXT column holding the encoded GlobalID. Map _uuid_id -> id so
+    // call sites that pass id to globalIDFor() or use it as a UUID filter key are unaffected.
+    @SerialName("_uuid_id") val id: String,
     val external_group_id: String,
     val group_type: String,
     val tenant_name: String,
@@ -154,8 +155,9 @@ data class SyncJobEntity(
 
 @Serializable
 data class PersonEntity(
-    @SerialName("id") val databaseId: String,
-    @SerialName("_uuid_id") val uuidId: String? = null,
+    // Same _uuid_id -> id remap as SyncJobEntity/CheckboxGroupEntity, added by the same
+    // migration for persons.
+    @SerialName("_uuid_id") val id: String,
     val display_name: String? = null,
     val email: String? = null,
     val auth_user_id: String? = null,
@@ -166,16 +168,16 @@ data class PersonEntity(
 
 @Serializable
 data class ExternalIdentityEntity(
-    @SerialName("id") val databaseId: String,
-    @SerialName("_uuid_id") val uuidId: String? = null,
+    // Same _uuid_id -> id remap as SyncJobEntity/CheckboxGroupEntity, added by the same
+    // migration for external_identities.
+    @SerialName("_uuid_id") val id: String,
     val person_id: String,
     val provider: String,
     val external_user_id: String,
     val external_username: String,
-    val verified_at: String? = null
-) {
-    val id: String get() = uuidId ?: databaseId
-}
+    val verified_at: String? = null,
+    val created_at: String,
+)
 
 @Serializable
 data class AccessRequestEntity(
@@ -239,5 +241,6 @@ data class OnboardingRequestEntity(
     val reviewed_by: String? = null,
     val reviewed_at: String? = null,
     val reviewer_note: String? = null,
-    val created_at: String
+    val created_at: String,
+    val requires_approval: Boolean,
 )

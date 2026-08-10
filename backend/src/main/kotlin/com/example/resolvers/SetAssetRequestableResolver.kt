@@ -14,7 +14,7 @@ class SetAssetRequestableResolver(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            val assetId = ctx.arguments.assetId
+            val assetId = ctx.arguments.assetId.internalID
             val requestable = ctx.arguments.requestable
 
             val group = ctx.authenticatedClient.getExternalGroupById(assetId)

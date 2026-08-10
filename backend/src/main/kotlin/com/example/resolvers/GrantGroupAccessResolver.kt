@@ -24,7 +24,7 @@ class GrantGroupAccessResolver(
             val syncJobs = mutableListOf<SyncJob>()
 
             for (grant in ctx.arguments.grants) {
-                val assetId = grant.assetId
+                val assetId = grant.assetId.internalID
                 val permission = grant.permission
 
                 val externalGroup = client.getExternalGroupById(assetId)

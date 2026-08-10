@@ -26,9 +26,8 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
-import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 /**
@@ -40,8 +39,7 @@ import viaduct.service.ViaductBuilder
  *
  * What these tests cover:
  *  - Fragment spread structure: forwarded query uses `{ ...Main }` syntax
- *  - __typename exclusion: Viaduct injects __typename internally but it must not appear in
- *    the fragment sent upstream
+ *  - Empty projection handling: a synthetic __typename does not trigger an upstream fetch
  *  - Field selection precision: only the fields present in the client query are forwarded
  *  - groupById variable forwarding: the UUID is passed as a `$id` variable, not inline
  *  - Subtree error propagation: an upstream `errors` response surfaces as a GraphQL error
@@ -59,18 +57,18 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
-        SchemaScopeInfo("public",  setOf("public")),
-        SchemaScopeInfo("default", setOf("default", "public")),
-        SchemaScopeInfo("github",  setOf("default", "github", "public")),
-        SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("discord", setOf("default", "discord", "public")),
-        SchemaScopeInfo("google",  setOf("default", "google", "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public")),
-    ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
+        SchemaScopeInfo.Scoped("public", setOf("public")),
+        SchemaScopeInfo.Scoped("default", setOf("default", "public")),
+        SchemaScopeInfo.Scoped("github", setOf("default", "github", "public")),
+        SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
+        SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
+        SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+    )
 
     val viaduct = ViaductBuilder()
-        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
-        .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
+        .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
+        .withScopedSchemas(scopes)
         .build()
 
     val koin = koinApplication {
@@ -104,11 +102,11 @@ class SubtreeClientIntegrationTest : FunSpec({
             accessToken shouldNotBe null
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
-            val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
+            val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
-            val personId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+            val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
                 header("Authorization", "Bearer $supabaseServiceKey")
@@ -195,24 +193,24 @@ class SubtreeClientIntegrationTest : FunSpec({
         query shouldContain "fragment Main on"
     }
 
-    // ── __typename exclusion ────────────────────────────────────────────────────
+    // ── Empty projection handling ────────────────────────────────────────────────
 
-    test("__typename is not forwarded upstream") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+    test("__typename-only owned fragment resolves without fetching the subtree") {
         subtreeUpstream.resetRequests()
 
         testWithApp {
-            client.post("/graphql") {
+            val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
-                setBody("""{"query":"{ groups { nodes { id name } } }"}""")
+                setBody("""{"query":"{ groups { __typename } }"}""")
             }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["groups"]["__typename"].asText() shouldBe "GroupCollection"
         }
 
         val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests shouldHaveSize 1
-        val query = om.readTree(requests[0].bodyAsString)["query"].asText()
-        query shouldNotContain "__typename"
+        requests shouldHaveSize 0
     }
 
     // ── Field selection precision ───────────────────────────────────────────────

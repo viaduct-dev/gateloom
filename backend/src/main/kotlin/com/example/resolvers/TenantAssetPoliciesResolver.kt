@@ -23,5 +23,5 @@ internal fun TenantAssetPolicyEntity.toGrt(ctx: viaduct.api.context.ExecutionCon
     TenantAssetPolicy.Builder(ctx)
         .id(ctx.globalIDFor(TenantAssetPolicy.Reflection, id))
         .permission(TenantPermission.valueOf(permission))
-        .createdAt(created_at)
+        .createdAt(created_at.toGraphQLInstant())
         .build()

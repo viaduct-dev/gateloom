@@ -3,15 +3,12 @@ package com.example
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import org.flywaydb.core.Flyway
-import org.jooq.DSLContext
-import org.jooq.SQLDialect
-import org.jooq.impl.DSL
 import javax.sql.DataSource
 
 private val logger = org.slf4j.LoggerFactory.getLogger("DatabaseConfig")
 
 /**
- * Holds the JDBC DataSource and provides a jOOQ DSLContext.
+ * Holds the JDBC DataSource used by Flyway.
  *
  * The DataSource is initialized lazily so that credentials are read from env
  * vars at first use (after CRaC restore), not at Koin module load time (during
@@ -23,8 +20,6 @@ private val logger = org.slf4j.LoggerFactory.getLogger("DatabaseConfig")
 class DatabaseConfig {
 
     val dataSource: DataSource by lazy { buildDataSource() }
-
-    fun dslContext(): DSLContext = DSL.using(dataSource, SQLDialect.POSTGRES)
 
     fun migrate() {
         val result = Flyway.configure()

@@ -1,4 +1,4 @@
-@file:OptIn(viaduct.apiannotations.InternalApi::class, viaduct.apiannotations.ExperimentalApi::class)
+@file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
 
 package com.example.subtree
 
@@ -18,25 +18,27 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import com.example.resolvers.graphQLContext
 import graphql.language.AstPrinter
 import graphql.language.AstTransformer
-import graphql.language.Document
 import graphql.language.Field
 import graphql.language.FragmentDefinition
 import graphql.language.InlineFragment
 import graphql.language.NodeVisitorStub
 import graphql.language.SelectionSet as AstSelectionSet
 import graphql.language.TypeName
+import graphql.parser.Parser as GraphQLParser
 import graphql.util.TraversalControl
 import graphql.util.TraverserContext
 import graphql.util.TreeTransformerUtil
 import viaduct.api.context.ExecutionContext
-import viaduct.api.internal.InternalSelectionSet
 import viaduct.api.mapping.GRTDomain
 import viaduct.api.mapping.JsonDomain
+import viaduct.api.select.OutputSelectionFragment
 import viaduct.api.select.SelectionSet
 import viaduct.api.types.CompositeOutput
+import viaduct.apiannotations.InternalApi
 
 class SubtreeClient(
     private val httpClient: HttpClient,
@@ -49,15 +51,58 @@ class SubtreeClient(
     suspend fun <T : CompositeOutput> fetch(
         ctx: ExecutionContext,
         subtree: Subtree,
-        selections: SelectionSet<T>,
+        fragment: OutputSelectionFragment<T>,
     ): T {
-        val fragment = (selections as InternalSelectionSet).engineSelectionSet.toFragment()
-        val fragmentDoc = fragment.parsedDocument
-            .stripTypename()
+        if (fragment.isEmpty()) {
+            return buildJsonObject {
+                put("__typename", fragment.type.name)
+            }.toGRT(ctx, fragment)
+        }
+        val fragmentDoc = AstPrinter.printAstCompact(GraphQLParser.parse(fragment.document))
             .collectionTypesToConnectionTypes()
             .nodesToEdges()
         val response = fetchJson(ctx, subtree.root, fragmentDoc)
-        return response.edgesToNodes().jsonObject.toGRT(ctx, selections)
+        return response.edgesToNodes().jsonObject.toGRT(ctx, fragment)
+    }
+
+    /**
+     * Like [fetch], but for GraphQL fields whose Viaduct return type is a bare `[T!]!` list
+     * rather than a `Collection` wrapper type (e.g. `persons: [Person!]!`, unlike
+     * `groups: GroupCollection!`). Since there's no wrapper type, [fragment] is typed by
+     * the element type `T` directly — its Main fragment's type condition is already `T`'s
+     * pg_graphql type name, so (unlike [fetch]) no Collection->Connection rewrite is needed.
+     * Every element's flat node JSON is mapped individually through the same
+     * `OutputSelectionFragment<T>`.
+     */
+    suspend fun <T : CompositeOutput> fetchList(
+        ctx: ExecutionContext,
+        subtree: Subtree,
+        fragment: OutputSelectionFragment<T>,
+    ): List<T> {
+        val fragmentDoc = AstPrinter.printAstCompact(GraphQLParser.parse(fragment.document))
+            .nodesToEdges()
+        val nodes = fetchJsonEdges(ctx, subtree.root, fragmentDoc)
+        return nodes.map { it.toGRT(ctx, fragment) }
+    }
+
+    private suspend fun postSubtreeQuery(
+        ctx: ExecutionContext,
+        root: SubtreeRoot,
+        queryText: String,
+    ): JsonObject {
+        val response = httpClient.post(endpoint) {
+            header("Authorization", "Bearer ${ctx.graphQLContext.accessToken}")
+            apiKey?.let { header("apikey", it) }
+            contentType(ContentType.Application.Json)
+            setBody(json.encodeToString(GraphQLRequest.serializer(), GraphQLRequest(
+                query = queryText,
+                variables = root.variables,
+            )))
+        }
+        val envelope = json.parseToJsonElement(response.bodyAsText()).jsonObject
+        envelope["errors"]?.let { error("Subtree fetch failed: $it") }
+        return envelope["data"]?.jsonObject?.get(root.responseKey)?.jsonObject
+            ?: error("Subtree response did not include '${root.responseKey}'")
     }
 
     private suspend fun fetchJson(
@@ -75,24 +120,29 @@ class SubtreeClient(
             "${root.field}${root.arguments} { ...Main } }"
         }
         val queryText = "query ViaductSubtree$variableDefinitions { $rootSelection $fragmentDoc"
-        val response = httpClient.post(endpoint) {
-            header("Authorization", "Bearer ${ctx.graphQLContext.accessToken}")
-            apiKey?.let { header("apikey", it) }
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(GraphQLRequest.serializer(), GraphQLRequest(
-                query = queryText,
-                variables = root.variables,
-            )))
-        }
-        val envelope = json.parseToJsonElement(response.bodyAsText()).jsonObject
-        envelope["errors"]?.let { error("Subtree fetch failed: $it") }
-        val data = envelope["data"]?.jsonObject?.get(root.responseKey)
-            ?: error("Subtree response did not include '${root.responseKey}'")
-        if (!root.singleViaFilteredCollection) return data.jsonObject
-        val edges = data.jsonObject["edges"]?.jsonArray
+        val data = postSubtreeQuery(ctx, root, queryText)
+        if (!root.singleViaFilteredCollection) return data
+        val edges = data["edges"]?.jsonArray
             ?: error("Subtree response for '${root.responseKey}' did not include 'edges'")
         return edges.firstOrNull()?.jsonObject?.get("node")?.jsonObject
             ?: error("Subtree response for '${root.responseKey}' matched no rows")
+    }
+
+    /** Fetches every `edges[].node` from a Connection, for [fetchList]'s bare-list case. */
+    private suspend fun fetchJsonEdges(
+        ctx: ExecutionContext,
+        root: SubtreeRoot,
+        fragmentDoc: String,
+    ): List<JsonObject> {
+        val variableDefinitions = root.variableDefinitions.takeIf { it.isNotBlank() }?.let { "($it)" }.orEmpty()
+        val queryText = "query ViaductSubtree$variableDefinitions { ${root.field}${root.arguments} { edges { node { ...Main } } } } $fragmentDoc"
+        val data = postSubtreeQuery(ctx, root, queryText)
+        val edges = data["edges"]?.jsonArray
+            ?: error("Subtree response for '${root.responseKey}' did not include 'edges'")
+        return edges.map { edge ->
+            edge.jsonObject["node"]?.jsonObject
+                ?: error("Subtree response for '${root.responseKey}' had an edge with no 'node'")
+        }
     }
 }
 
@@ -115,18 +165,11 @@ data class SubtreeRoot(
 data class Subtree(val root: SubtreeRoot)
 
 @Suppress("UNCHECKED_CAST")
+@OptIn(InternalApi::class)
 private fun <T : CompositeOutput> JsonObject.toGRT(ctx: ExecutionContext, selections: SelectionSet<T>): T {
     val jsonString = Json.encodeToString(JsonElement.serializer(), this)
     return JsonDomain.forSelectionSet(ctx, selections).mapperTo(GRTDomain.forSelectionSet(ctx, selections))(jsonString) as T
 }
-
-private val stripTypenameVisitor = object : NodeVisitorStub() {
-    override fun visitField(node: Field, context: TraverserContext<graphql.language.Node<*>>): TraversalControl =
-        if (node.name == "__typename") TreeTransformerUtil.deleteNode(context) else super.visitField(node, context)
-}
-
-private fun Document.stripTypename(): String =
-    AstPrinter.printAstCompact(AstTransformer().transform(this, stripTypenameVisitor))
 
 /**
  * pg_graphql only exposes Relay-style connections (`{ edges { node { ... } } }`) — there's no
@@ -163,16 +206,16 @@ private fun String.nodesToEdges(): String =
  */
 private val collectionToConnectionVisitor = object : NodeVisitorStub() {
     override fun visitFragmentDefinition(node: FragmentDefinition, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {
-        val typeCondition = node.typeCondition
-        val name = typeCondition?.name
-        if (typeCondition == null || name == null || !name.endsWith("Collection")) return super.visitFragmentDefinition(node, context)
+        val typeCondition = node.typeCondition ?: return super.visitFragmentDefinition(node, context)
+        val name = typeCondition.name ?: return super.visitFragmentDefinition(node, context)
+        if (!name.endsWith("Collection")) return super.visitFragmentDefinition(node, context)
         return TreeTransformerUtil.changeNode(context, node.transform { it.typeCondition(TypeName(connectionTypeName(name))) })
     }
 
     override fun visitInlineFragment(node: InlineFragment, context: TraverserContext<graphql.language.Node<*>>): TraversalControl {
-        val typeCondition = node.typeCondition
-        val name = typeCondition?.name
-        if (typeCondition == null || name == null || !name.endsWith("Collection")) return super.visitInlineFragment(node, context)
+        val typeCondition = node.typeCondition ?: return super.visitInlineFragment(node, context)
+        val name = typeCondition.name ?: return super.visitInlineFragment(node, context)
+        if (!name.endsWith("Collection")) return super.visitInlineFragment(node, context)
         return TreeTransformerUtil.changeNode(context, node.transform { it.typeCondition(TypeName(connectionTypeName(name))) })
     }
 }
