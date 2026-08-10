@@ -112,7 +112,7 @@ val migrateLocal by tasks.registering(JavaExec::class) {
     // Never inherit a production DATABASE_URL into the local mise workflow.
     environment(
         "DATABASE_URL",
-        "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
+        "postgresql://postgres:postgres@127.0.0.1:54322/postgres?sslmode=disable",
     )
 }
 
