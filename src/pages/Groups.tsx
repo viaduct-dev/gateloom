@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import {
   executeGraphQL,
+  type NodeCollection,
   GET_GROUPS_WITH_SUMMARY,
   GET_PERSONS,
   CREATE_GROUP_VIAACCESS,
@@ -39,6 +40,18 @@ interface AccessSummaryEntry {
   syncStatus: string;
 }
 
+interface ExternalGroupAccessResponse {
+  id: string;
+  externalGroup: {
+    id: string;
+    groupType: string;
+    name: string;
+    externalId: string;
+  };
+  permission: string;
+  syncStatus: string;
+}
+
 interface Group {
   id: string;
   name: string;
@@ -47,6 +60,11 @@ interface Group {
   createdAt: string;
   members: GroupMember[];
   accessSummary: AccessSummaryEntry[];
+}
+
+interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
+  members: NodeCollection<GroupMember>;
+  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
 }
 
 interface Person {
@@ -103,7 +121,7 @@ export default function Groups() {
 
   const { data: groupsData, isLoading } = useQuery({
     queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: Group[] }>(GET_GROUPS_WITH_SUMMARY),
+    queryFn: () => executeGraphQL<{ groups: NodeCollection<GroupResponse> }>(GET_GROUPS_WITH_SUMMARY),
   });
 
   const { data: personsData } = useQuery({
@@ -280,7 +298,19 @@ export default function Groups() {
     onError: (err) => console.error("updateGroup error:", err),
   });
 
-  const groups = groupsData?.groups ?? [];
+  const groups = (groupsData?.groups.nodes ?? []).map((group) => ({
+    ...group,
+    members: group.members.nodes,
+    accessSummary: group.externalAccesses.nodes.map((access) => ({
+      id: access.id,
+      externalGroupId: access.externalGroup.id,
+      groupType: access.externalGroup.groupType,
+      groupName: access.externalGroup.name,
+      externalId: access.externalGroup.externalId,
+      permission: access.permission,
+      syncStatus: access.syncStatus,
+    })),
+  }));
   const persons = personsData?.persons ?? [];
   const githubTeams = githubTeamsData?.githubTeams ?? [];
   const githubOrgs = githubOrgsData?.githubOrgs ?? [];

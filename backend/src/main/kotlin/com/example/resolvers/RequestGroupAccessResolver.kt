@@ -18,7 +18,7 @@ class RequestGroupAccessResolver(
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
-            val assetId = input.assetId
+            val assetId = input.assetId.internalID
             val groupId = input.groupId.internalID
 
             val externalGroup = ctx.authenticatedClient.getExternalGroupById(assetId)

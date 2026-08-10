@@ -32,10 +32,8 @@ class GrantTenantAccessResolver(
             )
             tenantAssetPolicy = viaduct.api.grts.TenantAssetPolicy.Builder(ctx)
                 .id(ctx.globalIDFor(viaduct.api.grts.TenantAssetPolicy.Reflection, entity.id))
-                .tenantAssetId(entity.tenant_asset_id)
-                .groupId(entity.group_id)
                 .permission(TenantPermission.valueOf(entity.permission))
-                .createdAt(entity.created_at)
+                .createdAt(entity.created_at.toGraphQLInstant())
                 .build()
             return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).tenantAssetPolicy(tenantAssetPolicy).build()
         } catch (e: Exception) {

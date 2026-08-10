@@ -3,10 +3,10 @@ plugins {
 }
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
 dependencies {
-    implementation("com.graphql-java:graphql-java:26.0")
-    implementation("org.antlr:ST4:4.3.1")
+    implementation("com.airbnb.viaduct:buildtime:1.2.0-SNAPSHOT")
 }

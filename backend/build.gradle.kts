@@ -1,5 +1,6 @@
 import java.io.ByteArrayOutputStream
-import com.example.crud.GenerateSchemaCrudTask
+import com.example.schema.GenerateHibernateSchemaModelTask
+import com.example.schema.ValidatePgGraphqlSubtreesTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
@@ -8,14 +9,6 @@ plugins {
     alias(libs.plugins.viaduct.module)
     kotlin("plugin.serialization") version "2.1.0"
     application
-}
-
-viaductApplication {
-    modulePackagePrefix.set("com.example")
-}
-
-viaductModule {
-    modulePackageSuffix.set("resolvers")
 }
 
 dependencies {
@@ -70,8 +63,7 @@ dependencies {
     implementation("com.pulumi:pulumi:1.13.2")
     implementation("com.pulumi:github:6.7.2")
 
-    // jOOQ, Flyway, HikariCP, PostgreSQL JDBC
-    implementation(libs.jooq)
+    // Flyway, HikariCP, PostgreSQL JDBC
     implementation(libs.flyway.core)
     implementation(libs.flyway.database.postgresql)
     implementation(libs.hikaricp)
@@ -86,6 +78,9 @@ dependencies {
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
 
+    // buildSrc classes available in tests (e.g. SchemaParser)
+    testImplementation(files("buildSrc/build/libs/buildSrc.jar"))
+
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
@@ -96,6 +91,7 @@ dependencies {
     testImplementation(libs.kotest.runner.junit)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.assertions.json)
+    testImplementation(libs.hibernate.core)
 }
 
 application {
@@ -151,9 +147,10 @@ val startSupabase by tasks.registering(Exec::class) {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    dependsOn(startSupabase)
+    if (name !in setOf("hibernateSchemaModelTest", "productionSchemaUpgradeIntegrationTest")) {
+        dependsOn(startSupabase)
+    }
     exclude("**/examples/**")
-    useJUnitPlatform()
     // e2e.tests.enabled not set — E2E tests will skip themselves
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
@@ -223,14 +220,168 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-// ── Schema-driven CRUD generator ─────────────────────────────────────────────
-val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
-    schemaDir.set(file("src/main/viaduct/schema"))
-    outputDir.set(layout.buildDirectory.dir("generated/crud"))
-    basePackage.set("com.example.resolvers")
+// ── Convention-first Hibernate schema model spike ────────────────────────────
+// This is intentionally separate from main/runtime. It proves that the assembled
+// ViaductSchema can produce plain entities plus generated JPA mapping metadata.
+val hibernateSchemaModel = sourceSets.create("hibernateSchemaModel") {
+    kotlin.srcDir(layout.buildDirectory.dir("generated/hibernate-schema-model/kotlin"))
+    resources.srcDir(layout.buildDirectory.dir("generated/hibernate-schema-model/resources"))
 }
 
-// Add the generated sources to the main source set so they compile with the app.
-sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
-tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
-tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }
+val liquibaseHibernate by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+dependencies {
+    liquibaseHibernate(libs.liquibase.core)
+    liquibaseHibernate(libs.liquibase.hibernate)
+    liquibaseHibernate(libs.picocli)
+    liquibaseHibernate(libs.postgresql.jdbc)
+}
+
+val validatePgGraphqlSubtrees =
+    tasks.register<ValidatePgGraphqlSubtreesTask>("validatePgGraphqlSubtrees") {
+        dependsOn("assembleViaductCentralSchema")
+        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+    }
+
+tasks.named("compileKotlin") {
+    dependsOn(validatePgGraphqlSubtrees)
+}
+
+val generateHibernateSchemaModel =
+    tasks.register<GenerateHibernateSchemaModelTask>("generateHibernateSchemaModel") {
+        dependsOn("assembleViaductCentralSchema")
+        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+        outputDirectory.set(layout.buildDirectory.dir("generated/hibernate-schema-model"))
+        packageName.set("com.example.schema.model")
+    }
+
+val generateSchemaGenerationTestModel =
+    tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
+        dependsOn("assembleViaductCentralSchema")
+        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+        outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
+        packageName.set("com.example.schema.fixture")
+    }
+
+sourceSets["test"].kotlin.srcDir(
+    layout.buildDirectory.dir("generated/schema-generation-test-model/kotlin")
+)
+sourceSets["test"].resources.srcDir(
+    layout.buildDirectory.dir("generated/schema-generation-test-model/resources")
+)
+tasks.named("compileTestKotlin") {
+    dependsOn(generateSchemaGenerationTestModel)
+}
+tasks.matching { it.name == "kspTestKotlin" }.configureEach {
+    dependsOn(generateSchemaGenerationTestModel)
+}
+tasks.named("processTestResources") {
+    dependsOn(generateSchemaGenerationTestModel)
+}
+
+tasks.named(hibernateSchemaModel.getCompileTaskName("kotlin")) {
+    dependsOn(generateHibernateSchemaModel)
+}
+tasks.matching { it.name == "kspHibernateSchemaModelKotlin" }.configureEach {
+    dependsOn(generateHibernateSchemaModel)
+}
+tasks.named(hibernateSchemaModel.processResourcesTaskName) {
+    dependsOn(generateHibernateSchemaModel)
+}
+
+tasks.register<JavaExec>("hibernateSchemaSnapshot") {
+    group = "verification"
+    description = "Write a review-only Liquibase snapshot of the generated Hibernate model."
+    dependsOn(hibernateSchemaModel.classesTaskName)
+    classpath = hibernateSchemaModel.runtimeClasspath + liquibaseHibernate
+    mainClass.set("liquibase.integration.commandline.LiquibaseCommandLine")
+
+    val snapshotFile = layout.buildDirectory.file("schema-diff/hibernate-snapshot.json")
+    outputs.file(snapshotFile)
+    doFirst {
+        snapshotFile.get().asFile.parentFile.mkdirs()
+        snapshotFile.get().asFile.delete()
+        args(
+            "--url=hibernate:ejb3:gateloom-schema",
+            "--output-file=${snapshotFile.get().asFile.absolutePath}",
+            "snapshot",
+            "--snapshot-format=json",
+        )
+    }
+}
+
+tasks.register<JavaExec>("hibernateSchemaDiff") {
+    group = "verification"
+    description = "Write a review-only Liquibase SQL diff against a Flyway-created PostgreSQL database."
+    dependsOn(hibernateSchemaModel.classesTaskName)
+    classpath = hibernateSchemaModel.runtimeClasspath + liquibaseHibernate
+    mainClass.set("liquibase.integration.commandline.LiquibaseCommandLine")
+
+    val diffFile = layout.buildDirectory.file("schema-diff/hibernate-review.postgresql.sql")
+    outputs.file(diffFile)
+    outputs.upToDateWhen { false }
+    doFirst {
+        val databaseUrl = providers.gradleProperty("schemaDiffUrl")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
+            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
+            .get()
+        val databaseUser = providers.gradleProperty("schemaDiffUser")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
+            .orElse("postgres")
+            .get()
+        val databasePassword = providers.gradleProperty("schemaDiffPassword")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
+            .orElse("postgres")
+            .get()
+        diffFile.get().asFile.parentFile.mkdirs()
+        diffFile.get().asFile.delete()
+        val generatedTablePattern = layout.buildDirectory
+            .file("generated/hibernate-schema-model/resources/META-INF/persistent-tables.txt")
+            .get().asFile.readLines()
+            .filter(String::isNotBlank)
+            .joinToString("|")
+        args(
+            "--reference-url=hibernate:ejb3:gateloom-schema",
+            "--url=$databaseUrl",
+            "--username=$databaseUser",
+            "--password=$databasePassword",
+            "--include-objects=table:($generatedTablePattern)",
+            "diff-changelog",
+            "--changelog-file=${diffFile.get().asFile.absolutePath}",
+        )
+    }
+}
+
+tasks.register<Test>("hibernateSchemaModelTest") {
+    group = "verification"
+    description = "Run convention-first Hibernate schema model tests without starting Supabase."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/HibernateSchemaModelTest.class")
+    dependsOn("testClasses")
+}
+
+tasks.register<Test>("schemaGenerationIntegrationTest") {
+    group = "verification"
+    description = "Generate a database from GraphQL and query it through Supabase pg_graphql."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/SchemaGenerationIntegrationTest.class")
+    dependsOn("testClasses")
+}
+
+tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
+    group = "verification"
+    description = "Upgrade a disposable database from the production Flyway schema and verify its data."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/ProductionSchemaUpgradeIntegrationTest.class")
+    systemProperty("production.schema.upgrade.test.enabled", "true")
+    dependsOn("testClasses")
+}

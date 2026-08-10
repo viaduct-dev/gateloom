@@ -11,12 +11,12 @@ type ImportRequest implements Node @scope(to: ["default"]) {
   org: String!
   groupName: String!
   status: ImportRequestStatus!
-  requestedBy: String!
-  reviewedBy: String
-  requestedAt: String!
-  reviewedAt: String
+  requestedBy: ID!
+  reviewedBy: ID
+  requestedAt: DateTime!
+  reviewedAt: DateTime
   reviewerNote: String
-  resultGroupId: String
+  resultGroup: Group @resolver
   resultImported: Int
   resultAlreadyMember: Int
 }

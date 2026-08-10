@@ -5,6 +5,7 @@ import com.example.DatabaseConfig
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
+import com.example.subtree.SubtreeClient
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -32,7 +33,11 @@ import org.koin.dsl.module
  * can survive CRaC checkpoint/restore independently of the server.
  * Request-scoped context creation is handled directly by the auth plugin.
  */
-fun appModule(supabaseUrl: String, supabaseKey: String) = module {
+fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = null) = module {
+    // @subtree types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
+    // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
+    // a separately-hosted service. subtreeUrl is only overridden by tests (WireMock).
+    val resolvedSubtreeUrl = subtreeUrl ?: "$supabaseUrl/graphql/v1"
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -46,8 +51,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
 
     // Database (lazy DataSource — credentials read after CRaC restore)
     single { DatabaseConfig() }
-    // DSLContext is a factory: each call creates a new context backed by the shared pool
-    factory { get<DatabaseConfig>().dslContext() }
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
@@ -60,6 +63,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
+    single { SubtreeClient(get(), resolvedSubtreeUrl, supabaseKey) }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
@@ -94,8 +98,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
-    singleOf(::GroupMembersResolver)
-    singleOf(::GroupMemberPersonResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
@@ -178,6 +180,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::RejectAccessRequestResolver)
     singleOf(::CancelAccessRequestResolver)
     singleOf(::SetAssetRequestableResolver)
+    singleOf(::AccessRequestExternalGroupResolver)
+    singleOf(::AccessRequestGroupResolver)
 
     // Resolvers - Tenant permission check & import requests
     singleOf(::HasTenantPermissionResolver)
@@ -185,6 +189,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::SubmitImportRequestResolver)
     singleOf(::ApproveImportRequestResolver)
     singleOf(::RejectImportRequestResolver)
+    singleOf(::ImportRequestResultGroupResolver)
 
     // Resolvers - Person management
     singleOf(::CreatePersonResolver)
@@ -236,4 +241,5 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     factoryOf(::MyOnboardingRequestResolver)
     factoryOf(::ApproveOnboardingRequestResolver)
     factoryOf(::RejectOnboardingRequestResolver)
+    singleOf(::OnboardingRequestPersonResolver)
 }

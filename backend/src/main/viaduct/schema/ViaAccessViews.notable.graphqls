@@ -1,0 +1,12 @@
+"""
+A registered external group (GitHub team, Asana project) with its requestable flag.
+Returned by externalGroupsByTenant - useful for editors toggling self-service discoverability.
+"""
+type TenantAssetSummary @scope(to: ["default"]) {
+  id: ID!
+  tenantName: String!
+  groupType: String!
+  name: String!
+  externalId: String!
+  requestable: Boolean!
+}
