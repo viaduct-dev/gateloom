@@ -1,7 +1,10 @@
 pluginManagement {
     val viaductVersion: String by settings
+    val persistenceRepository =
+        file("../.local/viaduct-persistence-repository")
 
     repositories {
+        maven(persistenceRepository)
         // Checked first so the local 1.2.0-SNAPSHOT viaduct Gradle plugins (application-gradle-plugin,
         // module-gradle-plugin), published via `publishToMavenLocal` in the treehouse checkout, resolve
         // from ~/.m2. Gradle resolves plugin markers the same way as regular dependencies, so this repo
@@ -22,7 +25,10 @@ plugins {
 val viaductVersion: String by settings
 
 dependencyResolutionManagement {
+    val persistenceRepository =
+        file("../.local/viaduct-persistence-repository")
     repositories {
+        maven(persistenceRepository)
         // Checked first so the local 1.2.0-SNAPSHOT viaduct artifacts (published via
         // `publishToMavenLocal` in the treehouse checkout) resolve from ~/.m2 instead of
         // falling through to mavenCentral(), which never hosts -SNAPSHOT coordinates.

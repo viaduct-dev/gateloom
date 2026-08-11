@@ -1,11 +1,16 @@
 package com.example
 
-import com.example.schema.HibernateSchemaModelBuilder
-import com.example.schema.HibernateSchemaModelWriter
-import com.example.schema.HibernateToManyAttribute
-import com.example.schema.HibernateToOneAttribute
-import com.example.schema.discoverPersistentTypeNames
-import com.example.schema.validatePgGraphqlSubtrees
+import dev.viaduct.persistence.hibernate.HibernateMetadataBootstrap
+import dev.viaduct.persistence.hibernate.HibernateMetadataCustomizer
+import dev.viaduct.persistence.hibernate.HibernateReferenceManifestCodec
+import dev.viaduct.persistence.hibernate.HibernateSchemaModelWriter
+import dev.viaduct.persistence.hibernate.ViaductPhysicalNamingStrategy
+import dev.viaduct.persistence.hibernate.hibernateMetadataFingerprint
+import dev.viaduct.persistence.model.PersistenceModelBuilder
+import dev.viaduct.persistence.model.PersistenceToManyAttribute
+import dev.viaduct.persistence.model.PersistenceToOneAttribute
+import dev.viaduct.persistence.model.discoverPersistentTypeNames
+import dev.viaduct.persistence.model.validatePgGraphqlSubtrees
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -13,6 +18,12 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
 import javax.xml.parsers.DocumentBuilderFactory
+import liquibase.database.DatabaseFactory
+import liquibase.ext.hibernate.database.HibernateDatabase
+import liquibase.resource.ClassLoaderResourceAccessor
+import org.hibernate.boot.MetadataBuilder
+import org.hibernate.boot.model.naming.Identifier
+import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment
 import viaduct.graphql.schema.graphqljava.extensions.ViaductSchemaFactory
 
 class HibernateSchemaModelTest : FunSpec({
@@ -52,9 +63,10 @@ class HibernateSchemaModelTest : FunSpec({
         """.trimIndent()
     )
 
-    val model = HibernateSchemaModelBuilder("com.example.schema.model").build(
+    val model = PersistenceModelBuilder().build(
         schema,
         setOf("Group", "GroupMember", "Person"),
+        unidirectionalTargetForeignKeyFields = setOf("Group.members"),
     )
 
     test("uses Viaduct object relationships and excludes resolver-owned fields") {
@@ -63,27 +75,28 @@ class HibernateSchemaModelTest : FunSpec({
             listOf("internalId", "id", "name", "members")
 
         group.attributes.single { it.name == "members" } shouldBe
-            HibernateToManyAttribute(
+            PersistenceToManyAttribute(
                 name = "members",
                 nullable = false,
-                targetClassName = "GroupMemberEntity",
-                joinColumnName = "group_id",
-                mappedBy = null,
+                targetTypeName = "GroupMember",
+                inverseFieldName = null,
             )
 
         val membership = model.entities.single { it.graphqlName == "GroupMember" }
         membership.attributes.single { it.name == "person" } shouldBe
-            HibernateToOneAttribute(
+            PersistenceToOneAttribute(
                 name = "person",
                 nullable = false,
-                targetClassName = "PersonEntity",
-                joinColumnName = "person_id",
+                targetTypeName = "Person",
             )
     }
 
     test("renders plain entity classes without persistence annotations") {
         val group = model.entities.single { it.graphqlName == "Group" }
-        val source = HibernateSchemaModelWriter().renderEntity(model, group)
+        val source = HibernateSchemaModelWriter().renderEntity(
+            entity = group,
+            packageName = "com.example.schema.model",
+        )
 
         source.contains("@Entity") shouldBe false
         source.contains("@OneToMany") shouldBe false
@@ -94,8 +107,14 @@ class HibernateSchemaModelTest : FunSpec({
     test("writes directed relationships to standard JPA XML") {
         val outputDirectory = Files.createTempDirectory("hibernate-schema-model").toFile()
         try {
-            HibernateSchemaModelWriter().write(model, outputDirectory)
+            HibernateSchemaModelWriter().write(
+                model = model,
+                outputDirectory = outputDirectory,
+                packageName = "com.example.schema.model",
+            )
             val mappingFile = outputDirectory.resolve("resources/META-INF/orm.xml")
+            val semanticModelFile =
+                outputDirectory.resolve("resources/META-INF/viaduct-persistence-model.tsv")
             val document = DocumentBuilderFactory.newInstance()
                 .newDocumentBuilder()
                 .parse(mappingFile)
@@ -103,10 +122,37 @@ class HibernateSchemaModelTest : FunSpec({
             val joinColumns = document.getElementsByTagName("join-column")
             (0 until joinColumns.length)
                 .map { joinColumns.item(it).attributes.getNamedItem("name").nodeValue }
-                .toSet() shouldBe setOf("group_id", "person_id")
+                .toSet() shouldBe setOf("groupId", "personId")
             mappingFile.readText() shouldContain "column-definition=\"text\""
-            outputDirectory.resolve("resources/META-INF/pg-graphql.sql").readText() shouldContain
-                "GENERATED ALWAYS AS (public.encode_global_id('Group', _uuid_id::text))"
+            mappingFile.readText().contains("table name=\"groups\"") shouldBe false
+            semanticModelFile.readText() shouldContain "entity\tGroup\ttrue"
+            semanticModelFile.readText().contains("groups") shouldBe false
+        } finally {
+            outputDirectory.deleteRecursively()
+        }
+    }
+
+    test("copies a complete replacement orm.xml without merging generated mappings") {
+        val outputDirectory = Files.createTempDirectory("hibernate-replacement-mapping").toFile()
+        val replacement = outputDirectory.resolve("replacement.xml").apply {
+            writeText(
+                """
+                <entity-mappings xmlns="https://jakarta.ee/xml/ns/persistence/orm" version="3.2">
+                  <description>consumer-owned complete replacement</description>
+                </entity-mappings>
+                """.trimIndent()
+            )
+        }
+        try {
+            HibernateSchemaModelWriter().write(
+                model = model,
+                outputDirectory = outputDirectory.resolve("generated"),
+                packageName = "com.example.schema.model",
+                replacementOrmXml = replacement,
+            )
+
+            outputDirectory.resolve("generated/resources/META-INF/orm.xml").readText() shouldBe
+                replacement.readText()
         } finally {
             outputDirectory.deleteRecursively()
         }
@@ -123,6 +169,48 @@ class HibernateSchemaModelTest : FunSpec({
             }
 
             discoverPersistentTypeNames(listOf(persistent, external)) shouldBe setOf("LocalRecord")
+        } finally {
+            schemaDirectory.deleteRecursively()
+        }
+    }
+
+    test("rejects every extension declared in a notable file") {
+        val schemaDirectory = Files.createTempDirectory("notable-extension").toFile()
+        try {
+            val notable = schemaDirectory.resolve("Provider.notable.graphqls").apply {
+                writeText(
+                    """
+                    type ProviderRecord { id: ID! }
+                    extend type Query { providerRecord: ProviderRecord }
+                    """.trimIndent()
+                )
+            }
+
+            val error = shouldThrow<IllegalArgumentException> {
+                discoverPersistentTypeNames(listOf(notable))
+            }
+            error.message shouldContain "${notable.path}:2:1"
+            error.message shouldContain "extensions are not allowed"
+        } finally {
+            schemaDirectory.deleteRecursively()
+        }
+    }
+
+    test("rejects ordinary files that extend notable-defined types") {
+        val schemaDirectory = Files.createTempDirectory("notable-cross-boundary").toFile()
+        try {
+            val notable = schemaDirectory.resolve("Provider.notable.graphqls").apply {
+                writeText("type ProviderRecord { id: ID! }")
+            }
+            val ordinary = schemaDirectory.resolve("ProviderExtension.graphqls").apply {
+                writeText("extend type ProviderRecord { displayName: String }")
+            }
+
+            val error = shouldThrow<IllegalArgumentException> {
+                discoverPersistentTypeNames(listOf(notable, ordinary))
+            }
+            error.message shouldContain "${ordinary.path}:1:1"
+            error.message shouldContain "defined in notable file ${notable.path}"
         } finally {
             schemaDirectory.deleteRecursively()
         }
@@ -151,11 +239,11 @@ class HibernateSchemaModelTest : FunSpec({
         )
 
         val productionSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(schemaFiles)
-        val productionModel = HibernateSchemaModelBuilder("com.example.schema.model")
+        val productionModel = PersistenceModelBuilder()
             .build(productionSchema, persistentTypes)
         val relationships = productionModel.entities.flatMap { entity ->
             entity.attributes.filter {
-                it is HibernateToOneAttribute || it is HibernateToManyAttribute
+                it is PersistenceToOneAttribute || it is PersistenceToManyAttribute
             }.map { "${entity.graphqlName}.${it.name}" }
         }.toSet()
         relationships shouldBe setOf(
@@ -176,6 +264,105 @@ class HibernateSchemaModelTest : FunSpec({
         )
     }
 
+    test("loads consumer naming strategies and metadata customizers after compilation") {
+        val effectiveModel = java.io.File(
+            "build/generated/schema-generation-test-customized-model/" +
+                "META-INF/viaduct-effective-model.tsv"
+        ).readText()
+
+        effectiveModel shouldContain "entity\tGroup\tpublic\tcustom_groups\ttrue"
+        effectiveModel shouldContain
+            "relationship\tGroup\tmembers\tpublic\tcustom_group_members\tgroup_id\tLOCAL"
+    }
+
+    test("Liquibase uses the exact shared Hibernate metadata bootstrap") {
+        val manifestFile = java.io.File(
+            "build/generated/schema-generation-test-customized-model/" +
+                "META-INF/viaduct-hibernate-reference.tsv"
+        )
+        val manifest = HibernateReferenceManifestCodec.read(manifestFile)
+        val directFingerprint = HibernateMetadataBootstrap.build(manifest).use {
+            hibernateMetadataFingerprint(it.metadata)
+        }
+        val expectedFingerprint = manifestFile.parentFile
+            .resolve("hibernate-metadata-fingerprint.tsv")
+            .readText()
+        directFingerprint shouldBe expectedFingerprint
+
+        val resourceAccessor = ClassLoaderResourceAccessor(javaClass.classLoader)
+        val database = DatabaseFactory.getInstance().openDatabase(
+            "hibernate:viaduct:${manifestFile.absolutePath}",
+            null,
+            null,
+            null,
+            resourceAccessor,
+        )
+        try {
+            database.shortName shouldBe "hibernateViaduct"
+            hibernateMetadataFingerprint((database as HibernateDatabase).metadata) shouldBe
+                directFingerprint
+        } finally {
+            database.close()
+            resourceAccessor.close()
+        }
+    }
+
+    test("Liquibase sees a complete replacement mapping through the shared bootstrap") {
+        val generatedManifestFile = java.io.File(
+            "build/generated/schema-generation-test-effective-model/" +
+                "META-INF/viaduct-hibernate-reference.tsv"
+        )
+        val generatedManifest =
+            HibernateReferenceManifestCodec.read(generatedManifestFile)
+        val replacementDirectory =
+            Files.createTempDirectory("viaduct-liquibase-replacement").toFile()
+        try {
+            val replacementMapping = replacementDirectory.resolve("orm.xml")
+            val generatedMapping = generatedManifest.mappingFile.readText()
+            val replacementXml = generatedMapping.replace(
+                """<table name="Group"/>""",
+                """<table name="replacement_group"/>""",
+            )
+            replacementXml shouldContain """<table name="replacement_group"/>"""
+            replacementMapping.writeText(replacementXml)
+
+            val replacementManifestFile =
+                replacementDirectory.resolve("viaduct-hibernate-reference.tsv")
+            HibernateReferenceManifestCodec.write(
+                generatedManifest.copy(
+                    mappingFile = replacementMapping,
+                    ownershipManifestFile =
+                        replacementDirectory.resolve("persistent-tables.txt"),
+                ),
+                replacementManifestFile,
+            )
+            val replacementManifest =
+                HibernateReferenceManifestCodec.read(replacementManifestFile)
+            val directFingerprint = HibernateMetadataBootstrap
+                .build(replacementManifest)
+                .use { hibernateMetadataFingerprint(it.metadata) }
+            directFingerprint shouldContain "table\treplacement_groups"
+
+            val resourceAccessor = ClassLoaderResourceAccessor(javaClass.classLoader)
+            val database = DatabaseFactory.getInstance().openDatabase(
+                "hibernate:viaduct:${replacementManifestFile.absolutePath}",
+                null,
+                null,
+                null,
+                resourceAccessor,
+            )
+            try {
+                hibernateMetadataFingerprint((database as HibernateDatabase).metadata) shouldBe
+                    directFingerprint
+            } finally {
+                database.close()
+                resourceAccessor.close()
+            }
+        } finally {
+            replacementDirectory.deleteRecursively()
+        }
+    }
+
     test("rejects ambiguous inverse relationships") {
         val ambiguousSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(
             """
@@ -193,7 +380,7 @@ class HibernateSchemaModelTest : FunSpec({
         )
 
         val error = shouldThrow<IllegalArgumentException> {
-            HibernateSchemaModelBuilder("com.example.schema.model").build(
+            PersistenceModelBuilder().build(
                 ambiguousSchema,
                 setOf("Source", "Target"),
             )
@@ -217,7 +404,7 @@ class HibernateSchemaModelTest : FunSpec({
         )
 
         val error = shouldThrow<IllegalArgumentException> {
-            HibernateSchemaModelBuilder("com.example.schema.model").build(
+            PersistenceModelBuilder().build(
                 shadowedSchema,
                 setOf("Group", "Membership"),
             )
@@ -251,3 +438,17 @@ class HibernateSchemaModelTest : FunSpec({
         error.message shouldContain "Widget.child.computed"
     }
 })
+
+class PrefixedPhysicalNamingStrategy : ViaductPhysicalNamingStrategy() {
+    override fun toPhysicalTableName(
+        logicalName: Identifier,
+        jdbcEnvironment: JdbcEnvironment,
+    ): Identifier {
+        val defaultName = super.toPhysicalTableName(logicalName, jdbcEnvironment)
+        return Identifier.toIdentifier("custom_${defaultName.text}", defaultName.isQuoted)
+    }
+}
+
+class NoOpHibernateMetadataCustomizer : HibernateMetadataCustomizer {
+    override fun customize(metadataBuilder: MetadataBuilder) = Unit
+}

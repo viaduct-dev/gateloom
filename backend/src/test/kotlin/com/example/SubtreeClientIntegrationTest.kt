@@ -78,6 +78,7 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     var accessToken: String? = null
     var userId: String? = null
+    var bootstrapGroupId: String? = null
     val ts = System.currentTimeMillis()
     val testEmail = "subtree-client-test-$ts@example.com"
     val testPassword = "TestPassword123!"
@@ -116,6 +117,8 @@ class SubtreeClientIntegrationTest : FunSpec({
                 setBody("""{"name":"subtree-test-bootstrap-$ts","created_by":"$userId"}""")
             }
             val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
+            bootstrapGroupId = java.util.Base64.getEncoder()
+                .encodeToString("Group:$groupId".toByteArray())
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
                 header("Authorization", "Bearer $supabaseServiceKey")
@@ -170,10 +173,43 @@ class SubtreeClientIntegrationTest : FunSpec({
         block()
     }
 
+    suspend fun <T> withRealPgGraphqlApp(
+        block: suspend ApplicationTestBuilder.() -> T,
+    ): T {
+        val realKoin = koinApplication {
+            slf4jLogger()
+            modules(appModule(supabaseUrl, supabaseAnonKey, "$supabaseUrl/graphql/v1"))
+        }.koin
+        cracInjector.delegate = KoinTenantCodeInjector(realKoin)
+        return try {
+            var result: T? = null
+            testApplication {
+                application {
+                    configureApplication(
+                        supabaseUrl = supabaseUrl,
+                        supabaseKey = supabaseAnonKey,
+                        configurationComplete = true,
+                        viaduct = viaduct,
+                        cracInjector = cracInjector,
+                        koin = realKoin,
+                    )
+                }
+                result = block()
+            }
+            @Suppress("UNCHECKED_CAST")
+            result as T
+        } finally {
+            cracInjector.delegate = KoinTenantCodeInjector(koin)
+            realKoin.close()
+        }
+    }
+
     // ── Fragment structure ──────────────────────────────────────────────────────
 
     test("forwarded query uses fragment spread syntax") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream(
+            """{"data":{"groupCollection":{"_viaduct_nodes":[]}}}"""
+        )
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -216,7 +252,9 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Field selection precision ───────────────────────────────────────────────
 
     test("only selected fields are forwarded — extra fields are absent") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream(
+            """{"data":{"groupCollection":{"_viaduct_nodes":[]}}}"""
+        )
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -237,7 +275,9 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("additional selected fields are forwarded") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream(
+            """{"data":{"groupCollection":{"_viaduct_nodes":[]}}}"""
+        )
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -252,6 +292,26 @@ class SubtreeClientIntegrationTest : FunSpec({
         requests shouldHaveSize 1
         val query = om.readTree(requests[0].bodyAsString)["query"].asText()
         query shouldContain "description"
+    }
+
+    test("real pg graphql response maps through Viaduct selection and GRT") {
+        withRealPgGraphqlApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """
+                    {"query":"{ group(id: \"$bootstrapGroupId\") { id name members { nodes { person { id displayName } } } } }"}
+                    """.trimIndent()
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"]?.let { error(body.toPrettyString()) }
+            val group = body["data"]["group"]
+            group["name"].asText() shouldBe "subtree-test-bootstrap-$ts"
+            group["id"].asText().isNotBlank() shouldBe true
+            group["members"]["nodes"][0]["person"]["displayName"] shouldNotBe null
+        }
     }
 
     // ── groupById variable forwarding ───────────────────────────────────────────

@@ -61,19 +61,6 @@ type AdminAssetView @scope(to: ["admin"]) {
   name: String!
 }
 
-extend type Query @scope(to: ["admin"]) {
-  """
-  Get all policies for a group across all tenants.
-  Aggregates github, asana, and any other tenant tables.
-  """
-  groupPolicies(groupId: String!): [AdminPolicyView!]! @resolver
-
-  """
-  List all registered assets across all tenants.
-  """
-  allAssets: [AdminAssetView!]! @resolver
-}
-
 """Token returned when an admin assumes another user's identity."""
 type ImpersonationToken @scope(to: ["admin"]) {
   accessToken: String!
@@ -84,25 +71,4 @@ type ImpersonationToken @scope(to: ["admin"]) {
 type ImpersonateUserPayload implements MutationPayload @scope(to: ["admin"]) {
   userErrors: [UserError!]!
   impersonationToken: ImpersonationToken
-}
-
-extend type Mutation @scope(to: ["admin"]) {
-  """
-  Link a provider user to an existing ViaAccess account.
-  Idempotent — safe to call if a link already exists (updates it).
-  """
-  reconcileToExistingUser(input: ReconcileToExistingUserInput!): ProviderUserViewPayload! @resolver
-
-  """
-  Create a new ViaAccess account and link the provider user to it.
-  The new user receives an invitation email via Supabase Auth.
-  """
-  reconcileToNewUser(input: ReconcileToNewUserInput!): ProviderUserViewPayload! @resolver
-
-  """
-  Generate a session token for another user for testing/impersonation.
-  Requires platform admin. The returned token can be used in place of the
-  caller's token to act as that user.
-  """
-  impersonateUser(personId: ID! @idOf(type: "Person")): ImpersonateUserPayload! @resolver
 }

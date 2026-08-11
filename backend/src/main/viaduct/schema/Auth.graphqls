@@ -1,0 +1,18 @@
+extend type Mutation @scope(to: ["public"]) {
+  """Sign in with email and password. Returns session tokens."""
+  signIn(input: SignInInput!): AuthSessionPayload! @resolver
+
+  """Sign up with email and password. Returns session tokens."""
+  signUp(input: SignUpInput!): AuthSessionPayload! @resolver
+
+  """Refresh an access token using a refresh token."""
+  refreshToken(input: RefreshTokenInput!): AuthSessionPayload! @resolver
+}
+
+extend type Query @scope(to: ["public"]) {
+  """
+  Get Supabase configuration for client initialization.
+  Only returns the public URL and anon key (safe to expose).
+  """
+  supabaseConfig: SupabaseConfig! @resolver
+}

@@ -26,9 +26,6 @@ COPY backend/build.gradle.kts build.gradle.kts
 COPY backend/settings.gradle.kts settings.gradle.kts
 COPY backend/gradle.properties gradle.properties
 
-# Copy buildSrc before dependency resolution for GraphQL-to-Hibernate schema tooling
-COPY backend/buildSrc/ buildSrc/
-
 # Make gradlew executable
 RUN chmod +x gradlew
 

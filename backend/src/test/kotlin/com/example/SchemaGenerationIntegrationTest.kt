@@ -1,6 +1,8 @@
 package com.example
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
+import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslationSchema
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import jakarta.persistence.EntityManagerFactory
@@ -8,6 +10,10 @@ import jakarta.persistence.Persistence
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class SchemaGenerationIntegrationTest : FunSpec({
     val adminJdbcUrl = System.getenv("SCHEMA_TEST_DATABASE_URL")
@@ -51,6 +57,7 @@ class SchemaGenerationIntegrationTest : FunSpec({
                     .getResource("META-INF/pg-graphql.sql")
             ).readText()
             it.createStatement().use { statement ->
+                statement.execute(metadata)
                 statement.execute(metadata)
             }
             it.seedGeneratedSchema()
@@ -153,29 +160,95 @@ class SchemaGenerationIntegrationTest : FunSpec({
             response["data"][field]["edges"].size() shouldBe 1
         }
     }
+
+    test("generated overlay is repeatable without an encode helper function") {
+        DriverManager.getConnection(
+            scratchJdbcUrl,
+            databaseUser,
+            databasePassword,
+        ).use { connection ->
+            connection.createStatement().executeQuery(
+                """
+                SELECT to_regprocedure('public.encode_global_id(text,text)')
+                """.trimIndent()
+            ).use { result ->
+                result.next() shouldBe true
+                result.getString(1) shouldBe null
+            }
+        }
+    }
+
+    test("translates a Viaduct subtree through pg graphql and restores its response shape") {
+        val translatedFragment = PgGraphqlTranslation.translateSelectionDocument(
+            """
+            fragment Main on GroupCollection {
+              nodes {
+                id
+                name
+                members {
+                  nodes {
+                    person { id displayName }
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+            generatedTranslationSchema(),
+        )
+        val query = PgGraphqlTranslation.buildRootQuery(
+            field = "groupCollection",
+            arguments = "",
+            variableDefinitions = "",
+            fragmentDocument = translatedFragment,
+            singleViaFilteredCollection = false,
+        )
+        val responseText = DriverManager.getConnection(
+            scratchJdbcUrl,
+            databaseUser,
+            databasePassword,
+        ).use { connection ->
+            connection.prepareStatement("SELECT graphql.resolve(?)::text").use { statement ->
+                statement.setString(1, query)
+                statement.executeQuery().use { result ->
+                    result.next() shouldBe true
+                    result.getString(1)
+                }
+            }
+        }
+
+        val envelope = Json.parseToJsonElement(responseText).jsonObject
+        envelope["errors"] shouldBe null
+        val pgGraphqlCollection = envelope["data"]!!.jsonObject["groupCollection"]!!
+        val restored = PgGraphqlTranslation
+            .restoreViaductResponseShape(pgGraphqlCollection)
+            .jsonObject
+        val group = restored["nodes"]!!.jsonArray.single().jsonObject
+        group["name"]!!.jsonPrimitive.content shouldBe "Generated group"
+        val membership = group["members"]!!
+            .jsonObject["nodes"]!!
+            .jsonArray
+            .single()
+            .jsonObject
+        membership["person"]!!
+            .jsonObject["displayName"]!!
+            .jsonPrimitive.content shouldBe "Generated person"
+    }
 })
 
 private fun Connection.bootstrapSchemaGenerationDatabase() {
     createStatement().use { statement ->
         statement.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
         statement.execute("CREATE EXTENSION IF NOT EXISTS pg_graphql")
-        statement.execute(
-            """
-            CREATE FUNCTION public.encode_global_id(type_name text, local_id text)
-            RETURNS text
-            LANGUAGE sql
-            IMMUTABLE
-            AS ${'$'}$
-              SELECT replace(
-                encode(convert_to(type_name || ':' || local_id, 'UTF8'), 'base64'),
-                chr(10),
-                ''
-              )
-            ${'$'}$
-            """.trimIndent()
-        )
     }
 }
+
+private fun generatedTranslationSchema(): PgGraphqlTranslationSchema =
+    PgGraphqlTranslationSchema.decode(
+        checkNotNull(
+            SchemaGenerationIntegrationTest::class.java.classLoader
+                .getResource(PgGraphqlTranslationSchema.RESOURCE)
+        ).readText()
+    )
 
 private fun Connection.seedGeneratedSchema() {
     val personId = "10000000-0000-0000-0000-000000000001"

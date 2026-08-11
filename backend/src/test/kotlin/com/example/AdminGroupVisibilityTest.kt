@@ -206,7 +206,7 @@ class AdminGroupVisibilityTest : FunSpec({
                     "id": "$groupId",
                     "name": "$name",
                     "members": {
-                      "edges": [
+                      "_viaduct_nodes": [
                         {
                           "node": {
                             "id": "$membershipId",
@@ -216,7 +216,7 @@ class AdminGroupVisibilityTest : FunSpec({
                         }
                       ]
                     },
-                    "externalAccesses": { "edges": [] }
+                    "externalAccesses": { "_viaduct_nodes": [] }
                   }
                 }
                 """.trimIndent()
@@ -226,7 +226,7 @@ class AdminGroupVisibilityTest : FunSpec({
                 {
                   "data": {
                     "groupCollection": {
-                      "edges": [${edges.joinToString(",")}]
+                      "_viaduct_nodes": [${edges.joinToString(",")}]
                     }
                   }
                 }

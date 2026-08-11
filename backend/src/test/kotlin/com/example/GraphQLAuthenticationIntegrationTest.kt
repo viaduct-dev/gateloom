@@ -7,6 +7,8 @@ import com.example.config.appModule
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.any
+import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.github.jan.supabase.createSupabaseClient
@@ -87,18 +89,19 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
-    // Default stub: handle groupCollection (both the groups list query and the filtered
-    // single-group lookup used for mutation result fetches — pg_graphql has no dedicated
-    // "by id" field, so both go through the same edges/node connection shape and field name).
+    // Collection fragments alias pg_graphql's edges field so response restoration can
+    // distinguish it from an ordinary domain field named "edges".
     postGraphile.stubFor(
-        any(urlEqualTo("/")).willReturn(
+        any(urlEqualTo("/"))
+            .atPriority(10)
+            .willReturn(
             aResponse()
                 .withHeader("Content-Type", "application/json")
                 .withBody("""
                     {
                       "data": {
                         "groupCollection": {
-                          "edges": [
+                          "_viaduct_nodes": [
                             {
                               "node": {
                                 "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
@@ -108,8 +111,8 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                                 "status": "ACTIVE",
                                 "createdAt": "2024-01-01T00:00:00Z",
                                 "updatedAt": "2024-01-01T00:00:00Z",
-                                "members": { "edges": [] },
-                                "externalAccesses": { "edges": [] }
+                                "members": { "_viaduct_nodes": [] },
+                                "externalAccesses": { "_viaduct_nodes": [] }
                               }
                             }
                           ]
@@ -118,6 +121,41 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                     }
                 """.trimIndent())
         )
+    )
+
+    // Single-row lookups construct the connection wrapper directly rather than translating a
+    // collection fragment, so their root response retains pg_graphql's literal "edges" key.
+    postGraphile.stubFor(
+        post(urlEqualTo("/"))
+            .atPriority(1)
+            .withRequestBody(containing("groupCollection(filter:"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("""
+                        {
+                          "data": {
+                            "groupCollection": {
+                              "edges": [
+                                {
+                                  "node": {
+                                    "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                                    "name": "Test Group from Integration Test",
+                                    "description": "Testing group creation with authentication",
+                                    "createdBy": "test-user",
+                                    "status": "ACTIVE",
+                                    "createdAt": "2024-01-01T00:00:00Z",
+                                    "updatedAt": "2024-01-01T00:00:00Z",
+                                    "members": { "_viaduct_nodes": [] },
+                                    "externalAccesses": { "_viaduct_nodes": [] }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                    """.trimIndent())
+            )
     )
 
     beforeSpec {
@@ -265,7 +303,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
             response.status shouldBe HttpStatusCode.Unauthorized
             val body = response.bodyAsText()
-            body shouldContain "JWT token"
+            body shouldContain "Invalid or expired token"
         }
     }
 
