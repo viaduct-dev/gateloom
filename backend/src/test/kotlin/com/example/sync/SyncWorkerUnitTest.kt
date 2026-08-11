@@ -18,7 +18,7 @@ private fun makeJob(
     attemptCount: Int = 0,
     nextRetryAt: String? = null,
 ): SyncJobEntity = SyncJobEntity(
-    id = id,
+    databaseId = id,
     external_group_id = externalGroupId,
     group_type = groupType,
     tenant_name = "github",

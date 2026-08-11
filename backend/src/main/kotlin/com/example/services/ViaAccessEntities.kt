@@ -5,14 +5,17 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class ExternalGroupEntity(
-    val id: String,
+    @SerialName("id") val databaseId: String,
+    @SerialName("_uuid_id") val uuidId: String? = null,
     val group_type: String,
     val tenant_name: String,
     val external_id: String,
     val name: String,
     val requestable: Boolean = false,
     val created_at: String
-)
+) {
+    val id: String get() = uuidId ?: databaseId
+}
 
 @Serializable
 data class ExternalGroupAccessEntity(
@@ -132,7 +135,8 @@ data class GitHubOrgMembershipEntity(
 
 @Serializable
 data class SyncJobEntity(
-    val id: String,
+    @SerialName("id") val databaseId: String,
+    @SerialName("_uuid_id") val uuidId: String? = null,
     val external_group_id: String,
     val group_type: String,
     val tenant_name: String,
@@ -144,26 +148,34 @@ data class SyncJobEntity(
     val plan_summary: String? = null,
     val created_at: String,
     val completed_at: String? = null
-)
+) {
+    val id: String get() = uuidId ?: databaseId
+}
 
 @Serializable
 data class PersonEntity(
-    val id: String,
+    @SerialName("id") val databaseId: String,
+    @SerialName("_uuid_id") val uuidId: String? = null,
     val display_name: String? = null,
     val email: String? = null,
     val auth_user_id: String? = null,
     val created_at: String
-)
+) {
+    val id: String get() = uuidId ?: databaseId
+}
 
 @Serializable
 data class ExternalIdentityEntity(
-    val id: String,
+    @SerialName("id") val databaseId: String,
+    @SerialName("_uuid_id") val uuidId: String? = null,
     val person_id: String,
     val provider: String,
     val external_user_id: String,
     val external_username: String,
     val verified_at: String? = null
-)
+) {
+    val id: String get() = uuidId ?: databaseId
+}
 
 @Serializable
 data class AccessRequestEntity(

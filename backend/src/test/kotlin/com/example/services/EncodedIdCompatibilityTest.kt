@@ -1,7 +1,9 @@
 package com.example.services
 
+import com.example.schemaIdColumn
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.Json
 
 class EncodedIdCompatibilityTest : FunSpec({
@@ -43,5 +45,66 @@ class EncodedIdCompatibilityTest : FunSpec({
         )
 
         access.id shouldBe "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    }
+
+    test("root entities use generated IDs with the July schema") {
+        val person = json.decodeFromString<PersonEntity>(
+            """
+            {
+              "id": "1ac6ad7e-97d6-4cb3-8412-a8c4ee7e4c8b",
+              "created_at": "2026-07-31T00:00:00Z"
+            }
+            """.trimIndent()
+        )
+        val externalGroup = json.decodeFromString<ExternalGroupEntity>(
+            """
+            {
+              "id": "0b2312b7-da85-4d73-8a10-eeb2747e4356",
+              "group_type": "GITHUB_TEAM",
+              "tenant_name": "github",
+              "external_id": "example/team",
+              "name": "Example",
+              "created_at": "2026-07-31T00:00:00Z"
+            }
+            """.trimIndent()
+        )
+
+        person.id shouldBe "1ac6ad7e-97d6-4cb3-8412-a8c4ee7e4c8b"
+        externalGroup.id shouldBe "0b2312b7-da85-4d73-8a10-eeb2747e4356"
+    }
+
+    test("root entities prefer UUID columns with the August schema") {
+        val person = json.decodeFromString<PersonEntity>(
+            """
+            {
+              "id": "UGVyc29uOjFhYzZhZDdlLTk3ZDYtNGNiMy04NDEyLWE4YzRlZTdlNGM4Yg==",
+              "_uuid_id": "1ac6ad7e-97d6-4cb3-8412-a8c4ee7e4c8b",
+              "created_at": "2026-08-07T00:00:00Z"
+            }
+            """.trimIndent()
+        )
+        val externalGroup = json.decodeFromString<ExternalGroupEntity>(
+            """
+            {
+              "id": "RXh0ZXJuYWxHcm91cDowYjIzMTJiNy1kYTg1LTRkNzMtOGExMC1lZWIyNzQ3ZTQzNTY=",
+              "_uuid_id": "0b2312b7-da85-4d73-8a10-eeb2747e4356",
+              "group_type": "GITHUB_TEAM",
+              "tenant_name": "github",
+              "external_id": "example/team",
+              "name": "Example",
+              "created_at": "2026-08-07T00:00:00Z"
+            }
+            """.trimIndent()
+        )
+
+        person.id shouldBe "1ac6ad7e-97d6-4cb3-8412-a8c4ee7e4c8b"
+        externalGroup.id shouldBe "0b2312b7-da85-4d73-8a10-eeb2747e4356"
+    }
+
+    test("REST schema detection only falls back for an undefined column") {
+        schemaIdColumn(HttpStatusCode.OK, null) shouldBe "_uuid_id"
+        schemaIdColumn(HttpStatusCode.BadRequest, "42703") shouldBe "id"
+        schemaIdColumn(HttpStatusCode.BadRequest, "42501") shouldBe null
+        schemaIdColumn(HttpStatusCode.Unauthorized, null) shouldBe null
     }
 })

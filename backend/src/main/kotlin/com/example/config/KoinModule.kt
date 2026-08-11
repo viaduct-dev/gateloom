@@ -65,7 +65,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
     // runtime credentials are frozen into the snapshot image.
     factory<GitHubSyncExecutor?> { GitHubSyncExecutor.fromEnv() }
-    factory<GitHubOrgClient?> { GitHubOrgClient.fromEnv(get()) }
     factory<AsanaWorkspaceClient?> { AsanaWorkspaceClient.fromEnv(get()) }
     factory<DiscordClient?> { DiscordClient.fromEnv(get()) }
     factory<BufferClient?> { BufferClient.fromEnv(get()) }
@@ -139,18 +138,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::CreateGitHubOrgMembershipResolver)
     singleOf(::DeleteGitHubOrgMembershipResolver)
     singleOf(::GitHubTeamAssetsQueryResolver)
-    singleOf(::SearchProviderUsersQueryResolver)
-    singleOf(::RegisterGitHubTeamResolver)
-    singleOf(::DirectImportTeamResolver)
+    factory { SearchProviderUsersQueryResolver(GitHubOrgClient.fromEnv(get())) }
+    factory { RegisterGitHubTeamResolver(get(), get(), GitHubOrgClient.fromEnv(get())) }
+    factory { DirectImportTeamResolver(get(), get(), get(), GitHubOrgClient.fromEnv(get())) }
     singleOf(::GitHubTeamPoliciesResolver)
     singleOf(::GitHubTeamProviderUsersResolver)
     singleOf(::CreateGitHubTeamPolicyResolver)
     singleOf(::DeleteGitHubTeamPolicyResolver)
-    singleOf(::OrgTeamsQueryResolver)
-    singleOf(::AvailableGitHubOrgsQueryResolver)
+    factory { OrgTeamsQueryResolver(GitHubOrgClient.fromEnv(get()), get()) }
+    factory { AvailableGitHubOrgsQueryResolver(GitHubOrgClient.fromEnv(get()), get()) }
     singleOf(::SetExternalIdentityResolver)
-    singleOf(::ImportProviderIdentitiesResolver)
-    singleOf(::ImportGitHubTeamResolver)
+    factory { ImportProviderIdentitiesResolver(GitHubOrgClient.fromEnv(get()), get(), get()) }
+    factory { ImportGitHubTeamResolver(GitHubOrgClient.fromEnv(get()), get(), get(), get()) }
     singleOf(::PreviewAssetSyncResolver)
     singleOf(::ImportAssetResolver)
     singleOf(::SyncAssetResolver)

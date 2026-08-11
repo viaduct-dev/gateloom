@@ -15,6 +15,7 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
 
 @Serializable
 data class UserEntity(
@@ -102,6 +103,7 @@ open class SupabaseService(
     val supabaseKey: String,
     private val httpClient: HttpClient,
 ) {
+    private val schemaCapabilities = RestSchemaCapabilities()
     // Read at first use (not at construction) so CRaC restore picks up runtime env vars.
     val serviceRoleKey: String get() = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey
     val publicSupabaseUrl: String get() = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
@@ -147,12 +149,19 @@ open class SupabaseService(
             httpClient = sharedHttpClient,
             accessToken = serviceRoleKey,
             supabaseUrl = supabaseUrl,
-            supabaseKey = serviceRoleKey  // service role key as apikey — bypasses RLS
+            supabaseKey = serviceRoleKey,  // service role key as apikey — bypasses RLS
+            schemaCapabilities = schemaCapabilities,
         )
     }
 
     fun createAuthenticatedClient(userAccessToken: String, sharedHttpClient: HttpClient): AuthenticatedSupabaseClient {
-        return AuthenticatedSupabaseClient(sharedHttpClient, userAccessToken, supabaseUrl, supabaseKey)
+        return AuthenticatedSupabaseClient(
+            sharedHttpClient,
+            userAccessToken,
+            supabaseUrl,
+            supabaseKey,
+            schemaCapabilities,
+        )
     }
 
     /**
@@ -228,13 +237,59 @@ open class SupabaseService(
     }
 }
 
-class AuthenticatedSupabaseClient(
+internal class RestSchemaCapabilities {
+    private val idColumns = ConcurrentHashMap<String, String>()
+    private val json = Json { ignoreUnknownKeys = true }
+
+    suspend fun idColumn(
+        table: String,
+        httpClient: HttpClient,
+        accessToken: String,
+        supabaseUrl: String,
+        supabaseKey: String,
+    ): String {
+        idColumns[table]?.let { return it }
+
+        val response = httpClient.get("$supabaseUrl/rest/v1/$table") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "_uuid_id")
+            parameter("limit", "0")
+        }
+        val responseBody = if (response.status.isSuccess()) "" else response.bodyAsText()
+        val errorCode = responseBody
+            .takeIf { it.isNotEmpty() }
+            ?.let { runCatching { json.decodeFromString<RestErrorResponse>(it).code }.getOrNull() }
+        val column = schemaIdColumn(response.status, errorCode)
+            ?: error(
+                "Could not inspect REST schema for $table: HTTP ${response.status.value}" +
+                    responseBody.takeIf { it.isNotBlank() }?.let { " - $it" }.orEmpty()
+            )
+        idColumns.putIfAbsent(table, column)
+        return idColumns.getValue(table)
+    }
+}
+
+@Serializable
+private data class RestErrorResponse(val code: String? = null)
+
+internal fun schemaIdColumn(status: HttpStatusCode, errorCode: String?): String? = when {
+    status.isSuccess() -> "_uuid_id"
+    status == HttpStatusCode.BadRequest && errorCode == "42703" -> "id"
+    else -> null
+}
+
+class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
     private val accessToken: String,
     private val supabaseUrl: String,
-    private val supabaseKey: String
+    private val supabaseKey: String,
+    private val schemaCapabilities: RestSchemaCapabilities = RestSchemaCapabilities(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
+
+    private suspend fun idColumn(table: String): String =
+        schemaCapabilities.idColumn(table, httpClient, accessToken, supabaseUrl, supabaseKey)
 
     /**
      * Set a user's admin status
@@ -486,10 +541,11 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun getPersonById(personId: String): com.example.services.PersonEntity? {
+        val idColumn = idColumn("persons")
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$personId")
+            parameter(idColumn, "eq.$personId")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).firstOrNull()
@@ -498,10 +554,11 @@ class AuthenticatedSupabaseClient(
     suspend fun getPersonsByIds(personIds: List<String>): List<com.example.services.PersonEntity> {
         if (personIds.isEmpty()) return emptyList()
         val inClause = personIds.joinToString(",") { "\"$it\"" }
+        val idColumn = idColumn("persons")
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "in.($inClause)")
+            parameter(idColumn, "in.($inClause)")
             parameter("select", "*")
         }
         return json.decodeFromString(response.bodyAsText())
@@ -545,12 +602,13 @@ class AuthenticatedSupabaseClient(
         val existingList = json.decodeFromString<List<com.example.services.PersonEntity>>(existing.bodyAsText())
         if (existingList.isNotEmpty()) {
             // Update display_name if provided
+            val idColumn = idColumn("persons")
             val patch: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
-                parameter("id", "eq.${existingList.first().id}")
+                parameter(idColumn, "eq.${existingList.first().id}")
                 setBody("""{"display_name":${json.encodeToString(displayName)}}""")
             }
             return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.bodyAsText()).first()
@@ -589,11 +647,12 @@ class AuthenticatedSupabaseClient(
             else append(",\"email\":null")
             append("}")
         }
+        val idColumn = idColumn("persons")
         val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$personId")
+            parameter(idColumn, "eq.$personId")
             parameter("select", "*")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -604,19 +663,21 @@ class AuthenticatedSupabaseClient(
     suspend fun deletePerson(personId: String): Boolean {
         // Dependent rows (group_members, external_identities, onboarding_requests)
         // are handled by ON DELETE CASCADE on their person_id FK.
+        val idColumn = idColumn("persons")
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$personId")
+            parameter(idColumn, "eq.$personId")
         }
         return true
     }
 
     suspend fun removeExternalIdentity(identityId: String): Boolean {
+        val idColumn = idColumn("external_identities")
         httpClient.delete("$supabaseUrl/rest/v1/external_identities") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$identityId")
+            parameter(idColumn, "eq.$identityId")
         }
         return true
     }
@@ -632,11 +693,12 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun linkPersonToAuthUser(personId: String, authUserId: String): com.example.services.PersonEntity {
+        val idColumn = idColumn("persons")
         val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$personId")
+            parameter(idColumn, "eq.$personId")
             contentType(ContentType.Application.Json)
             setBody("""{"auth_user_id":"$authUserId"}""")
         }
@@ -661,10 +723,11 @@ class AuthenticatedSupabaseClient(
             setBody("""{"person_id":"$targetPersonId"}""")
         }
         // Delete the now-empty source person
+        val idColumn = idColumn("persons")
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$sourcePersonId")
+            parameter(idColumn, "eq.$sourcePersonId")
         }
         return true
     }
@@ -716,11 +779,12 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
+        val idColumn = idColumn("external_groups")
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter(idColumn, "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -742,19 +806,21 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun deleteExternalGroup(id: String) {
+        val idColumn = idColumn("external_groups")
         httpClient.delete("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter(idColumn, "eq.$id")
         }
     }
 
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
+        val idColumn = idColumn("external_groups")
         val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter(idColumn, "eq.$id")
             contentType(ContentType.Application.Json)
             setBody("""{"requestable":$requestable}""")
         }
@@ -1442,19 +1508,20 @@ class AuthenticatedSupabaseClient(
      */
     suspend fun claimNextSyncJob(): com.example.services.SyncJobEntity? {
         val now = java.time.Instant.now().toString()
+        val idColumn = idColumn("sync_jobs")
 
         // Step 1: find the oldest runnable job id (read-only, no race here — claim happens next).
         val selectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", "id")
+            parameter("select", idColumn)
             parameter("status", "in.(PENDING,FAILED)")
             parameter("or", "(next_retry_at.is.null,next_retry_at.lte.$now)")
             parameter("order", "created_at.asc")
             parameter("limit", "1")
         }
         val candidateId = json.decodeFromString<List<Map<String, String>>>(selectResponse.bodyAsText())
-            .firstOrNull()?.get("id") ?: return null
+            .firstOrNull()?.get(idColumn) ?: return null
 
         // Step 2: atomically claim by patching status=RUNNING where id=<id> AND status IN (PENDING,FAILED).
         // If another worker already claimed it the status won't match and we get an empty result.
@@ -1462,7 +1529,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$candidateId")
+            parameter(idColumn, "eq.$candidateId")
             parameter("status", "in.(PENDING,FAILED)")
             contentType(ContentType.Application.Json)
             setBody("""{"status":"RUNNING","next_retry_at":null}""")
@@ -1471,11 +1538,12 @@ class AuthenticatedSupabaseClient(
     }
 
     suspend fun getSyncJobById(id: String): com.example.services.SyncJobEntity? {
+        val idColumn = idColumn("sync_jobs")
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter(idColumn, "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -1593,11 +1661,12 @@ class AuthenticatedSupabaseClient(
         val nextRetryJson = if (nextRetryAt != null) "\"$nextRetryAt\"" else "null"
         val attemptFragment = if (attemptCount != null) ""","attempt_count":$attemptCount""" else ""
         val body = """{"status":"$status","last_error":$errorJson,"plan_summary":$summaryJson,"completed_at":$completedAt,"next_retry_at":$nextRetryJson$attemptFragment}"""
+        val idColumn = idColumn("sync_jobs")
         val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/sync_jobs") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter(idColumn, "eq.$id")
             contentType(ContentType.Application.Json)
             setBody(body)
         }
@@ -2329,11 +2398,12 @@ class AuthenticatedSupabaseClient(
 
         // The create_person_for_new_user trigger fires and creates a blank person for this auth user.
         // Delete that blank so the unique constraint on auth_user_id doesn't block linking the real person.
+        val idColumn = idColumn("persons")
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             parameter("auth_user_id", "eq.$authId")
-            parameter("id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
+            parameter(idColumn, "neq.$personId")  // don't delete the real person if trigger somehow linked it
         }
 
         // Link the real person to this auth user
@@ -2341,7 +2411,7 @@ class AuthenticatedSupabaseClient(
             header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
-            parameter("id", "eq.$personId")
+            parameter(idColumn, "eq.$personId")
             setBody("""{"auth_user_id":"$authId"}""")
         }
     }
