@@ -1,0 +1,21 @@
+extend type Query @scope(to: ["google"]) {
+  """List all registered Google Workspace domains."""
+  googleWorkspaces: [GoogleWorkspace!]! @resolver
+
+  """List all configured Google domains."""
+  googleDomains: [GoogleWorkspace!]! @resolver
+}
+
+extend type Mutation @scope(to: ["google"]) {
+  """Register a Google Workspace domain."""
+  registerGoogleWorkspace(input: RegisterGoogleWorkspaceInput!): RegisterGoogleWorkspacePayload! @resolver
+
+  """Grant a ViaAccess group membership in a Google Workspace."""
+  createGoogleWorkspaceMembership(input: CreateGoogleWorkspaceMembershipInput!): CreateGoogleWorkspaceMembershipPayload! @resolver
+
+  """Remove a ViaAccess group from a Google Workspace."""
+  deleteGoogleWorkspaceMembership(input: DeleteGoogleWorkspaceMembershipInput!): VoidPayload! @resolver
+
+  """Enqueue a sync for a Google Workspace."""
+  syncGoogleWorkspace(externalGroupId: ID! @idOf(type: "GoogleWorkspace")): SyncJobPayload! @resolver
+}

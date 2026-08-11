@@ -1,12 +1,13 @@
 import java.io.ByteArrayOutputStream
-import com.example.schema.GenerateHibernateSchemaModelTask
-import com.example.schema.ValidatePgGraphqlSubtreesTask
+import dev.viaduct.persistence.gradle.BuildEffectiveHibernateModelTask
+import dev.viaduct.persistence.gradle.GenerateHibernateSchemaModelTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
     alias(libs.plugins.viaduct.module)
+    id("dev.viaduct.graphql-persistence") version "0.1.0-SNAPSHOT"
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
@@ -78,9 +79,6 @@ dependencies {
     // Playwright for browser-based end-to-end tests
     testImplementation("com.microsoft.playwright:playwright:1.52.0")
 
-    // buildSrc classes available in tests (e.g. SchemaParser)
-    testImplementation(files("buildSrc/build/libs/buildSrc.jar"))
-
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
@@ -92,6 +90,34 @@ dependencies {
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.assertions.json)
     testImplementation(libs.hibernate.core)
+    testImplementation(libs.liquibase.core)
+    testImplementation(libs.liquibase.hibernate)
+    implementation("dev.viaduct.persistence:pg-graphql-translation:0.1.0-SNAPSHOT")
+    testImplementation("dev.viaduct.persistence:schema-model-core:0.1.0-SNAPSHOT")
+    testImplementation("dev.viaduct.persistence:hibernate-codegen:0.1.0-SNAPSHOT")
+    testImplementation(
+        "dev.viaduct.persistence:liquibase-hibernate-integration:0.1.0-SNAPSHOT"
+    )
+}
+
+viaductPersistence {
+    packageName.set("com.example.schema.model")
+    unidirectionalTargetForeignKeyFields.add("Group.members")
+    schemaDiffUrl.set(
+        providers.gradleProperty("schemaDiffUrl")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
+            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
+    )
+    schemaDiffUser.set(
+        providers.gradleProperty("schemaDiffUser")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
+            .orElse("postgres")
+    )
+    schemaDiffPassword.set(
+        providers.gradleProperty("schemaDiffPassword")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
+            .orElse("postgres")
+    )
 }
 
 application {
@@ -153,6 +179,14 @@ tasks.withType<Test> {
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
     environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
+}
+
+tasks.named<Test>("test") {
+    exclude(
+        "**/HibernateSchemaModelTest.class",
+        "**/SchemaGenerationIntegrationTest.class",
+        "**/ProductionSchemaUpgradeIntegrationTest.class",
+    )
 }
 
 // ── Isolated test Supabase (spun up/down around E2E tests) ───────────────────
@@ -218,50 +252,13 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-// ── Convention-first Hibernate schema model spike ────────────────────────────
-// This is intentionally separate from main/runtime. It proves that the assembled
-// ViaductSchema can produce plain entities plus generated JPA mapping metadata.
-val hibernateSchemaModel = sourceSets.create("hibernateSchemaModel") {
-    kotlin.srcDir(layout.buildDirectory.dir("generated/hibernate-schema-model/kotlin"))
-    resources.srcDir(layout.buildDirectory.dir("generated/hibernate-schema-model/resources"))
-}
-
-val liquibaseHibernate by configurations.creating {
-    isCanBeConsumed = false
-    isCanBeResolved = true
-}
-
-dependencies {
-    liquibaseHibernate(libs.liquibase.core)
-    liquibaseHibernate(libs.liquibase.hibernate)
-    liquibaseHibernate(libs.picocli)
-    liquibaseHibernate(libs.postgresql.jdbc)
-}
-
-val validatePgGraphqlSubtrees =
-    tasks.register<ValidatePgGraphqlSubtreesTask>("validatePgGraphqlSubtrees") {
-        dependsOn("assembleViaductCentralSchema")
-        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-    }
-
-tasks.named("compileKotlin") {
-    dependsOn(validatePgGraphqlSubtrees)
-}
-
-val generateHibernateSchemaModel =
-    tasks.register<GenerateHibernateSchemaModelTask>("generateHibernateSchemaModel") {
-        dependsOn("assembleViaductCentralSchema")
-        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-        outputDirectory.set(layout.buildDirectory.dir("generated/hibernate-schema-model"))
-        packageName.set("com.example.schema.model")
-    }
-
 val generateSchemaGenerationTestModel =
     tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
         dependsOn("assembleViaductCentralSchema")
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
         packageName.set("com.example.schema.fixture")
+        unidirectionalTargetForeignKeyFields.add("Group.members")
     }
 
 sourceSets["test"].kotlin.srcDir(
@@ -280,97 +277,75 @@ tasks.named("processTestResources") {
     dependsOn(generateSchemaGenerationTestModel)
 }
 
-tasks.named(hibernateSchemaModel.getCompileTaskName("kotlin")) {
-    dependsOn(generateHibernateSchemaModel)
-}
-tasks.matching { it.name == "kspHibernateSchemaModelKotlin" }.configureEach {
-    dependsOn(generateHibernateSchemaModel)
-}
-tasks.named(hibernateSchemaModel.processResourcesTaskName) {
-    dependsOn(generateHibernateSchemaModel)
-}
-
-tasks.register<JavaExec>("hibernateSchemaSnapshot") {
-    group = "verification"
-    description = "Write a review-only Liquibase snapshot of the generated Hibernate model."
-    dependsOn(hibernateSchemaModel.classesTaskName)
-    classpath = hibernateSchemaModel.runtimeClasspath + liquibaseHibernate
-    mainClass.set("liquibase.integration.commandline.LiquibaseCommandLine")
-
-    val snapshotFile = layout.buildDirectory.file("schema-diff/hibernate-snapshot.json")
-    outputs.file(snapshotFile)
-    doFirst {
-        snapshotFile.get().asFile.parentFile.mkdirs()
-        snapshotFile.get().asFile.delete()
-        args(
-            "--url=hibernate:ejb3:gateloom-schema",
-            "--output-file=${snapshotFile.get().asFile.absolutePath}",
-            "snapshot",
-            "--snapshot-format=json",
+val buildSchemaGenerationTestEffectiveModel =
+    tasks.register<BuildEffectiveHibernateModelTask>("buildSchemaGenerationTestEffectiveModel") {
+        dependsOn("testClasses")
+        semanticModelFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/" +
+                    "viaduct-persistence-model.tsv"
+            )
+        )
+        mappingFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+            )
+        )
+        modelClasspath.from(sourceSets["test"].runtimeClasspath)
+        packageName.set("com.example.schema.fixture")
+        outputDirectory.set(
+            layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
         )
     }
-}
 
-tasks.register<JavaExec>("hibernateSchemaDiff") {
-    group = "verification"
-    description = "Write a review-only Liquibase SQL diff against a Flyway-created PostgreSQL database."
-    dependsOn(hibernateSchemaModel.classesTaskName)
-    classpath = hibernateSchemaModel.runtimeClasspath + liquibaseHibernate
-    mainClass.set("liquibase.integration.commandline.LiquibaseCommandLine")
-
-    val diffFile = layout.buildDirectory.file("schema-diff/hibernate-review.postgresql.sql")
-    outputs.file(diffFile)
-    outputs.upToDateWhen { false }
-    doFirst {
-        val databaseUrl = providers.gradleProperty("schemaDiffUrl")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
-            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
-            .get()
-        val databaseUser = providers.gradleProperty("schemaDiffUser")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
-            .orElse("postgres")
-            .get()
-        val databasePassword = providers.gradleProperty("schemaDiffPassword")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
-            .orElse("postgres")
-            .get()
-        diffFile.get().asFile.parentFile.mkdirs()
-        diffFile.get().asFile.delete()
-        val generatedTablePattern = layout.buildDirectory
-            .file("generated/hibernate-schema-model/resources/META-INF/persistent-tables.txt")
-            .get().asFile.readLines()
-            .filter(String::isNotBlank)
-            .joinToString("|")
-        args(
-            "--reference-url=hibernate:ejb3:gateloom-schema",
-            "--url=$databaseUrl",
-            "--username=$databaseUser",
-            "--password=$databasePassword",
-            "--include-objects=table:($generatedTablePattern)",
-            "diff-changelog",
-            "--changelog-file=${diffFile.get().asFile.absolutePath}",
+val buildCustomizedSchemaGenerationTestEffectiveModel =
+    tasks.register<BuildEffectiveHibernateModelTask>(
+        "buildCustomizedSchemaGenerationTestEffectiveModel"
+    ) {
+        dependsOn("testClasses")
+        semanticModelFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/" +
+                    "viaduct-persistence-model.tsv"
+            )
+        )
+        mappingFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+            )
+        )
+        modelClasspath.from(sourceSets["test"].runtimeClasspath)
+        packageName.set("com.example.schema.fixture")
+        physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
+        metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
+        outputDirectory.set(
+            layout.buildDirectory.dir("generated/schema-generation-test-customized-model")
         )
     }
-}
 
 tasks.register<Test>("hibernateSchemaModelTest") {
     group = "verification"
     description = "Run convention-first Hibernate schema model tests without starting Supabase."
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
+    classpath = sourceSets["test"].runtimeClasspath +
+        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
     useJUnitPlatform()
     include("**/HibernateSchemaModelTest.class")
-    dependsOn("testClasses")
+    dependsOn(
+        buildSchemaGenerationTestEffectiveModel,
+        buildCustomizedSchemaGenerationTestEffectiveModel,
+    )
 }
 
 tasks.register<Test>("schemaGenerationIntegrationTest") {
     group = "verification"
     description = "Generate a database from GraphQL and query it through Supabase pg_graphql."
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
+    classpath = sourceSets["test"].runtimeClasspath +
+        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
     useJUnitPlatform()
     include("**/SchemaGenerationIntegrationTest.class")
-    dependsOn("testClasses")
+    dependsOn(buildSchemaGenerationTestEffectiveModel)
 }
 
 tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {

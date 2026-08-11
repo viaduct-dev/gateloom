@@ -1,0 +1,10 @@
+extend type Query @scope(to: ["default"]) {
+  """List all Buffer social profiles connected to this account."""
+  bufferProfiles: [BufferProfile!]! @resolver
+
+  """List pending (queued) posts for a Buffer profile."""
+  bufferPendingPosts(profileId: String!): [BufferPost!]! @resolver
+
+  """List recently sent posts for a Buffer profile."""
+  bufferSentPosts(profileId: String!): [BufferPost!]! @resolver
+}
