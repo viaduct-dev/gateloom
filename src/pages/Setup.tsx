@@ -3,6 +3,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Settings, CheckCircle2, XCircle, ExternalLink, RefreshCw } from "lucide-react";
+import { BACKEND_URL } from "@/lib/backend-url";
 
 interface SetupStatus {
   configured: boolean;
@@ -21,19 +22,11 @@ export default function Setup({ error: initError }: SetupProps = {}) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(initError || null);
 
-  const localHostname =
-    window.location.hostname.includes(":") && !window.location.hostname.startsWith("[")
-      ? `[${window.location.hostname}]`
-      : window.location.hostname;
-  const graphqlEndpoint =
-    import.meta.env.VITE_GRAPHQL_ENDPOINT || `http://${localHostname}:10000/graphql`;
-  const backendUrl = graphqlEndpoint.replace("/graphql", "");
-
   const checkBackendStatus = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await fetch(`${backendUrl}/setup`);
+      const response = await fetch(`${BACKEND_URL}/setup`);
       if (response.ok) {
         const status = await response.json();
         setBackendStatus(status);
@@ -45,7 +38,7 @@ export default function Setup({ error: initError }: SetupProps = {}) {
     } finally {
       setLoading(false);
     }
-  }, [backendUrl]);
+  }, []);
 
   useEffect(() => {
     checkBackendStatus();

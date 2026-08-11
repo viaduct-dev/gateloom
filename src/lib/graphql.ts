@@ -1,4 +1,5 @@
 import { getSupabase } from "@/integrations/supabase/client";
+import { GRAPHQL_ENDPOINT } from "@/lib/backend-url";
 
 interface GraphQLResponse<T> {
   data?: T;
@@ -18,51 +19,6 @@ function debugError(...args: unknown[]) {
     console.error(...args);
   }
 }
-
-/**
- * Normalize the GraphQL endpoint URL.
- * Handles various formats:
- * - Full URL: https://example.com/graphql
- * - Host:port from Render: example.onrender.com:443
- * - Hostname only: example.onrender.com
- * - Internal Render hostname: viaduct-backend:10000 (derives public URL from current location)
- * - Local development: http://localhost:10000/graphql
- */
-function normalizeGraphQLEndpoint(endpoint: string | undefined): string {
-  if (!endpoint) {
-    const hostname = typeof window === "undefined" ? "localhost" : window.location.hostname;
-    const formattedHostname =
-      hostname.includes(":") && !hostname.startsWith("[") ? `[${hostname}]` : hostname;
-    return `http://${formattedHostname}:10000/graphql`;
-  }
-
-  // Already a full URL
-  if (endpoint.startsWith("http://") || endpoint.startsWith("https://")) {
-    // Ensure it ends with /graphql
-    return endpoint.endsWith("/graphql") ? endpoint : `${endpoint}/graphql`;
-  }
-
-  // Check if this is an internal Render hostname (no dots, like "viaduct-backend:10000")
-  // These are internal service discovery names that browsers can't resolve
-  const hostPart = endpoint.split(":")[0];
-  if (!hostPart.includes(".") && typeof window !== "undefined") {
-    // Derive the backend URL from the frontend URL
-    // viaduct-frontend.onrender.com -> viaduct-backend.onrender.com
-    const currentHost = window.location.hostname;
-    if (currentHost.includes(".onrender.com")) {
-      const backendHost = currentHost.replace("-frontend", "-backend");
-      debugLog(`[GraphQL] Detected internal hostname, using derived URL: https://${backendHost}/graphql`);
-      return `https://${backendHost}/graphql`;
-    }
-  }
-
-  // Host:port format (from Render's fromService.hostport)
-  // or hostname only (from Render's fromService.host)
-  const baseUrl = `https://${endpoint}`;
-  return `${baseUrl}/graphql`;
-}
-
-const GRAPHQL_ENDPOINT = normalizeGraphQLEndpoint(import.meta.env.VITE_GRAPHQL_ENDPOINT);
 
 export class PermissionError extends Error {
   constructor(message: string) {
