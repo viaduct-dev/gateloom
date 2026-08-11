@@ -105,7 +105,7 @@ You can verify or update these values after deployment by going to the [Render D
 Click **Deploy Blueprint**. Render will create two services:
 
 - **gateloom-backend** -- A Docker web service running the Viaduct/Kotlin GraphQL backend
-- **gateloom-frontend** -- A static site serving the React frontend
+- **gateloom** -- A static site serving the React frontend
 
 The backend build takes several minutes on the first deploy (JVM/Gradle build). Subsequent deploys are faster due to Docker layer caching.
 
@@ -252,7 +252,7 @@ If you already deployed the template using the Blueprint in Part 2, you can swit
 3. Scroll down to **Build & Deploy**. You'll see the **Repository** and **Branch** fields with **Edit** buttons.
 4. Click **Edit** next to **Repository** and change it to your fork's URL.
 5. Optionally change the **Branch** to whichever branch you want to deploy from.
-6. Repeat for the **gateloom-frontend** service.
+6. Repeat for the **gateloom** service.
 
 ![Render Settings showing Repository and Branch with Edit buttons](setup-guide/12-render-settings-repo-branch.png)
 

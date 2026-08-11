@@ -118,7 +118,7 @@ supabase db reset    # Reapply all migrations from scratch
 Defined in `render.yaml`. Two services:
 
 - **gateloom-backend** — Docker web service (CRaC restore, port 10000)
-- **gateloom-frontend** — Static site (Vite build output from `./dist`)
+- **gateloom** — Static site (Vite build output from `./dist`)
 
 `ALLOWED_ORIGINS` and `VITE_GRAPHQL_ENDPOINT` are auto-configured via Render service linking. Only three credentials are needed: `SUPABASE_PROJECT_ID`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
 

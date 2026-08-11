@@ -70,7 +70,7 @@ services:
       # Auto-configured to allow the frontend service
       - key: ALLOWED_ORIGINS
         fromService:
-          name: gateloom-frontend
+          name: gateloom
           type: web
           property: host
 
