@@ -10,14 +10,6 @@ plugins {
     application
 }
 
-viaductApplication {
-    modulePackagePrefix.set("com.example")
-}
-
-viaductModule {
-    modulePackageSuffix.set("resolvers")
-}
-
 dependencies {
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).

@@ -21,9 +21,8 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleBootstrapper
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
-import viaduct.service.runtime.SchemaConfiguration
 import viaduct.service.ViaductBuilder
 
 /**
@@ -48,18 +47,18 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     val cracInjector = DelegatingTenantCodeInjector()
 
     val scopes = listOf(
-        SchemaScopeInfo("public",  setOf("public")),
-        SchemaScopeInfo("default", setOf("default", "public")),
-        SchemaScopeInfo("github",  setOf("default", "github", "public")),
-        SchemaScopeInfo("asana",   setOf("default", "asana",  "public")),
-        SchemaScopeInfo("discord", setOf("default", "discord","public")),
-        SchemaScopeInfo("google",  setOf("default", "google", "public")),
-        SchemaScopeInfo("admin",   setOf("default", "github", "asana", "discord", "google", "admin", "public"))
-    ).map { SchemaConfiguration.ScopeConfig(it.schemaId.id, it.scopesToApply ?: emptySet()) }
+        SchemaScopeInfo.Scoped("public", setOf("public")),
+        SchemaScopeInfo.Scoped("default", setOf("default", "public")),
+        SchemaScopeInfo.Scoped("github", setOf("default", "github", "public")),
+        SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
+        SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
+        SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+    )
 
     val viaduct = ViaductBuilder()
-        .withTenantModuleBootstrapper(SharedTenantModuleBootstrapper(cracInjector))
-        .withSchemaConfiguration(SchemaConfiguration.fromResources(scopes = scopes.toSet()))
+        .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
+        .withScopedSchemas(scopes)
         .build()
 
     val koin = koinApplication {
