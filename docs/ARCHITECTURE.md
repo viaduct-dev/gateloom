@@ -85,7 +85,7 @@ Supabase CLI uses Docker-compatible containers. This project uses Podman instead
 - **macOS**: initializes and starts a Podman machine, then uses its forwarded socket.
 - **Linux/WSL 2**: uses native rootless Podman and starts a user-owned `podman system service` socket. If systemd is available, the task first tries `podman.socket` activation.
 
-`DOCKER_HOST` is selected by `.mise/scripts/get-podman-socket.sh`; no manual export is normally needed.
+`DOCKER_HOST` is selected by `.mise/scripts/get-podman-socket.sh`; no manual export is normally needed. The detector honors `CONTAINER_HOST`, asks Podman for its default local connection and native Linux service path, then falls back to the platform defaults.
 
 ### Troubleshooting
 
