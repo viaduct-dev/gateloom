@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.subtree.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequestPayload
 
@@ -38,7 +39,7 @@ class SubmitOnboardingIdentitiesResolver(
             }
 
             val entity = svc.updateOnboardingRequest(requestId, body)
-            onboardingRequest = entity.toGrt(ctx)
+            onboardingRequest = ctx.onboardingRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

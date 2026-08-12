@@ -2,20 +2,20 @@
 Represents the ability to administer a Viaduct tenant.
 Governance-only — does not produce RECONCILE_ASSET jobs.
 """
-type TenantAsset implements Node @scope(to: ["default"]) {
+type TenantAsset implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
-  policies: [TenantAssetPolicy!]! @resolver
+  policies: [TenantAssetPolicy!]!
   createdAt: DateTime!
 }
 
 """
 Grants a group a permission level on a tenant.
 """
-type TenantAssetPolicy implements Node @scope(to: ["default"]) {
+type TenantAssetPolicy implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
-  tenantAsset: TenantAsset! @resolver
-  group: Group! @resolver
+  tenantAsset: TenantAsset!
+  group: Group!
   permission: TenantPermission!
   createdAt: DateTime!
 }
@@ -30,7 +30,7 @@ enum TenantPermission @scope(to: ["default"]) {
 """
 An async sync/import/preview job for an external asset.
 """
-type SyncJob implements Node @scope(to: ["default"]) @subtree {
+type SyncJob implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   externalGroup: ExternalGroup!
   groupType: String!
@@ -66,7 +66,7 @@ enum SyncJobStatus @scope(to: ["default"]) {
 A person managed by ViaAccess. May or may not have a ViaAccess login.
 Persons can be added to groups and provisioned in external systems before ever signing in.
 """
-type Person implements Node @scope(to: ["default"]) @subtree {
+type Person implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   displayName: String
   email: String
@@ -79,7 +79,7 @@ type Person implements Node @scope(to: ["default"]) @subtree {
 A person's mapped identity in an external provider (GitHub, Asana, etc.).
 Multiple identities across different providers can belong to the same person.
 """
-type ExternalIdentity implements Node @scope(to: ["default"]) @subtree {
+type ExternalIdentity implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   person: Person!
   provider: String!
@@ -137,9 +137,9 @@ input UpdatePersonInput @scope(to: ["default"]) {
 }
 
 
-type OnboardingRequest implements Node @scope(to: ["default"]) {
+type OnboardingRequest implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
-  person: Person! @resolver
+  person: Person!
   status: OnboardingRequestStatus!
   githubUsername: String
   githubUserId: String
@@ -184,10 +184,10 @@ extend type Query @scope(to: ["default"]) {
   myPerson: Person @resolver(isSelective: true)
 
   """Get all tenant assets."""
-  tenantAssets: [TenantAsset!]! @resolver
+  tenantAssets: [TenantAsset!]! @resolver(isSelective: true)
 
   """Get a specific tenant asset by name."""
-  tenantAsset(tenantName: String!): TenantAsset @resolver
+  tenantAsset(tenantName: String!): TenantAsset @resolver(isSelective: true)
 
   """Poll sync job status — used by clients and agents waiting on async operations."""
   syncJob(id: ID! @idOf(type: "SyncJob")): SyncJob @resolver(isSelective: true)
@@ -214,10 +214,10 @@ extend type Query @scope(to: ["default"]) {
   hasTenantPermission(tenantName: String!, permission: TenantPermission!): Boolean! @resolver
 
   """List pending onboarding requests. Admin only."""
-  pendingOnboardingRequests: [OnboardingRequest!]! @resolver
+  pendingOnboardingRequests: [OnboardingRequest!]! @resolver(isSelective: true)
 
   """Get the current user's own onboarding request, if any."""
-  myOnboardingRequest: OnboardingRequest @resolver
+  myOnboardingRequest: OnboardingRequest @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {

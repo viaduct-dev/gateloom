@@ -272,7 +272,7 @@ private fun Connection.seedGeneratedSchema() {
               ('$externalGroupId', 'GITHUB_TEAM', 'github', 'team-1',
                'Generated external group', true, now());
 
-            INSERT INTO public.group_members (id, group_id, person_id, joined_at)
+            INSERT INTO public.group_members (_uuid_id, group_id, person_id, joined_at)
             VALUES
               ('40000000-0000-0000-0000-000000000001', '$groupId', '$personId', now());
 
@@ -297,18 +297,18 @@ private fun Connection.seedGeneratedSchema() {
               ('70000000-0000-0000-0000-000000000001', '$externalGroupId',
                'GITHUB_TEAM', 'github', 'PREVIEW_ASSET', 'PENDING', 0, now());
 
-            INSERT INTO public.tenant_assets (id, tenant_name, created_at)
+            INSERT INTO public.tenant_assets (_uuid_id, tenant_name, created_at)
             VALUES ('80000000-0000-0000-0000-000000000001', 'default', now());
 
             INSERT INTO public.tenant_asset_policies
-              (id, tenant_asset_id, group_id, permission, created_at)
+              (_uuid_id, tenant_asset_id, group_id, permission, created_at)
             VALUES
               ('90000000-0000-0000-0000-000000000001',
                '80000000-0000-0000-0000-000000000001',
                '$groupId', 'EDITOR', now());
 
             INSERT INTO public.access_requests
-              (id, tenant_name, external_group_id, group_id, requested_permission,
+              (_uuid_id, tenant_name, external_group_id, group_id, requested_permission,
                status, requested_by, requested_at)
             VALUES
               ('a0000000-0000-0000-0000-000000000001', 'github',
@@ -316,7 +316,7 @@ private fun Connection.seedGeneratedSchema() {
                '00000000-0000-0000-0000-000000000001', now());
 
             INSERT INTO public.import_requests
-              (id, tenant_name, team_slug, team_name, org, group_name, status,
+              (_uuid_id, tenant_name, team_slug, team_name, org, group_name, status,
                requested_by, requested_at, result_group_id)
             VALUES
               ('b0000000-0000-0000-0000-000000000001', 'github', 'team',
@@ -324,7 +324,7 @@ private fun Connection.seedGeneratedSchema() {
                '00000000-0000-0000-0000-000000000001', now(), '$groupId');
 
             INSERT INTO public.onboarding_requests
-              (id, person_id, status, created_at, requires_approval)
+              (_uuid_id, person_id, status, created_at, requires_approval)
             VALUES
               ('c0000000-0000-0000-0000-000000000001', '$personId',
                'PENDING', now(), true);

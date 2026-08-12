@@ -5,11 +5,11 @@ Approval uses CAS (PENDING → APPROVED) followed by idempotent side-effects
 (policy upsert, sync enqueue, audit log). If side-effects fail after the
 status transition commits, re-calling approveAccessRequest replays them.
 """
-type AccessRequest implements Node @scope(to: ["default"]) {
+type AccessRequest implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
-  externalGroup: ExternalGroup! @resolver
-  group: Group! @resolver
+  externalGroup: ExternalGroup!
+  group: Group!
   requestedPermission: String!
   status: AccessRequestStatus!
   requestedBy: ID!
@@ -45,7 +45,7 @@ extend type Query @scope(to: ["default"]) {
   Requires TenantAsset(tenantName) EDITOR or higher.
   Requesters can also see their own past requests here.
   """
-  pendingAccessRequests(tenantName: String!): [AccessRequest!]! @resolver
+  pendingAccessRequests(tenantName: String!): [AccessRequest!]! @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {

@@ -5,7 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AddGroupMemberPayload
-import viaduct.api.grts.Person
+import viaduct.api.grts.GroupMember
 
 @Resolver
 class AddGroupMemberResolver(
@@ -31,17 +31,9 @@ class AddGroupMemberResolver(
                 ctx.authenticatedClient.createSyncJob(asset.assetId, asset.assetType, asset.tenantName, "RECONCILE_ASSET")
             }
 
-            val personEntity = ctx.authenticatedClient.getPersonById(personId)
-            val personGrt = personEntity?.toGrt(ctx) ?: Person.Builder(ctx)
-                .id(ctx.globalIDFor(Person.Reflection, personId))
-                .createdAt(java.time.Instant.EPOCH)
-                .build()
-
-            groupMember = viaduct.api.grts.GroupMember.Builder(ctx)
-                .id(memberEntity.id)
-                .person(personGrt)
-                .joinedAt(memberEntity.joined_at.toGraphQLInstant())
-                .build()
+            groupMember = ctx.nodeRef(
+                ctx.globalIDFor(GroupMember.Reflection, memberEntity.id),
+            )
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

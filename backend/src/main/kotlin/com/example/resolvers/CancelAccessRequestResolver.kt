@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.accessRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequestPayload
 
@@ -26,7 +27,9 @@ class CancelAccessRequestResolver(
                 ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
             }
 
-            accessRequest = accessRequestService.cancel(ctx.authenticatedClient, requestId, ctx.userId).toGrt(ctx)
+            val entity =
+                accessRequestService.cancel(ctx.authenticatedClient, requestId, ctx.userId)
+            accessRequest = ctx.accessRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

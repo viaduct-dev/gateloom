@@ -355,7 +355,7 @@ class InviteUserTest : FunSpec({
         requestId shouldNotBe null
 
         val requestsResp = runBlocking {
-            http.get("$supabaseUrl/rest/v1/onboarding_requests?id=eq.$requestId&select=id,person_id") {
+            http.get("$supabaseUrl/rest/v1/onboarding_requests?_uuid_id=eq.$requestId&select=_uuid_id,person_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }

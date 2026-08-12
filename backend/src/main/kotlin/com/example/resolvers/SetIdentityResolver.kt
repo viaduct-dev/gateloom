@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
+import com.example.subtree.externalIdentityRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ExternalIdentityPayload
 
@@ -24,7 +25,7 @@ class SetIdentityResolver(
                 externalUsername = input.externalUsername,
                 verified = true
             )
-            externalIdentity = entity.toGrt(ctx)
+            externalIdentity = ctx.externalIdentityRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

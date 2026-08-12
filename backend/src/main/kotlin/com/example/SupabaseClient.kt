@@ -435,7 +435,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$memberId")
+            parameter("_uuid_id", "eq.$memberId")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
@@ -865,7 +865,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -885,7 +885,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -933,7 +933,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/tenant_asset_policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -2168,7 +2168,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -2200,7 +2200,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("status", "eq.PENDING")  // Only update if still PENDING — concurrent reviewer gets empty response
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -2246,7 +2246,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/import_requests") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(
@@ -2273,7 +2273,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("status", "eq.PENDING")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -2359,7 +2359,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             setBody(body)
         }
         return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
@@ -2390,7 +2390,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()

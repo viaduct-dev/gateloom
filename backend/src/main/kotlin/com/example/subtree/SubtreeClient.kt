@@ -5,6 +5,12 @@ package com.example.subtree
 import com.example.resolvers.graphQLContext
 import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
 import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslationSchema
+import graphql.language.AstPrinter
+import graphql.language.Document
+import graphql.language.FragmentDefinition
+import graphql.language.FragmentSpread
+import graphql.language.SelectionSet as GraphqlSelectionSet
+import graphql.parser.Parser
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
 import io.ktor.client.request.post
@@ -15,17 +21,24 @@ import io.ktor.http.contentType
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import viaduct.api.context.ExecutionContext
+import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.mapping.GRTDomain
 import viaduct.api.mapping.JsonDomain
+import viaduct.api.reflect.CompositeField
+import viaduct.api.reflect.Type
 import viaduct.api.select.OutputSelectionFragment
 import viaduct.api.select.SelectionSet
 import viaduct.api.types.CompositeOutput
+import viaduct.api.types.NodeObject
+import viaduct.api.types.Query
 import viaduct.apiannotations.InternalApi
 
 class SubtreeClient(
@@ -45,7 +58,7 @@ class SubtreeClient(
         }.readText()
     )
 
-    suspend fun <T : CompositeOutput> fetch(
+    private suspend fun <T : CompositeOutput> fetch(
         ctx: ExecutionContext,
         subtree: Subtree,
         fragment: OutputSelectionFragment<T>,
@@ -65,27 +78,90 @@ class SubtreeClient(
             .toGRT(ctx, fragment)
     }
 
-    /**
-     * Like [fetch], but for GraphQL fields whose Viaduct return type is a bare `[T!]!` list
-     * rather than a `Collection` wrapper type (e.g. `persons: [Person!]!`, unlike
-     * `groups: GroupCollection!`). Since there's no wrapper type, [fragment] is typed by
-     * the element type `T` directly — its Main fragment's type condition is already `T`'s
-     * pg_graphql type name, so (unlike [fetch]) no Collection->Connection rewrite is needed.
-     * Every element's flat node JSON is mapped individually through the same
-     * `OutputSelectionFragment<T>`.
-     */
-    suspend fun <T : CompositeOutput> fetchList(
-        ctx: ExecutionContext,
+    suspend fun <T> fetchNode(
+        ctx: ResolverExecutionContext<out Query>,
         subtree: Subtree,
-        fragment: OutputSelectionFragment<T>,
-    ): List<T> {
-        val fragmentDoc = PgGraphqlTranslation.translateSelectionDocument(
-            document = fragment.document,
-            schema = translationSchema,
-            rewriteCollectionTypes = false,
+        ownedFragment: OutputSelectionFragment<T>,
+        requestedSelections: SelectionSet<T>,
+    ): T where T : CompositeOutput, T : NodeObject {
+        val referenceSelections = requestedNodeReferenceSelections(
+            requestedSelections,
+            ownedFragment,
         )
-        val nodes = fetchJsonEdges(ctx, subtree.root, fragmentDoc)
-        return nodes.map { it.toGRT(ctx, fragment) }
+        if (referenceSelections.isEmpty()) {
+            return fetch(ctx, subtree, ownedFragment)
+        }
+
+        val document = addNodeReferenceFragment(
+            ownedFragment.document,
+            ownedFragment.type.name,
+            referenceSelections.map(NodeReferenceSelection::upstreamSelection),
+        )
+        val fragmentDoc = PgGraphqlTranslation.translateSelectionDocument(
+            document,
+            translationSchema,
+        )
+        val response = fetchJson(ctx, subtree.root, fragmentDoc)
+        val restored = PgGraphqlTranslation.restoreViaductResponseShape(response).jsonObject
+        val baseJson = if (ownedFragment.isEmpty()) {
+            buildJsonObject { put("__typename", ownedFragment.type.name) }
+        } else {
+            buildJsonObject {
+                restored.forEach { (key, value) ->
+                    if (referenceSelections.none { it.responseKeys.contains(key) }) {
+                        put(key, value)
+                    }
+                }
+            }
+        }
+        val base = baseJson.toGRT(ctx, ownedFragment)
+        return attachNodeReferences(
+            base,
+            restored,
+            referenceSelections,
+            ctx,
+        )
+    }
+
+    suspend fun fetchUuidIds(
+        ctx: ExecutionContext,
+        collectionField: String,
+        arguments: String = "",
+        variableDefinitions: String = "",
+        variables: JsonObject = buildJsonObject {},
+    ): List<String> {
+        val operation = if (variableDefinitions.isBlank()) {
+            "query"
+        } else {
+            "query($variableDefinitions)"
+        }
+        val root = SubtreeRoot(
+            field = collectionField,
+            arguments = arguments,
+            variableDefinitions = variableDefinitions,
+            variables = variables,
+        )
+        val data = postSubtreeQuery(
+            ctx,
+            root,
+            """
+            $operation {
+              $collectionField$arguments {
+                edges {
+                  node {
+                    uuidId
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+        val edges = data["edges"]?.jsonArray
+            ?: error("Subtree response for '$collectionField' did not include 'edges'")
+        return edges.map { edge ->
+            edge.jsonObject["node"]?.jsonObject?.get("uuidId")?.jsonPrimitive?.content
+                ?: error("Subtree response for '$collectionField' had an edge with no 'uuidId'")
+        }
     }
 
     private suspend fun postSubtreeQuery(
@@ -128,26 +204,163 @@ class SubtreeClient(
             ?: error("Subtree response for '${root.responseKey}' matched no rows")
     }
 
-    /** Fetches every `edges[].node` from a Connection, for [fetchList]'s bare-list case. */
-    private suspend fun fetchJsonEdges(
-        ctx: ExecutionContext,
-        root: SubtreeRoot,
-        fragmentDoc: String,
-    ): List<JsonObject> {
-        val queryText = PgGraphqlTranslation.buildRootQuery(
-            field = root.field,
-            arguments = root.arguments,
-            variableDefinitions = root.variableDefinitions,
-            fragmentDocument = fragmentDoc,
-            singleViaFilteredCollection = true,
+    /**
+     * Finds requested Node-valued fields from generated GRT reflection. Collection element
+     * types come from the generated pg_graphql translation schema, so this stays generic as
+     * persistent GraphQL types and relationships are added.
+     */
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> requestedNodeReferenceSelections(
+        requestedSelections: SelectionSet<T>,
+        ownedFragment: OutputSelectionFragment<T>,
+    ): List<NodeReferenceSelection> where T : CompositeOutput, T : NodeObject {
+        val fieldsClass = Class.forName("${ownedFragment.type.kcls.java.name}\$Fields")
+        val fieldsInstance = fieldsClass.getField("INSTANCE").get(null)
+        return fieldsClass.methods
+            .asSequence()
+            .filter {
+                it.parameterCount == 0 &&
+                    CompositeField::class.java.isAssignableFrom(it.returnType)
+            }
+            .mapNotNull { it.invoke(fieldsInstance) as? CompositeField<T, *> }
+            .filter { requestedSelections.contains(it) }
+            .mapNotNull { field ->
+                when {
+                    translationSchema.collectionElementType(field.type.name) != null ->
+                        NodeReferenceSelection(
+                            fieldName = field.name,
+                            targetType = field.type,
+                            isCollection = true,
+                            nodeType = collectionElementType(field.type),
+                        )
+                    NodeObject::class.java.isAssignableFrom(field.type.kcls.java) ->
+                        NodeReferenceSelection(
+                            fieldName = field.name,
+                            targetType = field.type,
+                            isCollection = false,
+                            nodeType = field.type,
+                        )
+                    else -> null
+                }
+            }
+            .distinctBy(NodeReferenceSelection::fieldName)
+            .toList()
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun collectionElementType(collectionType: Type<*>): Type<*> {
+        val elementTypeName = checkNotNull(
+            translationSchema.collectionElementType(collectionType.name)
         )
-        val data = postSubtreeQuery(ctx, root, queryText)
-        val edges = data["edges"]?.jsonArray
-            ?: error("Subtree response for '${root.responseKey}' did not include 'edges'")
-        return edges.map { edge ->
-            edge.jsonObject["node"]?.jsonObject
-                ?: error("Subtree response for '${root.responseKey}' had an edge with no 'node'")
+        val reflectionClass = Class.forName(
+            "${collectionType.kcls.java.packageName}.$elementTypeName\$Reflection"
+        )
+        return reflectionClass.getField("INSTANCE").get(null) as Type<*>
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> attachNodeReferences(
+        base: T,
+        response: JsonObject,
+        references: List<NodeReferenceSelection>,
+        ctx: ResolverExecutionContext<out Query>,
+    ): T where T : CompositeOutput, T : NodeObject {
+        val builder = base::class.java.getMethod("toBuilder").invoke(base)
+        references.forEach { reference ->
+            val fieldValue = if (reference.isCollection) {
+                val nodes = response[reference.fieldName]
+                    ?.jsonObject
+                    ?.get("nodes")
+                    ?.jsonArray
+                    .orEmpty()
+                    .map { node ->
+                        nodeRef(
+                            ctx,
+                            reference.nodeType,
+                            node.jsonObject["uuidId"]!!.jsonPrimitive.content,
+                        )
+                    }
+                val collectionBuilderClass =
+                    Class.forName("${reference.targetType.kcls.java.name}\$Builder")
+                val collectionBuilder = collectionBuilderClass
+                    .getConstructor(ExecutionContext::class.java)
+                    .newInstance(ctx)
+                collectionBuilderClass.getMethod("nodes", List::class.java)
+                    .invoke(collectionBuilder, nodes)
+                collectionBuilderClass.getMethod("build").invoke(collectionBuilder)
+            } else {
+                val value = response[reference.responseAlias]
+                if (value == null || value is JsonNull) {
+                    null
+                } else {
+                    nodeRef(ctx, reference.nodeType, value.jsonPrimitive.content)
+                }
+            }
+            val setter = builder::class.java.methods.single {
+                it.name == reference.fieldName && it.parameterCount == 1
+            }
+            setter.invoke(builder, fieldValue)
         }
+        return builder::class.java.getMethod("build").invoke(builder) as T
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun nodeRef(
+        ctx: ResolverExecutionContext<out Query>,
+        type: Type<*>,
+        internalId: String,
+    ): NodeObject = ctx.nodeRef(ctx.globalIDFor(type as Type<NodeObject>, internalId))
+
+    private fun addNodeReferenceFragment(
+        document: String,
+        typeName: String,
+        selections: List<String>,
+    ): String {
+        val parsed = Parser().parseDocument(document)
+        val spread = FragmentSpread.newFragmentSpread("ViaductNodeReferences").build()
+        val definitions = parsed.definitions.map { definition ->
+            if (definition is FragmentDefinition && definition.name == "Main") {
+                definition.transform { builder ->
+                    builder.selectionSet(
+                        GraphqlSelectionSet.newSelectionSet(
+                            definition.selectionSet.selections + spread
+                        ).build()
+                    )
+                }
+            } else {
+                definition
+            }
+        }.toMutableList()
+        val referenceFragment = Parser().parseDocument(
+            """
+            fragment ViaductNodeReferences on $typeName {
+              ${selections.joinToString("\n")}
+            }
+            """.trimIndent()
+        ).getFirstDefinitionOfType(FragmentDefinition::class.java).orElseThrow()
+        definitions += referenceFragment
+        return AstPrinter.printAstCompact(
+            Document.newDocument().definitions(definitions).build()
+        )
+    }
+
+    private data class NodeReferenceSelection(
+        val fieldName: String,
+        val targetType: Type<*>,
+        val isCollection: Boolean,
+        val nodeType: Type<*>,
+    ) {
+        val responseAlias: String = "_viaduct_ref_$fieldName"
+        val responseKeys: Set<String> =
+            if (isCollection) setOf(fieldName) else setOf(responseAlias)
+        // Generated direct foreign-key fields use the default `<relationship>Id` convention.
+        // Custom persistence naming will need to expose this mapping in translation metadata.
+        val upstreamSelection: String =
+            if (isCollection) {
+                "$fieldName { nodes { uuidId } }"
+            } else {
+                "$responseAlias: ${fieldName}Id"
+            }
     }
 }
 

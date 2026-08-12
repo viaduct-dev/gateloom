@@ -6,7 +6,7 @@ import com.example.services.GroupService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
-import com.example.subtree.groupRootRef
+import com.example.subtree.groupRef
 import com.example.sync.GitHubOrgClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.DirectImportTeamPayload
@@ -42,7 +42,7 @@ class DirectImportTeamResolver(
                 ctx.authenticatedClient, externalGroup.id, viaGroup.id, "MEMBER"
             )
 
-            group = ctx.groupRootRef(viaGroup.id)
+            group = ctx.groupRef(viaGroup.id)
             return DirectImportTeamPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))

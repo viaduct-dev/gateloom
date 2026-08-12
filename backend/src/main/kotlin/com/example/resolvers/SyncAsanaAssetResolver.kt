@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
+import com.example.subtree.syncJobRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.SyncJobPayload
 
@@ -24,7 +25,7 @@ class SyncAsanaAssetResolver(
             val entity = viaAccessService.createSyncJob(
                 ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "RECONCILE_ASSET"
             )
-            syncJob = entity.toGrt(ctx)
+            syncJob = ctx.syncJobRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

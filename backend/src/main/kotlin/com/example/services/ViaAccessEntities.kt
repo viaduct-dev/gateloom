@@ -32,14 +32,14 @@ data class ExternalGroupAccessEntity(
 
 @Serializable
 data class TenantAssetEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val tenant_name: String,
     val created_at: String
 )
 
 @Serializable
 data class TenantAssetPolicyEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val tenant_asset_id: String,
     val group_id: String,
     val permission: String,
@@ -180,7 +180,7 @@ data class ExternalIdentityEntity(
 
 @Serializable
 data class AccessRequestEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val tenant_name: String,
     val external_group_id: String,
     val group_id: String,
@@ -195,7 +195,7 @@ data class AccessRequestEntity(
 
 @Serializable
 data class ImportRequestEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val tenant_name: String,
     val team_slug: String,
     val team_name: String,
@@ -227,7 +227,7 @@ data class PolicySummaryRow(
 
 @Serializable
 data class OnboardingRequestEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val person_id: String,
     val status: String,
     val github_username: String? = null,

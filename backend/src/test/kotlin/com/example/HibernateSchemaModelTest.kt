@@ -24,6 +24,8 @@ import liquibase.resource.ClassLoaderResourceAccessor
 import org.hibernate.boot.MetadataBuilder
 import org.hibernate.boot.model.naming.Identifier
 import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment
+import viaduct.codegen.SchemaAnalysis
+import viaduct.graphql.schema.ViaductSchema
 import viaduct.graphql.schema.graphqljava.extensions.ViaductSchemaFactory
 
 class HibernateSchemaModelTest : FunSpec({
@@ -239,6 +241,13 @@ class HibernateSchemaModelTest : FunSpec({
         )
 
         val productionSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(schemaFiles)
+        persistentTypes.forEach { typeName ->
+            val type = productionSchema.types.getValue(typeName) as ViaductSchema.Object
+            SchemaAnalysis.isNode(type) shouldBe true
+            type.appliedDirectives.any { it.name == "subtree" } shouldBe true
+            SchemaAnalysis.isSelectiveResolver(type) shouldBe true
+        }
+
         val productionModel = PersistenceModelBuilder()
             .build(productionSchema, persistentTypes)
         val relationships = productionModel.entities.flatMap { entity ->
@@ -262,6 +271,11 @@ class HibernateSchemaModelTest : FunSpec({
             "TenantAssetPolicy.group",
             "TenantAssetPolicy.tenantAsset",
         )
+        relationships.forEach { coordinate ->
+            val (typeName, fieldName) = coordinate.split(".")
+            val type = productionSchema.types.getValue(typeName) as ViaductSchema.Object
+            type.field(fieldName)!!.appliedDirectives.any { it.name == "resolver" } shouldBe false
+        }
     }
 
     test("loads consumer naming strategies and metadata customizers after compilation") {

@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.accessRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequestPayload
 
@@ -21,7 +22,14 @@ class RejectAccessRequestResolver(
             val request = ctx.authenticatedClient.getAccessRequestById(requestId)
                 ?: error("Access request not found: $requestId")
             ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
-            accessRequest = accessRequestService.reject(ctx.authenticatedClient, requestId, ctx.userId, ctx.arguments.note).toGrt(ctx)
+            val entity =
+                accessRequestService.reject(
+                    ctx.authenticatedClient,
+                    requestId,
+                    ctx.userId,
+                    ctx.arguments.note,
+                )
+            accessRequest = ctx.accessRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
