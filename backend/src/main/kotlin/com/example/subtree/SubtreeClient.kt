@@ -34,7 +34,6 @@ import viaduct.api.mapping.GRTDomain
 import viaduct.api.mapping.JsonDomain
 import viaduct.api.reflect.CompositeField
 import viaduct.api.reflect.Type
-import viaduct.api.select.OutputSelectionFragment
 import viaduct.api.select.SelectionSet
 import viaduct.api.types.CompositeOutput
 import viaduct.api.types.NodeObject
@@ -61,40 +60,40 @@ class SubtreeClient(
     private suspend fun <T : CompositeOutput> fetch(
         ctx: ExecutionContext,
         subtree: Subtree,
-        fragment: OutputSelectionFragment<T>,
+        selections: SelectionSet<T>,
     ): T {
-        if (fragment.isEmpty()) {
+        if (selections.isEmpty()) {
             return buildJsonObject {
-                put("__typename", fragment.type.name)
-            }.toGRT(ctx, fragment)
+                put("__typename", selections.type.name)
+            }.toGRT(ctx, selections)
         }
         val fragmentDoc = PgGraphqlTranslation.translateSelectionDocument(
-            fragment.document,
+            selections.toFragment().document,
             translationSchema,
         )
         val response = fetchJson(ctx, subtree.root, fragmentDoc)
         return PgGraphqlTranslation.restoreViaductResponseShape(response)
             .jsonObject
-            .toGRT(ctx, fragment)
+            .toGRT(ctx, selections)
     }
 
     suspend fun <T> fetchNode(
         ctx: ResolverExecutionContext<out Query>,
         subtree: Subtree,
-        ownedFragment: OutputSelectionFragment<T>,
+        ownedSelections: SelectionSet<T>,
         requestedSelections: SelectionSet<T>,
     ): T where T : CompositeOutput, T : NodeObject {
         val referenceSelections = requestedNodeReferenceSelections(
             requestedSelections,
-            ownedFragment,
+            ownedSelections,
         )
         if (referenceSelections.isEmpty()) {
-            return fetch(ctx, subtree, ownedFragment)
+            return fetch(ctx, subtree, ownedSelections)
         }
 
         val document = addNodeReferenceFragment(
-            ownedFragment.document,
-            ownedFragment.type.name,
+            ownedSelections.toFragment().document,
+            ownedSelections.type.name,
             referenceSelections.map(NodeReferenceSelection::upstreamSelection),
         )
         val fragmentDoc = PgGraphqlTranslation.translateSelectionDocument(
@@ -103,8 +102,8 @@ class SubtreeClient(
         )
         val response = fetchJson(ctx, subtree.root, fragmentDoc)
         val restored = PgGraphqlTranslation.restoreViaductResponseShape(response).jsonObject
-        val baseJson = if (ownedFragment.isEmpty()) {
-            buildJsonObject { put("__typename", ownedFragment.type.name) }
+        val baseJson = if (ownedSelections.isEmpty()) {
+            buildJsonObject { put("__typename", ownedSelections.type.name) }
         } else {
             buildJsonObject {
                 restored.forEach { (key, value) ->
@@ -114,7 +113,7 @@ class SubtreeClient(
                 }
             }
         }
-        val base = baseJson.toGRT(ctx, ownedFragment)
+        val base = baseJson.toGRT(ctx, ownedSelections)
         return attachNodeReferences(
             base,
             restored,
@@ -212,9 +211,9 @@ class SubtreeClient(
     @Suppress("UNCHECKED_CAST")
     private fun <T> requestedNodeReferenceSelections(
         requestedSelections: SelectionSet<T>,
-        ownedFragment: OutputSelectionFragment<T>,
+        ownedSelections: SelectionSet<T>,
     ): List<NodeReferenceSelection> where T : CompositeOutput, T : NodeObject {
-        val fieldsClass = Class.forName("${ownedFragment.type.kcls.java.name}\$Fields")
+        val fieldsClass = Class.forName("${ownedSelections.type.kcls.java.name}\$Fields")
         val fieldsInstance = fieldsClass.getField("INSTANCE").get(null)
         return fieldsClass.methods
             .asSequence()
