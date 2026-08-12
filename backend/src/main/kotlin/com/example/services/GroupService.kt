@@ -23,7 +23,7 @@ data class CheckboxGroupEntity(
 
 @Serializable
 data class GroupMemberEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val group_id: String,
     val person_id: String,
     val joined_at: String

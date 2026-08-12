@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ImportRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.importRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ImportRequestPayload
 
@@ -19,7 +20,7 @@ class SubmitImportRequestResolver(
         try {
             val input = ctx.arguments.input
             ctx.requireTenantPermission(authService, input.tenantName, TenantPermission.EDITOR)
-            importRequest = importRequestService.submit(
+            val entity = importRequestService.submit(
                 client = ctx.authenticatedClient,
                 tenantName = input.tenantName,
                 teamSlug = input.teamSlug,
@@ -27,7 +28,8 @@ class SubmitImportRequestResolver(
                 org = input.org,
                 groupName = input.groupName,
                 requestedBy = ctx.userId,
-            ).toGrt(ctx)
+            )
+            importRequest = ctx.importRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

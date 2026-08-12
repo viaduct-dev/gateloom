@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.subtree.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequestPayload
 
@@ -22,7 +23,7 @@ class RejectOnboardingRequestResolver(
             val noteJson = note?.let { ",\"reviewer_note\":\"${it.replace("\"", "\\\"")}\"" } ?: ""
             val body = """{"status":"REJECTED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
             val entity = svc.updateOnboardingRequest(id, body)
-            onboardingRequest = entity.toGrt(ctx)
+            onboardingRequest = ctx.onboardingRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

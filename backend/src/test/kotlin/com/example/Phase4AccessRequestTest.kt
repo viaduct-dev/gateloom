@@ -179,8 +179,8 @@ class Phase4AccessRequestTest : FunSpec({
             val requesterPersonId = lookupPersonId(requesterUserId)
 
             // Get default tenant_asset id
-            val taBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.default&select=id").bodyAsText()
-            val defaultTenantAssetId = objectMapper.readTree(taBody)[0]["id"].asText()
+            val taBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id").bodyAsText()
+            val defaultTenantAssetId = objectMapper.readTree(taBody)[0]["_uuid_id"].asText()
 
             // Grant EDITOR on default to editorUser (via group)
             val editorGroupId = objectMapper.readTree(
@@ -197,10 +197,10 @@ class Phase4AccessRequestTest : FunSpec({
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$requesterGroupId","permission":"REQUESTER"}""")
 
             // Create a GitHub tenant_asset row (needed for assets.tenant_name FK)
-            val githubTaBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.github&select=id").bodyAsText()
+            val githubTaBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id").bodyAsText()
             val githubTenantAssetId = objectMapper.readTree(githubTaBody).let {
-                if (it.size() > 0) it[0]["id"].asText()
-                else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["id"].asText()
+                if (it.size() > 0) it[0]["_uuid_id"].asText()
+                else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["_uuid_id"].asText()
             }
 
             // Create a test external group (GitHub team, not yet requestable)

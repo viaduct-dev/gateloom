@@ -82,10 +82,10 @@ class GroupsWorkingTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
             }
-            val taId = om.readTree(adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
+            val taId = om.readTree(adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceRoleKey")
                 header("apikey", supabaseServiceRoleKey)
-            }.bodyAsText())[0]["id"].asText()
+            }.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
                 adminHeaders(this)

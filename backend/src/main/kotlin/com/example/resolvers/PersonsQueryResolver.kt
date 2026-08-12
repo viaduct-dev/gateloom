@@ -4,7 +4,7 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.subtree.SubtreeClient
-import com.example.subtree.fetchPersons
+import com.example.subtree.personRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Person
 
@@ -14,6 +14,6 @@ class PersonsQueryResolver(
 ) : QueryResolvers.Persons() {
     override suspend fun resolve(ctx: Context): List<Person> {
         require(ctx.isAdmin) { "Admin required" }
-        return subtreeClient.fetchPersons(ctx, ctx.ownedSelections())
+        return subtreeClient.fetchUuidIds(ctx, "personCollection").map(ctx::personRef)
     }
 }

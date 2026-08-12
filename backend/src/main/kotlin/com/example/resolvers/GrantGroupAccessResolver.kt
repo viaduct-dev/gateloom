@@ -4,7 +4,8 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import com.example.services.ViaAccessService
-import com.example.subtree.groupRootRef
+import com.example.subtree.groupRef
+import com.example.subtree.syncJobRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GrantGroupAccessPayload
 import viaduct.api.grts.SyncJob
@@ -41,13 +42,13 @@ class GrantGroupAccessResolver(
                     }
                     else -> error("Unsupported group type: ${externalGroup.group_type}")
                 }
-                syncJobs.add(jobEntity.toGrt(ctx))
+                syncJobs.add(ctx.syncJobRef(jobEntity.id))
             }
 
             groupService.getGroupById(client, groupId) ?: error("Group not found: $groupId")
 
             groupAccessResult = viaduct.api.grts.GroupAccessResult.Builder(ctx)
-                .group(ctx.groupRootRef(groupId))
+                .group(ctx.groupRef(groupId))
                 .syncJobs(syncJobs)
                 .build()
         } catch (e: Exception) {

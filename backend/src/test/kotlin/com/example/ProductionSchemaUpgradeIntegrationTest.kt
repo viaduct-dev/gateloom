@@ -17,7 +17,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
     val productionVersion = "20260730000000"
     val firstUpgradeVersion = "20260807000000"
-    val finalUpgradeVersion = "20260807000200"
+    val finalUpgradeVersion = "20260812000000"
     val databaseUser = System.getenv("MIGRATION_UPGRADE_DATABASE_USER") ?: "postgres"
     val databasePassword = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
     val adminJdbcUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
@@ -108,7 +108,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             .outOfOrder(false)
             .load()
             .migrate()
-        upgradeResult.migrationsExecuted shouldBe 3
+        upgradeResult.migrationsExecuted shouldBe 4
         upgradeResult.targetSchemaVersion shouldBe finalUpgradeVersion
 
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
@@ -120,6 +120,18 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             connection.columnType("external_identities", "id") shouldBe "text"
             connection.columnType("external_groups", "_uuid_id") shouldBe "uuid"
             connection.columnType("external_groups", "id") shouldBe "text"
+            listOf(
+                "access_requests",
+                "group_members",
+                "import_requests",
+                "onboarding_requests",
+                "tenant_assets",
+                "tenant_asset_policies",
+            ).forEach { tableName ->
+                connection.columnType(tableName, "_uuid_id") shouldBe "uuid"
+                connection.columnType(tableName, "id") shouldBe "text"
+                connection.columnNullable(tableName, "id") shouldBe "NO"
+            }
             connection.columnNullable("groups", "id") shouldBe "NO"
             connection.columnNullable("persons", "id") shouldBe "NO"
             connection.columnNullable("sync_jobs", "id") shouldBe "NO"
@@ -138,6 +150,24 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             connection.scalar(
                 "SELECT id FROM public.external_groups WHERE _uuid_id = '${seed.externalGroupId}'"
             ) shouldBe globalId("ExternalGroup", seed.externalGroupId)
+            connection.scalar(
+                "SELECT id FROM public.access_requests WHERE _uuid_id = '${seed.accessRequestId}'"
+            ) shouldBe globalId("AccessRequest", seed.accessRequestId)
+            connection.scalar(
+                "SELECT id FROM public.group_members WHERE _uuid_id = '${seed.groupMemberId}'"
+            ) shouldBe globalId("GroupMember", seed.groupMemberId)
+            connection.scalar(
+                "SELECT id FROM public.import_requests WHERE _uuid_id = '${seed.importRequestId}'"
+            ) shouldBe globalId("ImportRequest", seed.importRequestId)
+            connection.scalar(
+                "SELECT id FROM public.onboarding_requests WHERE _uuid_id = '${seed.onboardingId}'"
+            ) shouldBe globalId("OnboardingRequest", seed.onboardingId)
+            connection.scalar(
+                "SELECT id FROM public.tenant_assets WHERE _uuid_id = '${seed.tenantAssetId}'"
+            ) shouldBe globalId("TenantAsset", seed.tenantAssetId)
+            connection.scalar(
+                "SELECT id FROM public.tenant_asset_policies WHERE _uuid_id = '${seed.tenantAssetPolicyId}'"
+            ) shouldBe globalId("TenantAssetPolicy", seed.tenantAssetPolicyId)
             connection.scalar(
                 """
                 SELECT count(*)::text
@@ -158,7 +188,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
                 "onboarding_requests.person_id->persons._uuid_id",
                 "sync_jobs.external_group_id->external_groups._uuid_id",
                 "tenant_asset_policies.group_id->groups._uuid_id",
-                "tenant_asset_policies.tenant_asset_id->tenant_assets.id",
+                "tenant_asset_policies.tenant_asset_id->tenant_assets._uuid_id",
             )
 
             connection.scalar(
@@ -169,7 +199,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
                 """.trimIndent()
             ) shouldBe "1"
             connection.scalar(
-                "SELECT person_id::text FROM public.onboarding_requests WHERE id = '${seed.onboardingId}'"
+                "SELECT person_id::text FROM public.onboarding_requests WHERE _uuid_id = '${seed.onboardingId}'"
             ) shouldBe seed.personId.toString()
             connection.scalar(
                 "SELECT person_id::text FROM public.external_identities WHERE _uuid_id = '${seed.identityId}'"
@@ -260,6 +290,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
                           members {
                             edges {
                               node {
+                                id
                                 person { id displayName }
                               }
                             }
@@ -267,11 +298,43 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
                         }
                       }
                     }
+                    accessRequestCollection {
+                      edges { node { id externalGroup { id } group { id } } }
+                    }
+                    externalGroupAccessCollection {
+                      edges { node { id externalGroup { id } group { id } } }
+                    }
+                    importRequestCollection {
+                      edges { node { id resultGroup { id } } }
+                    }
+                    onboardingRequestCollection {
+                      edges { node { id person { id } } }
+                    }
                     syncJobCollection {
                       edges { node { id status externalGroup { id name } } }
                     }
                     externalIdentityCollection {
                       edges { node { id externalUsername person { id displayName } } }
+                    }
+                    tenantAssetCollection {
+                      edges {
+                        node {
+                          id
+                          tenantName
+                          policies {
+                            edges {
+                              node {
+                                id
+                                group { id }
+                                tenantAsset { id }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                    tenantAssetPolicyCollection {
+                      edges { node { id group { id } tenantAsset { id } } }
                     }
                   }
                   ${'$'}${'$'}
@@ -286,6 +349,21 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             group["id"].asText() shouldBe globalId("Group", seed.groupId)
             val people = group["members"]["edges"].map { it["node"]["person"] }
             people.map { it["id"].asText() } shouldContainElement globalId("Person", seed.personId)
+            group["members"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("GroupMember", seed.groupMemberId)
+            response["data"]["accessRequestCollection"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("AccessRequest", seed.accessRequestId)
+            response["data"]["externalGroupAccessCollection"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("ExternalGroupAccess", seed.externalGroupAccessId)
+            response["data"]["importRequestCollection"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("ImportRequest", seed.importRequestId)
+            response["data"]["onboardingRequestCollection"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("OnboardingRequest", seed.onboardingId)
             response["data"]["syncJobCollection"]["edges"]
                 .map { it["node"]["id"].asText() } shouldContainElement globalId("SyncJob", seed.syncJobId)
             response["data"]["syncJobCollection"]["edges"]
@@ -297,6 +375,16 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             response["data"]["externalIdentityCollection"]["edges"]
                 .map { it["node"]["person"]["id"].asText() } shouldContainElement
                 globalId("Person", seed.personId)
+            val tenantAsset = response["data"]["tenantAssetCollection"]["edges"]
+                .map { it["node"] }
+                .single { it["tenantName"].asText() == "default" }
+            tenantAsset["id"].asText() shouldBe globalId("TenantAsset", seed.tenantAssetId)
+            tenantAsset["policies"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("TenantAssetPolicy", seed.tenantAssetPolicyId)
+            response["data"]["tenantAssetPolicyCollection"]["edges"]
+                .map { it["node"]["id"].asText() } shouldContainElement
+                globalId("TenantAssetPolicy", seed.tenantAssetPolicyId)
         }
     }
 })
@@ -305,9 +393,15 @@ private data class ProductionSeed(
     val userId: UUID,
     val personId: UUID,
     val groupId: UUID,
+    val groupMemberId: UUID,
     val externalGroupId: UUID,
+    val externalGroupAccessId: UUID,
     val syncJobId: UUID,
     val identityId: UUID,
+    val tenantAssetId: UUID,
+    val tenantAssetPolicyId: UUID,
+    val accessRequestId: UUID,
+    val importRequestId: UUID,
     val onboardingId: UUID,
 )
 
@@ -371,6 +465,11 @@ private fun Connection.seedProductionData(): ProductionSeed {
     val syncJobId = UUID.fromString("30000000-0000-0000-0000-000000000001")
     val identityId = UUID.fromString("40000000-0000-0000-0000-000000000001")
     val onboardingId = UUID.fromString("50000000-0000-0000-0000-000000000001")
+    val groupMemberId = UUID.fromString("60000000-0000-0000-0000-000000000001")
+    val tenantAssetPolicyId = UUID.fromString("70000000-0000-0000-0000-000000000001")
+    val accessRequestId = UUID.fromString("80000000-0000-0000-0000-000000000001")
+    val importRequestId = UUID.fromString("90000000-0000-0000-0000-000000000001")
+    val externalGroupAccessId = UUID.fromString("a0000000-0000-0000-0000-000000000001")
 
     createStatement().use { statement ->
         statement.execute(
@@ -405,15 +504,15 @@ private fun Connection.seedProductionData(): ProductionSeed {
         )
         statement.execute(
             """
-            INSERT INTO public.group_members (group_id, person_id)
-            VALUES ('$groupId', '$personId')
+            INSERT INTO public.group_members (id, group_id, person_id)
+            VALUES ('$groupMemberId', '$groupId', '$personId')
             """.trimIndent()
         )
         statement.execute(
             """
             INSERT INTO public.tenant_asset_policies
-              (tenant_asset_id, group_id, permission)
-            VALUES ('$tenantAssetId', '$groupId', 'EDITOR')
+              (id, tenant_asset_id, group_id, permission)
+            VALUES ('$tenantAssetPolicyId', '$tenantAssetId', '$groupId', 'EDITOR')
             """.trimIndent()
         )
         statement.execute(
@@ -422,6 +521,31 @@ private fun Connection.seedProductionData(): ProductionSeed {
               (id, group_type, tenant_name, external_id, name, requestable)
             VALUES
               ('$externalGroupId', 'GITHUB_TEAM', 'github', 'team-1', 'Production team', true)
+            """.trimIndent()
+        )
+        statement.execute(
+            """
+            INSERT INTO public.external_group_accesses
+              (_uuid_id, policy_type, group_id, external_group_id, permission, sync_status)
+            VALUES
+              ('$externalGroupAccessId', 'GITHUB_TEAM', '$groupId', '$externalGroupId', 'MEMBER', 'HEALTHY')
+            """.trimIndent()
+        )
+        statement.execute(
+            """
+            INSERT INTO public.access_requests
+              (id, tenant_name, external_group_id, group_id, requested_permission, requested_by)
+            VALUES
+              ('$accessRequestId', 'github', '$externalGroupId', '$groupId', 'MEMBER', '$userId')
+            """.trimIndent()
+        )
+        statement.execute(
+            """
+            INSERT INTO public.import_requests
+              (id, tenant_name, team_slug, team_name, org, group_name, requested_by, result_group_id)
+            VALUES
+              ('$importRequestId', 'github', 'team-1', 'Production team', 'viaduct',
+               'Imported production group', '$userId', '$groupId')
             """.trimIndent()
         )
         statement.execute(
@@ -454,9 +578,15 @@ private fun Connection.seedProductionData(): ProductionSeed {
         userId = userId,
         personId = personId,
         groupId = groupId,
+        groupMemberId = groupMemberId,
         externalGroupId = externalGroupId,
+        externalGroupAccessId = externalGroupAccessId,
         syncJobId = syncJobId,
         identityId = identityId,
+        tenantAssetId = tenantAssetId,
+        tenantAssetPolicyId = tenantAssetPolicyId,
+        accessRequestId = accessRequestId,
+        importRequestId = importRequestId,
         onboardingId = onboardingId,
     )
 }

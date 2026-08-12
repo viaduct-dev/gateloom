@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.accessRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequestPayload
 
@@ -45,17 +46,25 @@ class RequestGroupAccessResolver(
                 error("Invalid permission '${input.requestedPermission}' for group type ${externalGroup.group_type}. Valid: $available")
             }
 
-            accessRequest = accessRequestService.submit(
+            val entity = accessRequestService.submit(
                 client = ctx.authenticatedClient,
                 tenantName = externalGroup.tenant_name,
                 externalGroupId = assetId,
                 groupId = groupId,
                 requestedPermission = input.requestedPermission,
                 requestedBy = ctx.userId,
-            ).toGrt(ctx)
+            )
+            accessRequest = ctx.accessRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }
         return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
+}
+
+internal fun availablePermissionsFor(groupType: String): List<String> = when (groupType) {
+    "GITHUB_TEAM" -> listOf("MEMBER", "MAINTAINER")
+    "GITHUB_ORG" -> listOf("MEMBER")
+    "ASANA_PROJECT" -> listOf("COMMENTER", "EDITOR", "MANAGER")
+    else -> listOf("MEMBER")
 }

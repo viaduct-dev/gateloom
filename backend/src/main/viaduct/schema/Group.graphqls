@@ -3,7 +3,7 @@ A group that contains members and policies granting access to external services.
 Groups serve dual purpose: app-internal access control and external service access.
 Adding a user to a group grants them all the external service access that group's policies define.
 """
-type Group implements Node @scope(to: ["default"]) @subtree {
+type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   name: String!
   description: String
@@ -36,7 +36,7 @@ type ExternalGroupAccessCollection @scope(to: ["default"]) @subtree {
 }
 
 """A group-to-external-group access grant."""
-type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree {
+type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   policyType: String!
   group: Group!
@@ -47,7 +47,7 @@ type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree {
 }
 
 """A registered external group managed by a provider integration."""
-type ExternalGroup implements Node @scope(to: ["default"]) @subtree {
+type ExternalGroup implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   groupType: String!
   tenantName: String!
@@ -64,7 +64,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
   FAILED
 }
 
-type GroupMember @scope(to: ["default"]) @subtree {
+type GroupMember implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   person: Person!
   joinedAt: DateTime!

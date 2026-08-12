@@ -98,6 +98,20 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
 
+    // Selective Node resolvers for every locally persisted GraphQL type.
+    singleOf(::AccessRequestNodeResolver)
+    singleOf(::ExternalGroupNodeResolver)
+    singleOf(::ExternalGroupAccessNodeResolver)
+    singleOf(::ExternalIdentityNodeResolver)
+    singleOf(::GroupNodeResolver)
+    singleOf(::GroupMemberNodeResolver)
+    singleOf(::ImportRequestNodeResolver)
+    singleOf(::OnboardingRequestNodeResolver)
+    singleOf(::PersonNodeResolver)
+    singleOf(::SyncJobNodeResolver)
+    singleOf(::TenantAssetNodeResolver)
+    singleOf(::TenantAssetPolicyNodeResolver)
+
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
     singleOf(::UpdateGroupResolver)
@@ -110,9 +124,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     // Resolvers - TenantAsset (default tenant)
     singleOf(::TenantAssetsQueryResolver)
     singleOf(::TenantAssetQueryResolver)
-    singleOf(::TenantAssetPoliciesResolver)
-    singleOf(::TenantAssetPolicyTenantAssetResolver)
-    singleOf(::TenantAssetPolicyGroupResolver)
     singleOf(::GrantTenantAccessResolver)
     singleOf(::RevokeTenantAccessResolver)
     singleOf(::GrantGroupAccessResolver)
@@ -179,8 +190,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::RejectAccessRequestResolver)
     singleOf(::CancelAccessRequestResolver)
     singleOf(::SetAssetRequestableResolver)
-    singleOf(::AccessRequestExternalGroupResolver)
-    singleOf(::AccessRequestGroupResolver)
 
     // Resolvers - Tenant permission check & import requests
     singleOf(::HasTenantPermissionResolver)
@@ -188,7 +197,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::SubmitImportRequestResolver)
     singleOf(::ApproveImportRequestResolver)
     singleOf(::RejectImportRequestResolver)
-    singleOf(::ImportRequestResultGroupResolver)
 
     // Resolvers - Person management
     singleOf(::CreatePersonResolver)
@@ -240,5 +248,4 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     factoryOf(::MyOnboardingRequestResolver)
     factoryOf(::ApproveOnboardingRequestResolver)
     factoryOf(::RejectOnboardingRequestResolver)
-    singleOf(::OnboardingRequestPersonResolver)
 }

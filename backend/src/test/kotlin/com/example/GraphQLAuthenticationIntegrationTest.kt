@@ -101,18 +101,10 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                     {
                       "data": {
                         "groupCollection": {
-                          "_viaduct_nodes": [
+                          "edges": [
                             {
                               "node": {
-                                "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
-                                "name": "Test Group from Integration Test",
-                                "description": "Testing group creation with authentication",
-                                "createdBy": "test-user",
-                                "status": "ACTIVE",
-                                "createdAt": "2024-01-01T00:00:00Z",
-                                "updatedAt": "2024-01-01T00:00:00Z",
-                                "members": { "_viaduct_nodes": [] },
-                                "externalAccesses": { "_viaduct_nodes": [] }
+                                "uuidId": "00000000-0000-0000-0000-000000000000"
                               }
                             }
                           ]
@@ -238,11 +230,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 }
 
                 // Look up the default tenant_asset id
-                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
+                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["id"].asText()
+                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Grant EDITOR on default tenant to the group
                 adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
@@ -397,8 +389,10 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
 
         val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
-        requests.size shouldBe 1
-        val body = requests[0].bodyAsString
+        requests.size shouldBe 2
+        val body = requests.single {
+            it.bodyAsString.contains("groupCollection(filter:")
+        }.bodyAsString
         // The forwarded query must contain exactly the fields selected — no more, no less.
         body shouldContain "id"
         body shouldContain "name"

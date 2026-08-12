@@ -4,7 +4,9 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.subtree.SubtreeClient
-import com.example.subtree.fetchExternalIdentitiesForPerson
+import com.example.subtree.externalIdentityRef
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ExternalIdentity
 
@@ -14,10 +16,12 @@ class PersonExternalIdentitiesResolver(
 ) : QueryResolvers.PersonExternalIdentities() {
     override suspend fun resolve(ctx: Context): List<ExternalIdentity> {
         require(ctx.isAdmin) { "Admin required" }
-        return subtreeClient.fetchExternalIdentitiesForPerson(
-            ctx,
-            ctx.arguments.personId.internalID,
-            ctx.ownedSelections(),
-        )
+        return subtreeClient.fetchUuidIds(
+            ctx = ctx,
+            collectionField = "externalIdentityCollection",
+            arguments = "(filter: {personId: {eq: \$personId}})",
+            variableDefinitions = "\$personId: UUID!",
+            variables = buildJsonObject { put("personId", ctx.arguments.personId.internalID) },
+        ).map(ctx::externalIdentityRef)
     }
 }
