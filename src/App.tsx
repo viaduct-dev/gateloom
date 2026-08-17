@@ -88,6 +88,7 @@ const App = () => {
               <Route path="/onboard" element={<Onboard />} />
               <Route element={<AppShell />}>
                 <Route path="/" element={<People />} />
+                <Route path="/dashboard" element={<Dashboard/>} />
                 <Route path="/groups" element={<Groups />} />
                 <Route path="/import" element={<Import />} />
                 <Route path="/provisioning" element={<Provisioning />} />
