@@ -49,10 +49,10 @@ export default function Auth() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 text-white">
-      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900/60 p-10 backdrop-blur-xl">
+    <div className="flex min-h-screen items-center justify-center bg-slate-800 text-white">
+      <div className="w-full max-w-md rounded-3xl border border-slate-800 bg-slate-900 p-10 backdrop-blur-xl">
         <div className="mb-8 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold text-white">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-800 text-lg font-bold text-white">
             V
           </div>
           <div>
@@ -92,7 +92,7 @@ export default function Auth() {
               <button
                 type="submit"
                 disabled={loading}
-                className="rounded-2xl bg-blue-600 px-4 py-3 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                className="rounded-2xl bg-cyan-800 px-4 py-3 text-sm font-medium text-white transition hover:bg-cyan-800/60 disabled:opacity-50"
               >
                 {loading ? "…" : mode === "signin" ? "Sign in" : "Create account"}
               </button>
@@ -101,13 +101,13 @@ export default function Auth() {
             <p className="mb-4 text-center text-xs text-slate-500">
               {mode === "signin" ? (
                 <>No account?{" "}
-                  <button onClick={() => { setMode("signup"); setError(null); }} className="text-blue-400 hover:text-blue-300">
+                  <button onClick={() => { setMode("signup"); setError(null); }} className="text-cyan-600 hover:text-cyan-300">
                     Sign up
                   </button>
                 </>
               ) : (
                 <>Have an account?{" "}
-                  <button onClick={() => { setMode("signin"); setError(null); }} className="text-blue-400 hover:text-blue-300">
+                  <button onClick={() => { setMode("signin"); setError(null); }} className="text-cyan-600 hover:text-cyan-300">
                     Sign in
                   </button>
                 </>

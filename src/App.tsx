@@ -18,6 +18,7 @@ import Provisioning from "./pages/Provisioning";
 import ExternalGroups from "./pages/ExternalGroups";
 import MyGroups from "./pages/MyGroups";
 import Onboard from "./pages/Onboard";
+import DesignTest from "./pages/DesignTest";
 import { initSupabase, supabaseConfigured } from "@/integrations/supabase/client";
 
 const queryClient = new QueryClient();
@@ -86,12 +87,12 @@ const App = () => {
               <Route path="/setup" element={<Setup />} />
               <Route path="/onboard" element={<Onboard />} />
               <Route element={<AppShell />}>
-                <Route path="/" element={<Dashboard />} />
+                <Route path="/" element={<People />} />
                 <Route path="/groups" element={<Groups />} />
-                <Route path="/people" element={<People />} />
                 <Route path="/import" element={<Import />} />
                 <Route path="/provisioning" element={<Provisioning />} />
                 <Route path="/external-groups" element={<ExternalGroups />} />
+                <Route path="/design-test" element={<DesignTest />} />
               <Route path="/my-groups" element={<MyGroups />} />
               </Route>
               <Route path="*" element={<NotFound />} />

@@ -110,7 +110,7 @@ export default function Provisioning() {
 
   if (!isEditor) {
     return (
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8">
         <h2 className="text-3xl font-bold">Import</h2>
         <p className="mt-4 text-slate-400">You need GitHub Editor permissions to import teams.</p>
       </div>
@@ -119,7 +119,7 @@ export default function Provisioning() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8">
         <h2 className="text-3xl font-bold">Import</h2>
         <p className="mt-2 text-slate-400">
           Import GitHub teams as ViaAccess groups. Select teams and click Import.
@@ -127,7 +127,7 @@ export default function Provisioning() {
       </div>
 
       {importResults.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-950 p-5 space-y-2">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-2">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-300">Import Results</h3>
             <button onClick={() => setImportResults([])} className="text-xs text-slate-500 hover:text-white">Dismiss</button>
@@ -157,7 +157,7 @@ export default function Provisioning() {
       )}
 
       {!loadingOrgTeams && !orgTeamsError && orgTeams.length === 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 text-center text-sm text-slate-500">
           No teams found in the GitHub org.
         </div>
       )}

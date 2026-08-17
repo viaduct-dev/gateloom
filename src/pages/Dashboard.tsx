@@ -97,7 +97,7 @@ export default function Dashboard() {
         health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
         health === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
         health === "healthy"  ? "border-emerald-900/40 bg-emerald-950/10" :
-        "border-slate-800 bg-slate-900/40"
+        "border-slate-800 bg-slate-900"
       }`}>
         <div className="flex items-center gap-3">
           <div className={`h-3 w-3 rounded-full ${healthConfig.dot} ${health === "syncing" ? "animate-pulse" : ""}`} />
@@ -107,7 +107,7 @@ export default function Dashboard() {
       </div>
 
       {groups.length > 0 && (
-        <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
+        <section className="rounded-3xl border border-slate-800 bg-slate-900 p-8">
           <h2 className="mb-6 text-xl font-semibold">Active Groups</h2>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {groups.slice(0, 6).map((group) => {
@@ -169,7 +169,7 @@ function MetricCard({
   subtitle: string;
 }) {
   return (
-    <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+    <div className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
       <div className="text-sm text-slate-400">{title}</div>
       <div className="mt-3 text-4xl font-bold tracking-tight">{value}</div>
       <div className="mt-2 text-sm text-slate-500">{subtitle}</div>
