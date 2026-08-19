@@ -1,8 +1,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.SubtreeClient
 import com.example.subtree.tenantAssetRef
+import dev.viaduct.persistence.runtime.SubtreeClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.TenantAsset
 
