@@ -5,7 +5,6 @@ import com.example.DatabaseConfig
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
-import com.example.subtree.SubtreeClient
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -19,6 +18,8 @@ import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
+import dev.viaduct.persistence.runtime.SubtreeClient
+import dev.viaduct.persistence.runtime.SubtreeRequestHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -63,7 +64,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
-    single { SubtreeClient(get(), resolvedSubtreeUrl, supabaseKey) }
+    single {
+        SubtreeClient(
+            httpClient = get(),
+            endpoint = resolvedSubtreeUrl,
+            requestHeaders = SubtreeRequestHeaders { ctx ->
+                mapOf(
+                    "Authorization" to "Bearer ${ctx.graphQLContext.accessToken}",
+                    "apikey" to supabaseKey,
+                )
+            },
+        )
+    }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no

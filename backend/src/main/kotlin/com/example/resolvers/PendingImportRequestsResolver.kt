@@ -3,8 +3,8 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
-import com.example.subtree.SubtreeClient
 import com.example.subtree.importRequestRef
+import dev.viaduct.persistence.runtime.SubtreeClient
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import viaduct.api.grts.ImportRequest

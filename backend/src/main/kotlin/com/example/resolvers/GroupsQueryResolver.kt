@@ -3,8 +3,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.SubtreeClient
 import com.example.subtree.groupRef
+import dev.viaduct.persistence.runtime.SubtreeClient
 import viaduct.api.grts.GroupCollection
 import viaduct.api.resolver.Resolver
 

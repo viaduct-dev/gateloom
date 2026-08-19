@@ -3,8 +3,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.SubtreeClient
 import com.example.subtree.externalIdentityRef
+import dev.viaduct.persistence.runtime.SubtreeClient
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import viaduct.api.resolver.Resolver

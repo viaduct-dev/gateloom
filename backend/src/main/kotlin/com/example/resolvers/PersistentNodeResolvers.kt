@@ -1,8 +1,7 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.NodeResolvers
-import com.example.subtree.SubtreeClient
-import com.example.subtree.fetchByUuid
+import dev.viaduct.persistence.runtime.SubtreeClient
 import viaduct.api.grts.AccessRequest
 import viaduct.api.grts.ExternalGroup
 import viaduct.api.grts.ExternalGroupAccess
