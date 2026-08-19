@@ -96,7 +96,7 @@ ENV ALLOWED_ORIGINS=$ALLOWED_ORIGINS
 #   2. Initializes Koin with all singletons (services, resolvers, HTTP clients)
 #   3. Sees -Dcrac.checkpoint and calls Core.checkpointRestore()
 #   4. Warp snapshots the JVM state and the process exits
-ENV JAVA_OPTS="-XX:CRaCEngine=warp -XX:CRaCCheckpointTo=/app/cr -Dcrac.checkpoint=true -XX:CPUFeatures=0x21461805ddfbf7,0xfe6 --add-opens java.base/java.lang=ALL-UNNAMED"
+ENV JAVA_OPTS="-XX:CRaCEngine=warp -XX:CRaCEngineOptions=vdso_always_proxify=true -XX:CRaCCheckpointTo=/app/cr -Dcrac.checkpoint=true -XX:CPUFeatures=0x21461805ddfbf7,0xfe6 --add-opens java.base/java.lang=ALL-UNNAMED"
 # The JVM exits with a non-zero code after a successful checkpoint (SIGKILL/137).
 # Verify the checkpoint directory is non-empty to confirm it worked.
 RUN /app/bin/viaduct-backend; \
