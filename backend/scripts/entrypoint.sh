@@ -5,10 +5,7 @@ unset JAVA_OPTS
 unset JDK_JAVA_OPTIONS
 
 echo "[Entrypoint] Attempting CRaC restore..."
-java \
-    -XX:CRaCEngine=warp \
-    -XX:CRaCEngineOptions=vdso_always_proxify=true \
-    -XX:CRaCRestoreFrom=/app/cr
+java -Xshare:off -XX:CRaCEngine=warp -XX:CRaCRestoreFrom=/app/cr
 RESTORE_EXIT=$?
 
 if [ $RESTORE_EXIT -eq 0 ]; then
