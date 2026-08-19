@@ -8,7 +8,6 @@ echo "[Entrypoint] Attempting CRaC restore..."
 java \
     -XX:CRaCEngine=warp \
     -XX:CRaCEngineOptions=vdso_always_proxify=true \
-    -XX:CRaCEngineOptions=direct_map=false \
     -XX:CRaCRestoreFrom=/app/cr
 RESTORE_EXIT=$?
 
