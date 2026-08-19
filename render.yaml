@@ -8,8 +8,7 @@
 
 services:
   # Gateloom GraphQL Backend (Kotlin/Ktor + CRaC)
-  # NOTE: JVM requires ~300-400MB RAM. Free tier (512MB) fits but spins down after inactivity.
-  # For always-on, upgrade to "starter" ($7/mo).
+  # The persistent CRaC cache requires a paid, single-instance service.
   - type: web
     name: gateloom-backend
     runtime: docker
@@ -19,6 +18,10 @@ services:
     # Set DATABASE_URL as a build environment variable in Render Dashboard → Service → Environment.
     # baselineOnMigrate=true means existing remote DBs are stamped, not re-migrated.
     plan: pro
+    disk:
+      name: crac-cache
+      mountPath: /var/data/crac
+      sizeGB: 1
     envVars:
       # ── Supabase ──────────────────────────────────────────────────────────
       # Project ID: Settings → General → Reference ID
