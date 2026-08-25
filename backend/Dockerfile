@@ -2,13 +2,13 @@
 # Docker context is project root (.) to access schema/migrations
 #
 # Uses Azul Zulu with CRaC (Coordinated Restore at Checkpoint) to capture
-# Viaduct schema compilation AND Koin service initialization in a checkpoint
-# image, enabling near-instant startup on restore.
+# Viaduct schema compilation and Koin service initialization at runtime.
+# On Render, the checkpoint is stored on a persistent disk so it is created
+# on the same class of host that restores it.
 #
 # Build stages:
 #   1. builder    – Gradle build + Flyway migrations (migrations run here, not at runtime)
-#   2. checkpoint – Compiles the Viaduct schema, initializes Koin, writes CRaC checkpoint
-#   3. runtime    – Restores from checkpoint; no database tooling needed
+#   2. runtime    – Creates or restores the checkpoint at container startup
 
 # ── Stage: Flyway (copy CLI from official image) ─────────────────────────────
 FROM flyway/flyway:12 AS flyway-dist
@@ -58,51 +58,7 @@ COPY --from=flyway-dist /flyway /opt/flyway
 ARG DATABASE_URL=""
 RUN FLYWAY_HOME=/opt/flyway FLYWAY_CONF_DIR=/app/flyway MIGRATIONS_DIR=/app/migrations /app/scripts/run-migrations.sh
 
-# ── Stage 2: CRaC checkpoint ───────────────────────────────────────────
-FROM azul/zulu-openjdk:21-jdk-crac AS checkpoint
-
-WORKDIR /app
-
-# Install Pulumi directly into /usr/bin so it's always on PATH
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
-    && curl -fsSL https://get.pulumi.com | sh \
-    && mv /root/.pulumi/bin/pulumi /usr/bin/pulumi \
-    && rm -rf /root/.pulumi /var/lib/apt/lists/*
-
-# Copy the distribution from builder stage
-COPY --from=builder /app/build/install/viaduct-backend/ /app/
-
-RUN chmod +x /app/bin/viaduct-backend
-
-# Create the checkpoint directory
-RUN mkdir -p /app/cr
-
-# Provide Supabase credentials so the checkpoint captures fully-initialized
-# Koin singletons (SupabaseService, AuthService, HttpClient, etc.).
-# These are consumed by CracMain during pre-checkpoint init.
-# If not provided, the app still checkpoints but with dummy credentials.
-ARG SUPABASE_ANON_KEY=""
-ARG SUPABASE_PROJECT_ID=""
-ARG SUPABASE_URL=""
-ARG ALLOWED_ORIGINS=""
-ENV SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY
-ENV SUPABASE_PROJECT_ID=$SUPABASE_PROJECT_ID
-ENV SUPABASE_URL=$SUPABASE_URL
-ENV ALLOWED_ORIGINS=$ALLOWED_ORIGINS
-
-# Take a CRaC checkpoint using the Warp engine (no CRIU, no privileges needed).
-# The CracMain entry point:
-#   1. Compiles the Viaduct GraphQL schema (expensive)
-#   2. Initializes Koin with all singletons (services, resolvers, HTTP clients)
-#   3. Sees -Dcrac.checkpoint and calls Core.checkpointRestore()
-#   4. Warp snapshots the JVM state and the process exits
-ENV JAVA_OPTS="-XX:CRaCEngine=warp -XX:CRaCCheckpointTo=/app/cr -Dcrac.checkpoint=true -XX:CPUFeatures=0x21461805ddfbf7,0xfe6 --add-opens java.base/java.lang=ALL-UNNAMED"
-# The JVM exits with a non-zero code after a successful checkpoint (SIGKILL/137).
-# Verify the checkpoint directory is non-empty to confirm it worked.
-RUN /app/bin/viaduct-backend; \
-    test "$(ls -A /app/cr)" || { echo "Checkpoint failed: /app/cr is empty"; exit 1; }
-
-# ── Stage 3: Runtime (restore from CRaC checkpoint — no database tooling needed) ──
+# ── Stage 2: Runtime (checkpoint is stored on Render's persistent disk) ──
 FROM azul/zulu-openjdk:21-jdk-crac
 
 WORKDIR /app
@@ -118,10 +74,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy the full application distribution (needed for classpath jars)
 COPY --from=builder /app/build/install/viaduct-backend/ /app/
 
-# Copy the CRaC checkpoint image
-COPY --from=checkpoint /app/cr/ /app/cr/
-
-# Copy entrypoint — restores from CRaC checkpoint (no migrations at runtime)
+# The entrypoint creates or restores /var/data/crac/checkpoint at runtime.
 COPY backend/scripts/entrypoint.sh /app/scripts/entrypoint.sh
 RUN chmod +x /app/scripts/entrypoint.sh
 
