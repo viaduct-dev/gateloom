@@ -2,6 +2,10 @@ pluginManagement {
     val viaductVersion: String by settings
 
     repositories {
+        mavenLocal()
+        if (viaductVersion.endsWith("-SNAPSHOT")) {
+            maven("https://central.sonatype.com/repository/maven-snapshots/")
+        }
         gradlePluginPortal()
     }
     plugins {
@@ -17,6 +21,10 @@ val viaductVersion: String by settings
 
 dependencyResolutionManagement {
     repositories {
+        mavenLocal()
+        if (viaductVersion.endsWith("-SNAPSHOT")) {
+            maven("https://central.sonatype.com/repository/maven-snapshots/")
+        }
         mavenCentral()
     }
     versionCatalogs {

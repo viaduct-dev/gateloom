@@ -37,6 +37,18 @@ private val jooqMetadataTemplate = stTemplate(
             <mdl.columnEntries: { e | "<e.key>" to DSL.field(DSL.name("<e.tableName>", "<e.colName>"))}; separator=",\n">
         )
 
+        private val relationFieldNames: <mdl.relationFieldNamesType> = mapOf(
+            <mdl.relationFieldEntries: { e | "<e.key>" to "<e.pgGraphqlName>"}; separator=",\n">
+        )
+
+        private val relationFields: <mdl.relationFieldsType> = setOf(
+            <mdl.relationFieldEntries: { e | "<e.key>"}; separator=",\n">
+        )
+
+        val subtreeTypes: <mdl.subtreeTypesType> = setOf(
+            <mdl.subtreeTypeEntries: { name | "<name>"}; separator=",\n">
+        )
+
         fun getTable(typeName: String): <mdl.tableReturnType> =
             tables[typeName] ?: error("No table mapping for type '${"$"}{typeName}'")
 
@@ -44,6 +56,14 @@ private val jooqMetadataTemplate = stTemplate(
         fun getColumn(typeName: String, fieldName: String): <mdl.columnReturnType> =
             columns["${"$"}{typeName}.${"$"}{fieldName}"]
                 ?: error("No column mapping for '${"$"}{typeName}.${"$"}{fieldName}'")
+
+        fun isRelationField(typeName: String, fieldName: String): Boolean =
+            "${"$"}{typeName}.${"$"}{fieldName}" in relationFields
+
+        fun getRelationFieldName(typeName: String, fieldName: String): String =
+            relationFieldNames["${"$"}{typeName}.${"$"}{fieldName}"] ?: fieldName
+
+        fun isSubtreeType(typeName: String): Boolean = typeName in subtreeTypes
     }
     """
 )
@@ -58,6 +78,11 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
 
     @get:Input
     abstract val basePackage: Property<String>
+
+    /** Directory where Flyway migration SQL files live. If set, a smart-comment migration is emitted. */
+    @get:Optional
+    @get:Input
+    abstract val migrationsDir: Property<String>
 
     @TaskAction
     fun generate() {
@@ -104,7 +129,7 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
             logger.lifecycle("  wrote $className.kt")
         }
 
-        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed.types))
+        STContents(jooqMetadataTemplate, JooqMetadataModel(pkg, parsed))
             .write(outFile(outRoot, pkg, "GeneratedJooqMetadata"))
         logger.lifecycle("  wrote GeneratedJooqMetadata.kt")
 
@@ -117,6 +142,26 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         STContents(koinModuleTemplate, KoinModuleModel(pkg, allResolverNames))
             .write(outFile(outRoot, pkg, "GeneratedKoinModule"))
         logger.lifecycle("  wrote GeneratedKoinModule.kt")
+
+        if (migrationsDir.isPresent) {
+            val migDir = File(migrationsDir.get())
+            val migrationSql = generatePgGraphqlSchemaAlignmentMigration(parsed)
+            if (migrationSql != null) {
+                // The previous schema-comment migration already ran in production with smart
+                // comments that pg_graphql doesn't recognize and can no longer be edited because
+                // Flyway checksums already-applied files. pg_graphql schema-alignment comments
+                // live in this separate, later migration instead. Like the old file, this is only
+                // written once: once it has run against any database (including production),
+                // Flyway will reject further edits to it — a future schema change that needs a
+                // different set of renames must add a NEW migration file, not edit this one.
+                val migFile = File(migDir, "V20260707000000__enable_pg_graphql.sql")
+                if (!migFile.exists()) {
+                    migDir.mkdirs()
+                    migFile.writeText(migrationSql)
+                    logger.lifecycle("  wrote ${migFile.name}")
+                }
+            }
+        }
 
         logger.lifecycle(
             "generateSchemaCrud: generated ${parsed.types.size} DBO(s), " +
@@ -132,13 +177,105 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
         return File(dir, "$className.kt")
     }
 
+    /**
+     * Generate a Flyway migration SQL file that configures pg_graphql's auto-generated schema
+     * to match the Viaduct schema: one `@graphql({"name": ...})` table-level rename per
+     * @subtree type (so pg_graphql's Connection/Edge/Node type names line up with our GRT type
+     * names), plus FK-constraint renames wherever a relation field name differs from
+     * pg_graphql's default (`<fkCol minus _id>` for forward relations, `<childTable>Collection`
+     * for reverse relations — see [SchemaParser.relationFields]).
+     *
+     * Only emits comments for table-backed types (payload types have no real FK constraints).
+     * Returns null if there are no applicable renames.
+     */
+    private fun generatePgGraphqlSchemaAlignmentMigration(parsed: ParsedSchema): String? {
+        val tableTypeNames = parsed.types.map { it.name }.toSet()
+        val tableNameByType = parsed.types.associate { it.name to it.tableName }
+
+        val lines = mutableListOf<String>()
+        lines += "-- Enable Supabase's built-in pg_graphql extension and configure it to match the"
+        lines += "-- Viaduct field-naming conventions that @subtree-owned types rely on. pg_graphql"
+        lines += "-- is disabled by default in Supabase's own init scripts; creating the extension"
+        lines += "-- re-triggers Supabase's event trigger that wires up graphql_public.graphql() and"
+        lines += "-- grants execute on graphql.resolve to anon/authenticated/service_role."
+        lines += "-- Generated by GenerateSchemaCrudTask — do not edit by hand."
+        lines += "CREATE EXTENSION IF NOT EXISTS pg_graphql;"
+        lines += ""
+        lines += "-- inflect_names converts snake_case columns/tables to camelCase/PascalCase,"
+        lines += "-- matching the field names Viaduct's forwarded fragments request."
+        lines += "COMMENT ON SCHEMA public IS E'@graphql({\"inflect_names\": true})';"
+        lines += ""
+
+        // Table-level renames: only @subtree types need pg_graphql's Connection/Edge/Node type
+        // names to match our GRT names, since only those are queried directly through pg_graphql.
+        for (typeName in parsed.subtreeTypes.sorted()) {
+            val tableName = tableNameByType[typeName] ?: continue
+            lines += "COMMENT ON TABLE public.$tableName IS E'@graphql({\"name\": \"$typeName\"})';"
+        }
+        lines += ""
+
+        // Collect FK-constraint renames: constraintKey → map of directive key → fieldName
+        data class ConstraintComment(val childTable: String, val constraintName: String, val directiveKey: String, val viaductName: String)
+        val comments = mutableListOf<ConstraintComment>()
+
+        for (pgField in parsed.relationFields) {
+            if (pgField.fieldName == pgField.pgGraphqlName) continue
+            // Only process fields on table-backed types
+            if (pgField.typeName !in tableTypeNames) continue
+
+            val parentType = pgField.typeName
+            val viaductName = pgField.fieldName
+            val pgName = pgField.pgGraphqlName
+
+            val isForwardRelation = pgName == viaductName
+            if (isForwardRelation) {
+                // e.g. GroupMember.person: FK constraint lives on group_members, col person_id
+                val childTable = tableNameByType[parentType] ?: continue
+                val fkCol = "${toSnakeCase(viaductName)}_id"
+                comments += ConstraintComment(childTable, "${childTable}_${fkCol}_fkey", "foreign_name", viaductName)
+            } else {
+                // Reverse relation: e.g. Group.members -> default groupMembersCollection.
+                // The FK constraint lives on the CHILD table, which the Collection type's
+                // element type tells us (already resolved into unwrapped.name upstream); derive
+                // it back from the default name's "...Collection" suffix.
+                if (!pgName.endsWith("Collection")) continue
+                val childTableCamel = pgName.removeSuffix("Collection")
+                val childTable = toSnakeCase(childTableCamel)
+                val fkCol = "${toSnakeCase(parentType)}_id"
+                comments += ConstraintComment(childTable, "${childTable}_${fkCol}_fkey", "local_name", viaductName)
+            }
+        }
+
+        if (comments.isEmpty() && parsed.subtreeTypes.isEmpty()) return null
+
+        // Group by constraint so we can emit one COMMENT per constraint (combining directives)
+        val grouped = comments.groupBy { "${it.childTable}/${it.constraintName}" }
+
+        for ((_, entries) in grouped) {
+            val first = entries.first()
+            val directiveJson = entries.joinToString(", ") { "\"${it.directiveKey}\": \"${it.viaductName}\"" }
+            lines += "COMMENT ON CONSTRAINT ${first.constraintName} ON public.${first.childTable}"
+            lines += "    IS E'@graphql({$directiveJson})';"
+            lines += ""
+        }
+
+        return lines.joinToString("\n")
+    }
+
+    private fun toPascalCase(snakeCase: String): String =
+        snakeCase.split("_").joinToString("") { it.replaceFirstChar { c -> c.uppercaseChar() } }
+
     class KoinModuleModel(val packageName: String, resolverClassNames: List<String>) {
         val resolverClassNames: List<String> = resolverClassNames
     }
 
-    class JooqMetadataModel(val packageName: String, types: List<CrudType>) {
+    class JooqMetadataModel(val packageName: String, parsedSchema: ParsedSchema) {
+        private val types = parsedSchema.types
         val tablesType = "Map<String, Table<*>>"
         val columnsType = "Map<String, Field<Any>>"
+        val relationFieldNamesType = "Map<String, String>"
+        val relationFieldsType = "Set<String>"
+        val subtreeTypesType = "Set<String>"
         val tableReturnType = "Table<*>"
         val columnReturnType = "Field<Any>"
         val tableEntries: List<TableEntry> = types.map {
@@ -153,8 +290,16 @@ abstract class GenerateSchemaCrudTask : DefaultTask() {
                 )
             }
         }
+        val relationFieldEntries: List<RelationFieldEntry> = parsedSchema.relationFields.map {
+            RelationFieldEntry(
+                key = "${it.typeName}.${it.fieldName}",
+                pgGraphqlName = it.pgGraphqlName,
+            )
+        }
+        val subtreeTypeEntries: List<String> = parsedSchema.subtreeTypes.sorted()
 
         class TableEntry(val typeName: String, val tableName: String)
         class ColumnEntry(val key: String, val tableName: String, val colName: String)
+        class RelationFieldEntry(val key: String, val pgGraphqlName: String)
     }
 }
