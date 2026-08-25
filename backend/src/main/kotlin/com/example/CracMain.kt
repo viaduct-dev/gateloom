@@ -70,8 +70,6 @@ fun main() {
         logger.warn("SUPABASE_ANON_KEY is not set — GraphQL queries will fail")
     }
 
-    // Start Koin first so GroupService is available before Viaduct calls the
-    // CheckerExecutorFactoryCreator lambda during build().
     logger.info("Initializing Koin container...")
     val cracInjector = DelegatingTenantCodeInjector()
     val koin = koinApplication {
@@ -84,7 +82,7 @@ fun main() {
     koin.get<SupabaseService>()
     koin.get<AuthService>()
     koin.get<UserService>()
-    val groupService = koin.get<GroupService>()
+    koin.get<GroupService>()
 
     // Wire the delegating injector to the live Koin instance
     cracInjector.delegate = KoinTenantCodeInjector(koin)
@@ -130,7 +128,7 @@ fun main() {
         .withScopedSchemas(scopes)
         .withCheckerExecutorFactoryCreator { _ ->
             object : CheckerExecutorFactory {
-                private val groupChecker = GroupMembershipCheckerExecutorFactory(groupService)
+                private val groupChecker = GroupMembershipCheckerExecutorFactory()
                 private val tenantChecker = TenantAccessCheckerExecutorFactory(viaAccessService)
                 override fun checkerExecutorForField(schema: ViaductSchema, typeName: String, fieldName: String): CheckerExecutor? =
                     groupChecker.checkerExecutorForField(schema, typeName, fieldName)

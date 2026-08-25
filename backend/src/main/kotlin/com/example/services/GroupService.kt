@@ -2,7 +2,6 @@ package com.example.services
 
 import com.example.AuthenticatedSupabaseClient
 import com.example.SupabaseService
-import com.example.config.RequestContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -44,24 +43,11 @@ data class AddMemberInput(
 
 /**
  * Service for managing checkbox groups and group memberships.
- * Handles group creation, membership checks, and group-related queries.
+ * Handles group creation and group-related queries.
  */
 open class GroupService(
     internal val supabaseService: SupabaseService
 ) {
-    /**
-     * Check if a user is a member of a specific group.
-     * This is called by the policy executor to enforce per-row access control.
-     * Uses an authenticated client from the request context to respect RLS policies.
-     */
-    open suspend fun isUserMemberOfGroup(userId: String, groupId: String, requestContext: RequestContext): Boolean {
-        val members = requestContext.authenticatedClient.getGroupMembers(groupId)
-        // userId here is an auth user ID; compare via the person's auth_user_id
-        val persons = requestContext.authenticatedClient.getPersonsByAuthUserId(listOf(userId))
-        val personIds = persons.map { it.id }.toSet()
-        return members.any { it.person_id in personIds }
-    }
-
     /**
      * Get all groups that a user is a member of.
      */

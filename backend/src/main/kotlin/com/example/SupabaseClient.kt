@@ -1978,6 +1978,26 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     /**
+     * Checks whether the caller is a member of the given group by calling the same
+     * `is_group_member` Postgres function the RLS policies on groups/group_members use —
+     * rather than re-deriving membership in application code — so there is exactly one
+     * definition of "is a member" to keep consistent. Uses this client's own access token
+     * (not a service-role key) so `auth.uid()` inside the function resolves to the caller.
+     */
+    suspend fun isGroupMember(groupId: String): Boolean {
+        val body = """{"group_uuid":"$groupId"}"""
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/is_group_member") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        val responseBody = response.bodyAsText()
+        if (!response.status.isSuccess()) return false
+        return json.decodeFromString<Boolean>(responseBody)
+    }
+
+    /**
      * Returns all external groups that have a membership referencing the given ViaAccess group.
      * Queries github_team_memberships and asana_project_memberships for the group,
      * then resolves each external group.
