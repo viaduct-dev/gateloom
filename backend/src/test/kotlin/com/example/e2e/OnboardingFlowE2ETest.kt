@@ -74,6 +74,8 @@ class OnboardingFlowE2ETest : FunSpec({
     }
 
     beforeSpec {
+        if (!e2eEnabled) return@beforeSpec
+
         playwright = Playwright.create()
         browser = playwright.chromium().launch()
 
@@ -126,6 +128,8 @@ class OnboardingFlowE2ETest : FunSpec({
     }
 
     afterSpec {
+        if (!e2eEnabled) return@afterSpec
+
         runBlocking {
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {

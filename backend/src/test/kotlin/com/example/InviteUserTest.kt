@@ -19,9 +19,9 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /**
  * Tests for the inviteUser mutation and onboarding flow:
