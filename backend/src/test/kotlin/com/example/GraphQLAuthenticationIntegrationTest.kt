@@ -224,7 +224,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
             response.status shouldBe HttpStatusCode.Unauthorized
             val body = response.bodyAsText()
-            body shouldContain "JWT token"
+            body shouldContain "Invalid or expired token"
         }
     }
 
