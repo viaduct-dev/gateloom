@@ -99,7 +99,6 @@ dependencies {
 
 viaductPersistence {
     packageName.set("com.example.schema.model")
-    unidirectionalTargetForeignKeyFields.add("Group.members")
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
@@ -255,7 +254,6 @@ val generateSchemaGenerationTestModel =
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
         packageName.set("com.example.schema.fixture")
-        unidirectionalTargetForeignKeyFields.add("Group.members")
     }
 
 sourceSets["test"].kotlin.srcDir(
