@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ImportRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.importRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ImportRequestPayload
 
@@ -22,11 +23,17 @@ class ApproveImportRequestResolver(
                 .firstOrNull { it.id == id }
                 ?: error("Import request not found or not PENDING: $id")
             ctx.requireTenantPermission(authService, req.tenant_name, TenantPermission.EDITOR)
-            importRequest = importRequestService.approve(ctx.authenticatedClient, id, ctx.userId, ctx.arguments.note).toGrt(ctx)
-            return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
+            val entity =
+                importRequestService.approve(
+                    ctx.authenticatedClient,
+                    id,
+                    ctx.userId,
+                    ctx.arguments.note,
+                )
+            importRequest = ctx.importRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ImportRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ImportRequestPayload.Builder(ctx).userErrors(errors).importRequest(importRequest).build()
     }
 }

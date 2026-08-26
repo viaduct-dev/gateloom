@@ -6,6 +6,7 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import com.example.sync.GitHubSyncExecutor
+import com.example.subtree.syncJobRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,14 +35,13 @@ class SyncAssetResolver(
                         githubSyncExecutor.executeTeamSync(ctx.authenticatedClient, job, team.slug)
                     }
                 }
-                syncJob = job.toGrt(ctx)
+                syncJob = ctx.syncJobRef(job.id)
             } else {
                 error("External group not found: $externalGroupId")
             }
-            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
+        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

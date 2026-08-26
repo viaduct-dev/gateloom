@@ -21,10 +21,9 @@ class ClearGroupResolver(
                     externalGroup.assetId, externalGroup.assetType, externalGroup.tenantName, "CLEAR_ASSET"
                 )
             }
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

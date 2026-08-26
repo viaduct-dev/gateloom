@@ -4,7 +4,8 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
 import com.example.services.ViaAccessService
-import com.example.subtree.groupRootRef
+import com.example.subtree.groupRef
+import com.example.subtree.syncJobRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GrantGroupAccessPayload
 import viaduct.api.grts.SyncJob
@@ -24,7 +25,7 @@ class GrantGroupAccessResolver(
             val syncJobs = mutableListOf<SyncJob>()
 
             for (grant in ctx.arguments.grants) {
-                val assetId = grant.assetId
+                val assetId = grant.assetId.internalID
                 val permission = grant.permission
 
                 val externalGroup = client.getExternalGroupById(assetId)
@@ -41,19 +42,18 @@ class GrantGroupAccessResolver(
                     }
                     else -> error("Unsupported group type: ${externalGroup.group_type}")
                 }
-                syncJobs.add(jobEntity.toGrt(ctx))
+                syncJobs.add(ctx.syncJobRef(jobEntity.id))
             }
 
             groupService.getGroupById(client, groupId) ?: error("Group not found: $groupId")
 
             groupAccessResult = viaduct.api.grts.GroupAccessResult.Builder(ctx)
-                .group(ctx.groupRootRef(groupId))
+                .group(ctx.groupRef(groupId))
                 .syncJobs(syncJobs)
                 .build()
-            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).build()
         }
+        return GrantGroupAccessPayload.Builder(ctx).userErrors(errors).groupAccessResult(groupAccessResult).build()
     }
 }

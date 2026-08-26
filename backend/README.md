@@ -121,3 +121,38 @@ backend/
 ## Adding New Features
 
 See [IMPLEMENTING_A_RESOURCE.md](../docs/IMPLEMENTING_A_RESOURCE.md) for a complete guide to adding new resources.
+
+## Schema Model and Review Diff
+
+`./gradlew hibernateSchemaSnapshot` builds a convention-based Hibernate model from Viaduct's
+assembled GraphQL schema and writes a Liquibase snapshot under `build/schema-diff/`.
+
+`./gradlew hibernateSchemaDiff` compares that model with local PostgreSQL and writes
+`build/schema-diff/hibernate-review.postgresql.sql`. It is explicit-only, scoped to the modeled
+tables, and never applies SQL or writes into `schema/migrations/core/`. Override the target with
+the `schemaDiffUrl`, `schemaDiffUser`, and `schemaDiffPassword` Gradle properties.
+
+`./gradlew schemaGenerationIntegrationTest` starts local Supabase, generates fixture tables and
+relationships from GraphQL, enables default-deny RLS, and queries them through pg_graphql.
+
+Snapshot diffing cannot reliably detect renames. Treat this output as a draft for human review,
+confirm every reported removal is intentional, and convert accepted changes into a normal
+Flyway migration. Never apply the generated Liquibase SQL directly.
+
+Foreign keys to Supabase `auth.users`, database defaults, unique constraints, and pg_graphql
+comments remain Flyway-owned because they are outside the generated local object model.
+Liquibase may report them, including spurious UUID defaults on relationship columns; those
+reports are review noise unless the GraphQL design explicitly changes.
+
+## Production Schema Upgrade Verification
+
+`./gradlew productionSchemaUpgradeIntegrationTest` is the deployment gate for schema conversion
+migrations. It refuses non-local JDBC URLs, creates a uniquely named disposable database, applies
+Flyway through `V20260730000000`, seeds linked production-shaped data, applies later migrations,
+and verifies data preservation, constraints, RLS helpers, post-upgrade writes, and pg_graphql.
+
+The migration directory must include the production baseline and the candidate migrations. To
+verify a branch that has not yet rebased onto `main`, set `MIGRATION_UPGRADE_MIGRATIONS_DIR` to a
+temporary directory containing the exact `origin/main` migrations plus the candidates. The test
+drops its database on completion unless `MIGRATION_UPGRADE_KEEP_DATABASE=true` is set for a
+review-only Hibernate diff.

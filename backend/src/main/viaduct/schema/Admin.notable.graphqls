@@ -1,0 +1,74 @@
+"""
+A user seen in an external provider (GitHub or Asana), with their current
+reconciliation status against ViaAccess system users.
+Scoped to admin, github, and asana so it can appear as a field on asset types.
+"""
+type ProviderUserView @scope(to: ["admin", "github", "asana"]) {
+  provider: String!
+  externalUserId: String!
+  externalUsername: String!
+  """Email as reported by the provider, if available."""
+  email: String
+  """Set if this external identity is already linked to a person."""
+  linkedUserId: String
+  """Email of the linked person, for display."""
+  linkedUserEmail: String
+  """Whether the link has been verified by a successful reconciliation."""
+  verified: Boolean!
+}
+
+input ReconcileToExistingUserInput @scope(to: ["admin"]) {
+  provider: String!
+  externalUserId: String!
+  externalUsername: String!
+  """The person ID to link this external identity to."""
+  personId: String!
+}
+
+input ReconcileToNewUserInput @scope(to: ["admin"]) {
+  provider: String!
+  externalUserId: String!
+  externalUsername: String!
+  """Email address for the new ViaAccess account."""
+  email: String!
+}
+
+"""
+Cross-tenant policy view for platform admins.
+DTO projection type — no cross-scope type references.
+"""
+type AdminPolicyView @scope(to: ["admin"]) {
+  id: ID!
+  groupId: String!
+  groupName: String!
+  assetType: String!
+  assetExternalId: String!
+  assetName: String!
+  tenantName: String!
+  permission: String!
+  syncStatus: String!
+}
+
+"""
+Cross-tenant asset view for platform admins.
+DTO projection type — no cross-scope type references.
+"""
+type AdminAssetView @scope(to: ["admin"]) {
+  id: ID!
+  assetType: String!
+  externalId: String!
+  tenantName: String!
+  name: String!
+}
+
+"""Token returned when an admin assumes another user's identity."""
+type ImpersonationToken @scope(to: ["admin"]) {
+  accessToken: String!
+  userId: String!
+  email: String
+}
+
+type ImpersonateUserPayload implements MutationPayload @scope(to: ["admin"]) {
+  userErrors: [UserError!]!
+  impersonationToken: ImpersonationToken
+}

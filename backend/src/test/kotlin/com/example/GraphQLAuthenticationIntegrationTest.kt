@@ -7,6 +7,8 @@ import com.example.config.appModule
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.any
+import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.github.jan.supabase.createSupabaseClient
@@ -27,9 +29,9 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /**
  * Integration test for GraphQL authentication with Supabase.
@@ -59,7 +61,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
@@ -75,11 +77,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         install(Auth)
     }
 
-    val subtreeUpstream = WireMockServer(0).also { it.start() }
+    val postGraphile = WireMockServer(0).also { it.start() }
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey, subtreeUpstream.baseUrl()))
+        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     var accessToken: String? = null
@@ -87,11 +89,12 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
-    // Default stub: handle groupCollection (both the groups list query and the filtered
-    // single-group lookup used for mutation result fetches — pg_graphql has no dedicated
-    // "by id" field, so both go through the same edges/node connection shape and field name).
-    subtreeUpstream.stubFor(
-        any(urlEqualTo("/")).willReturn(
+    // Collection fragments alias pg_graphql's edges field so response restoration can
+    // distinguish it from an ordinary domain field named "edges".
+    postGraphile.stubFor(
+        any(urlEqualTo("/"))
+            .atPriority(10)
+            .willReturn(
             aResponse()
                 .withHeader("Content-Type", "application/json")
                 .withBody("""
@@ -101,15 +104,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                           "edges": [
                             {
                               "node": {
-                                "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
-                                "name": "Test Group from Integration Test",
-                                "description": "Testing group creation with authentication",
-                                "createdBy": "test-user",
-                                "status": "ACTIVE",
-                                "createdAt": "2024-01-01T00:00:00Z",
-                                "updatedAt": "2024-01-01T00:00:00Z",
-                                "members": { "edges": [] },
-                                "externalAccesses": { "edges": [] }
+                                "uuidId": "00000000-0000-0000-0000-000000000000"
                               }
                             }
                           ]
@@ -118,6 +113,41 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                     }
                 """.trimIndent())
         )
+    )
+
+    // Single-row lookups construct the connection wrapper directly rather than translating a
+    // collection fragment, so their root response retains pg_graphql's literal "edges" key.
+    postGraphile.stubFor(
+        post(urlEqualTo("/"))
+            .atPriority(1)
+            .withRequestBody(containing("groupCollection(filter:"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("""
+                        {
+                          "data": {
+                            "groupCollection": {
+                              "edges": [
+                                {
+                                  "node": {
+                                    "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                                    "name": "Test Group from Integration Test",
+                                    "description": "Testing group creation with authentication",
+                                    "createdBy": "test-user",
+                                    "status": "ACTIVE",
+                                    "createdAt": "2024-01-01T00:00:00Z",
+                                    "updatedAt": "2024-01-01T00:00:00Z",
+                                    "members": { "_viaduct_nodes": [] },
+                                    "externalAccesses": { "_viaduct_nodes": [] }
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                    """.trimIndent())
+            )
     )
 
     beforeSpec {
@@ -180,11 +210,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
+                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                val personId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+                val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Create a bootstrap group for this test user
                 val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
@@ -200,11 +230,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 }
 
                 // Look up the default tenant_asset id
-                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
+                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["id"].asText()
+                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Grant EDITOR on default tenant to the group
                 adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
@@ -348,7 +378,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
     test("subtree query forwards exactly the requested fields") {
         accessToken shouldNotBe null
-        subtreeUpstream.resetRequests()
+        postGraphile.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -358,9 +388,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
             }
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests.size shouldBe 1
-        val body = requests[0].bodyAsString
+        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        requests.size shouldBe 2
+        val body = requests.single {
+            it.bodyAsString.contains("groupCollection(filter:")
+        }.bodyAsString
         // The forwarded query must contain exactly the fields selected — no more, no less.
         body shouldContain "id"
         body shouldContain "name"
@@ -369,7 +401,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     }
 
     afterSpec {
-        subtreeUpstream.stop()
+        postGraphile.stop()
         // Cleanup: sign out
         runBlocking {
             try {

@@ -22,10 +22,9 @@ class CreateDiscordServerRoleMembershipResolver(
                 ctx.authenticatedClient, ctx,
                 input.externalGroupId.internalID, input.groupId.internalID, "MEMBER"
             )
-            return CreateDiscordServerRoleMembershipPayload.Builder(ctx).userErrors(errors).discordServerRoleMembership(discordServerRoleMembership).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return CreateDiscordServerRoleMembershipPayload.Builder(ctx).userErrors(errors).build()
         }
+        return CreateDiscordServerRoleMembershipPayload.Builder(ctx).userErrors(errors).discordServerRoleMembership(discordServerRoleMembership).build()
     }
 }

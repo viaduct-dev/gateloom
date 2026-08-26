@@ -6,6 +6,7 @@ import com.example.config.appModule
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.containing
 import com.github.tomakehurst.wiremock.client.WireMock.equalTo
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
@@ -27,9 +28,9 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /**
  * Verifies that:
@@ -37,7 +38,7 @@ import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
  *  2. A non-admin user can only see groups they are a member of.
  *  3. Groups query returns members and externalAccesses inline (no N+1 field resolvers).
  *  4. GroupMembershipChecker fires even when Group is reached through a mutation's
- *     groupRootRef (grantGroupAccess.groupAccessResult.group) rather than the top-level
+ *     groupRef (grantGroupAccess.groupAccessResult.group) rather than the top-level
  *     group(id:) query. grantGroupAccess only requires tenant EDITOR permission — it never
  *     checks that the caller belongs to the groupId they passed in — so the checker on the
  *     Group type is the only thing preventing that mutation from being used to read back
@@ -64,7 +65,7 @@ class AdminGroupVisibilityTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
@@ -160,14 +161,14 @@ class AdminGroupVisibilityTest : FunSpec({
                 }
                 if (insertResp.status.value == 201) {
                     val node = om.readTree(insertResp.bodyAsText())
-                    return if (node.isArray) node[0]["id"].asText() else node["id"].asText()
+                    return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
                 // On conflict (409) fetch the existing record
-                val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=id") {
+                val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                return om.readTree(fetchResp.bodyAsText())[0]["id"].asText()
+                return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
             }
 
             adminPersonId = getOrCreatePerson(adminUserId, "Admin Test $ts")
@@ -198,56 +199,72 @@ class AdminGroupVisibilityTest : FunSpec({
             }
             memberMembershipId = java.util.UUID.randomUUID().toString()
 
-            // pg_graphql wraps every list result in edges/node, not a flat nodes array.
-            fun groupEdge(groupId: String?, name: String, membershipId: String?, personId: String?) =
+            fun groupIdsResponse(vararg groupIds: String?) =
                 """
-                {
-                  "node": {
-                    "id": "$groupId",
-                    "name": "$name",
-                    "members": {
-                      "edges": [
-                        {
-                          "node": {
-                            "id": "$membershipId",
-                            "person": { "id": "$personId" },
-                            "joinedAt": "2024-01-01T00:00:00Z"
-                          }
-                        }
-                      ]
-                    },
-                    "externalAccesses": { "edges": [] }
-                  }
-                }
+                {"data":{"groupCollection":{"edges":[
+                  ${groupIds.joinToString(",") { """{"node":{"uuidId":"$it"}}""" }}
+                ]}}}
                 """.trimIndent()
 
-            fun groupCollectionResponse(vararg edges: String) =
+            fun groupResponse(name: String, membershipId: String?) =
                 """
-                {
-                  "data": {
-                    "groupCollection": {
-                      "edges": [${edges.joinToString(",")}]
-                    }
-                  }
-                }
+                {"data":{"groupCollection":{"edges":[{"node":{
+                  "name":"$name",
+                  "members":{"edges":[{"node":{"uuidId":"$membershipId"}}]},
+                  "externalAccesses":{"edges":[]}
+                }}]}}}
                 """.trimIndent()
 
-            fun encodeGroupId(uuid: String?): String? =
-                uuid?.let { java.util.Base64.getEncoder().encodeToString("Group:$it".toByteArray()) }
-
-            val adminEdge = groupEdge(encodeGroupId(adminGroupId), "admin-owned-group-$ts", adminMembershipId, adminPersonId)
-            val memberEdge = groupEdge(encodeGroupId(outsiderGroupId), "member-only-group-$ts", memberMembershipId, memberPersonId)
+            fun groupMemberResponse(personId: String?) =
+                """
+                {"data":{"groupMemberCollection":{"edges":[{"node":{
+                  "_viaduct_ref_person":"$personId",
+                  "joinedAt":"2024-01-01T00:00:00Z"
+                }}]}}}
+                """.trimIndent()
 
             subtreeUpstream.stubFor(
                 post(urlEqualTo("/"))
+                    .atPriority(10)
                     .withHeader("Authorization", equalTo("Bearer $memberToken"))
-                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(memberEdge)))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(outsiderGroupId)))
             )
             subtreeUpstream.stubFor(
                 post(urlEqualTo("/"))
+                    .atPriority(10)
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
-                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupCollectionResponse(adminEdge, memberEdge)))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(adminGroupId, outsiderGroupId)))
             )
+            listOf(
+                Triple(adminGroupId, "admin-owned-group-$ts", adminMembershipId),
+                Triple(outsiderGroupId, "member-only-group-$ts", memberMembershipId),
+            ).forEach { (groupId, name, membershipId) ->
+                subtreeUpstream.stubFor(
+                    post(urlEqualTo("/"))
+                        .atPriority(1)
+                        .withRequestBody(containing("groupCollection(filter:"))
+                        .withRequestBody(containing(groupId))
+                        .willReturn(
+                            aResponse().withHeader("Content-Type", "application/json")
+                                .withBody(groupResponse(name, membershipId))
+                        )
+                )
+            }
+            listOf(
+                adminMembershipId to adminPersonId,
+                memberMembershipId to memberPersonId,
+            ).forEach { (membershipId, personId) ->
+                subtreeUpstream.stubFor(
+                    post(urlEqualTo("/"))
+                        .atPriority(1)
+                        .withRequestBody(containing("groupMemberCollection"))
+                        .withRequestBody(containing(membershipId))
+                        .willReturn(
+                            aResponse().withHeader("Content-Type", "application/json")
+                                .withBody(groupMemberResponse(personId))
+                        )
+                )
+            }
         }
     }
 
@@ -348,11 +365,11 @@ class AdminGroupVisibilityTest : FunSpec({
                 setBody("""{"group_id":"$editorGroupId","person_id":"$memberPersonId"}""")
             }
 
-            val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=id") {
+            val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
-            val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["id"].asText()
+            val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["_uuid_id"].asText()
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
                 adminHeaders(this)
                 setBody("""{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")

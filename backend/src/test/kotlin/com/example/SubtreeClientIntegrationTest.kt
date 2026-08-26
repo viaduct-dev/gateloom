@@ -7,6 +7,8 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.any
+import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import io.github.jan.supabase.auth.Auth
@@ -26,9 +28,9 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /**
  * Integration tests for SubtreeClient — verifies the shape of requests forwarded to the
@@ -63,10 +65,7 @@ class SubtreeClientIntegrationTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped(
-            "admin",
-            setOf("default", "github", "asana", "discord", "google", "admin", "public"),
-        ),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
     )
 
     val viaduct = ViaductBuilder()
@@ -81,6 +80,7 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     var accessToken: String? = null
     var userId: String? = null
+    var bootstrapGroupId: String? = null
     val ts = System.currentTimeMillis()
     val testEmail = "subtree-client-test-$ts@example.com"
     val testPassword = "TestPassword123!"
@@ -105,11 +105,11 @@ class SubtreeClientIntegrationTest : FunSpec({
             accessToken shouldNotBe null
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
-            val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
+            val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
-            val personId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+            val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
                 header("Authorization", "Bearer $supabaseServiceKey")
@@ -119,6 +119,8 @@ class SubtreeClientIntegrationTest : FunSpec({
                 setBody("""{"name":"subtree-test-bootstrap-$ts","created_by":"$userId"}""")
             }
             val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
+            bootstrapGroupId = java.util.Base64.getEncoder()
+                .encodeToString("Group:$groupId".toByteArray())
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
                 header("Authorization", "Bearer $supabaseServiceKey")
@@ -128,11 +130,11 @@ class SubtreeClientIntegrationTest : FunSpec({
                 setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
             }
 
-            val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
+            val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                 header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
-            val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["id"].asText()
+            val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
                 header("Authorization", "Bearer $supabaseServiceKey")
@@ -149,13 +151,33 @@ class SubtreeClientIntegrationTest : FunSpec({
         adminHttp.close()
     }
 
-    fun stubSubtreeUpstream(responseBody: String) {
+    val wireGroupUuid = "00000000-0000-0000-0000-000000000001"
+
+    fun stubSubtreeUpstream(
+        responseBody: String =
+            """{"data":{"groupCollection":{"edges":[{"node":{"name":"Test","description":"Description"}}]}}}"""
+    ) {
+        subtreeUpstream.resetMappings()
         subtreeUpstream.stubFor(
-            any(urlEqualTo("/")).willReturn(
+            any(urlEqualTo("/"))
+                .atPriority(10)
+                .willReturn(
+                    aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody(
+                            """{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$wireGroupUuid"}}]}}}"""
+                        )
+                )
+        )
+        subtreeUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(1)
+                .withRequestBody(containing("groupCollection(filter:"))
+                .willReturn(
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody(responseBody)
-            )
+                )
         )
     }
 
@@ -173,10 +195,41 @@ class SubtreeClientIntegrationTest : FunSpec({
         block()
     }
 
+    suspend fun <T> withRealPgGraphqlApp(
+        block: suspend ApplicationTestBuilder.() -> T,
+    ): T {
+        val realKoin = koinApplication {
+            slf4jLogger()
+            modules(appModule(supabaseUrl, supabaseAnonKey, "$supabaseUrl/graphql/v1"))
+        }.koin
+        cracInjector.delegate = KoinTenantCodeInjector(realKoin)
+        return try {
+            var result: T? = null
+            testApplication {
+                application {
+                    configureApplication(
+                        supabaseUrl = supabaseUrl,
+                        supabaseKey = supabaseAnonKey,
+                        configurationComplete = true,
+                        viaduct = viaduct,
+                        cracInjector = cracInjector,
+                        koin = realKoin,
+                    )
+                }
+                result = block()
+            }
+            @Suppress("UNCHECKED_CAST")
+            result as T
+        } finally {
+            cracInjector.delegate = KoinTenantCodeInjector(koin)
+            realKoin.close()
+        }
+    }
+
     // ── Fragment structure ──────────────────────────────────────────────────────
 
     test("forwarded query uses fragment spread syntax") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream()
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -188,8 +241,9 @@ class SubtreeClientIntegrationTest : FunSpec({
         }
 
         val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests shouldHaveSize 1
-        val query = om.readTree(requests[0].bodyAsString)["query"].asText()
+        requests shouldHaveSize 2
+        val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
+        val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
         // The outer query field must delegate to the fragment via a spread
         query shouldContain "...Main"
         // The fragment definition itself must be present
@@ -219,7 +273,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Field selection precision ───────────────────────────────────────────────
 
     test("only selected fields are forwarded — extra fields are absent") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream()
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -232,15 +286,16 @@ class SubtreeClientIntegrationTest : FunSpec({
         }
 
         val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests shouldHaveSize 1
-        val query = om.readTree(requests[0].bodyAsString)["query"].asText()
+        requests shouldHaveSize 2
+        val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
+        val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
         query shouldContain "id"
         query shouldContain "name"
         query shouldNotContain "description"
     }
 
     test("additional selected fields are forwarded") {
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[]}}}""")
+        stubSubtreeUpstream()
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -252,9 +307,30 @@ class SubtreeClientIntegrationTest : FunSpec({
         }
 
         val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests shouldHaveSize 1
-        val query = om.readTree(requests[0].bodyAsString)["query"].asText()
+        requests shouldHaveSize 2
+        val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
+        val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
         query shouldContain "description"
+    }
+
+    test("real pg graphql response maps through Viaduct selection and GRT") {
+        withRealPgGraphqlApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """
+                    {"query":"{ group(id: \"$bootstrapGroupId\") { id name members { nodes { person { id displayName } } } } }"}
+                    """.trimIndent()
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"]?.let { error(body.toPrettyString()) }
+            val group = body["data"]["group"]
+            group["name"].asText() shouldBe "subtree-test-bootstrap-$ts"
+            group["id"].asText().isNotBlank() shouldBe true
+            group["members"]["nodes"][0]["person"]["displayName"] shouldNotBe null
+        }
     }
 
     // ── groupById variable forwarding ───────────────────────────────────────────
@@ -304,6 +380,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Error propagation ───────────────────────────────────────────────────────
 
     test("upstream errors response surfaces as a GraphQL error") { // subtree error propagation
+        subtreeUpstream.resetMappings()
         subtreeUpstream.stubFor(
             any(urlEqualTo("/")).willReturn(
                 aResponse()

@@ -34,10 +34,9 @@ class ReconcileToExistingUserResolver(
                 .linkedUserEmail(user?.email)
                 .verified(identity.verified_at != null)
                 .build()
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
     }
 }

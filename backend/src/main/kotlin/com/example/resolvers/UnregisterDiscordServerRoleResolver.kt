@@ -17,10 +17,9 @@ class UnregisterDiscordServerRoleResolver(
             ctx.requireTenantPermission(authService, "discord", TenantPermission.EDITOR)
             val id = ctx.arguments.id.internalID
             ctx.authenticatedClient.deleteExternalGroup(id)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

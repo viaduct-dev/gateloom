@@ -5,7 +5,6 @@ import com.example.DatabaseConfig
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
-import com.example.subtree.SubtreeClient
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -19,6 +18,8 @@ import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
+import dev.viaduct.persistence.runtime.SubtreeClient
+import dev.viaduct.persistence.runtime.SubtreeRequestHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -51,8 +52,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
 
     // Database (lazy DataSource — credentials read after CRaC restore)
     single { DatabaseConfig() }
-    // DSLContext is a factory: each call creates a new context backed by the shared pool
-    factory { get<DatabaseConfig>().dslContext() }
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
@@ -65,7 +64,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
-    single { SubtreeClient(get(), resolvedSubtreeUrl, supabaseKey) }
+    single {
+        SubtreeClient(
+            httpClient = get(),
+            endpoint = resolvedSubtreeUrl,
+            requestHeaders = SubtreeRequestHeaders { ctx ->
+                mapOf(
+                    "Authorization" to "Bearer ${ctx.graphQLContext.accessToken}",
+                    "apikey" to supabaseKey,
+                )
+            },
+        )
+    }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
@@ -100,6 +110,20 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
 
+    // Selective Node resolvers for every locally persisted GraphQL type.
+    singleOf(::AccessRequestNodeResolver)
+    singleOf(::ExternalGroupNodeResolver)
+    singleOf(::ExternalGroupAccessNodeResolver)
+    singleOf(::ExternalIdentityNodeResolver)
+    singleOf(::GroupNodeResolver)
+    singleOf(::GroupMemberNodeResolver)
+    singleOf(::ImportRequestNodeResolver)
+    singleOf(::OnboardingRequestNodeResolver)
+    singleOf(::PersonNodeResolver)
+    singleOf(::SyncJobNodeResolver)
+    singleOf(::TenantAssetNodeResolver)
+    singleOf(::TenantAssetPolicyNodeResolver)
+
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
     singleOf(::UpdateGroupResolver)
@@ -112,9 +136,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     // Resolvers - TenantAsset (default tenant)
     singleOf(::TenantAssetsQueryResolver)
     singleOf(::TenantAssetQueryResolver)
-    singleOf(::TenantAssetPoliciesResolver)
-    singleOf(::TenantAssetPolicyTenantAssetResolver)
-    singleOf(::TenantAssetPolicyGroupResolver)
     singleOf(::GrantTenantAccessResolver)
     singleOf(::RevokeTenantAccessResolver)
     singleOf(::GrantGroupAccessResolver)

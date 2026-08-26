@@ -3,7 +3,7 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
-import com.example.subtree.groupRootRef
+import com.example.subtree.groupRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.CreateGroupPayload
 
@@ -25,11 +25,11 @@ class CreateGroupResolver(
                 createdBy = userId
             )
 
-            group = ctx.groupRootRef(groupEntity.id)
+            group = ctx.groupRef(groupEntity.id)
             return CreateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return CreateGroupPayload.Builder(ctx).userErrors(errors).build()
         }
+        return CreateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

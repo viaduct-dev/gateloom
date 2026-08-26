@@ -3,7 +3,7 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
-import com.example.subtree.groupRootRef
+import com.example.subtree.groupRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.UpdateGroupPayload
 
@@ -26,11 +26,11 @@ class UpdateGroupResolver(
             require(existing.name != "Admins") { "Cannot rename the Admins group" }
 
             ctx.authenticatedClient.updateGroup(groupId, name, input.description)
-            group = ctx.groupRootRef(groupId)
+            group = ctx.groupRef(groupId)
             return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return UpdateGroupPayload.Builder(ctx).userErrors(errors).build()
         }
+        return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }
