@@ -1,21 +1,34 @@
-import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, Link, useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
-import { executeGraphQL, GET_APP_SHELL, GET_EXTERNAL_GROUPS_PAGE, PermissionError } from "@/lib/graphql";
+import { executeGraphQL, GET_APP_SHELL, GET_GROUPS_WITH_SUMMARY, GET_PERSONS, PermissionError } from "@/lib/graphql";
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
+import { ShellHeaderActionSlotContext } from "@/components/AppShellHeaderAction";
 
 const NAV = [
-  { to: "/", label: "Dashboard" },
-  { to: "/people", label: "People" },
-  { to: "/groups", label: "Groups" },
-  { to: "/external-groups", label: "External Groups" },
+  {
+    to: "/",
+    label: "People",
+    description: "Manage users and their group memberships.",
+  },
+  {
+    to: "/groups",
+    label: "Groups",
+    description: "Manage groups and their associated permissions.",
+  },
+  {
+    to: "/external-groups",
+    label: "External Groups",
+    description: "Manage groups synchronized from external providers.",
+  },
 ];
 
 export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
+  const [headerActionSlot, setHeaderActionSlot] = useState<HTMLDivElement | null>(null);
   const navigate = useNavigate();
 
   const { data: shellData, isLoading: checkingShell } = useQuery({
@@ -28,6 +41,11 @@ export default function AppShell() {
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
+  const location = useLocation();
+
+  const currentPage =
+    NAV.find((item) => item.to === location.pathname) ?? { to: location.pathname, label: "Gateloom", description: ""};
+
   // Derive sync health from the shared externalGroupsPage cache.
   // `enabled: false` means this never fetches — it just subscribes to whatever
   // ExternalGroups writes to this key, re-rendering AppShell whenever it changes.
@@ -39,7 +57,6 @@ export default function AppShell() {
     googleWorkspaces?: Array<{ memberships: Array<{ syncStatus: string }> }>;
   }>({
     queryKey: ["externalGroupsPage"],
-    queryFn: () => executeGraphQL(GET_EXTERNAL_GROUPS_PAGE),
     enabled: false,
   });
 
@@ -52,6 +69,27 @@ export default function AppShell() {
   ];
 
   const health = computeSyncHealth(allMemberships.map((m) => ({ accessSummary: [{ syncStatus: m.syncStatus }] })));
+
+  const { data: personsData } = useQuery<{ persons: Array<{ id: string }> }>({
+    queryKey: ["persons"],
+    queryFn: () => executeGraphQL<{ persons: Array<{ id: string }> }>(GET_PERSONS),
+    enabled: currentPage.to === "/",
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: groupsData } = useQuery<{ groups: Array<{ id: string }> }>({
+    queryKey: ["groups"],
+    queryFn: () => executeGraphQL<{ groups: Array<{ id: string }> }>(GET_GROUPS_WITH_SUMMARY),
+    enabled: currentPage.to === "/groups",
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const pageTitle =
+    currentPage.to === "/" && personsData
+      ? `${currentPage.label} (${personsData.persons.length})`
+      : currentPage.to === "/groups" && groupsData
+        ? `${currentPage.label} (${groupsData.groups.length})`
+        : currentPage.label;
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -97,10 +135,10 @@ export default function AppShell() {
     : realName;
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-white">
-      <aside className="sticky top-0 flex h-screen w-72 flex-col overflow-y-auto border-r border-slate-800 bg-slate-950/80 p-6 backdrop-blur-xl">
+    <div className="flex min-h-screen bg-slate-800 text-white">
+      <aside className="sticky top-0 flex h-screen w-72 flex-col overflow-y-auto border-r border-slate-800 bg-slate-900 p-6 backdrop-blur-xl">
         <div className="mb-10 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold text-white">
+          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-800 text-lg font-bold text-white">
             V
           </div>
           <div>
@@ -116,10 +154,9 @@ export default function AppShell() {
               to={to}
               end={to === "/"}
               className={({ isActive }) =>
-                `flex w-full items-center rounded-2xl px-4 py-3 font-medium transition ${
-                  isActive
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-300 hover:bg-slate-900"
+                `flex w-full items-center rounded-3xl px-6 py-3 font-medium transition ${isActive
+                  ? "bg-cyan-800 text-white"
+                  : "text-slate-300 hover:bg-cyan-800/20"
                 }`
               }
             >
@@ -129,44 +166,42 @@ export default function AppShell() {
         </nav>
 
         <div className="mt-auto space-y-4">
-          <div className={`rounded-3xl border p-5 ${
-            health === "failed"   ? "border-red-900/60 bg-red-950/20" :
-            health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
-            health === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
-            health === "healthy"  ? "border-emerald-900/40 bg-slate-900/80" :
-            "border-slate-800 bg-slate-900/80"
-          }`}>
+          <div className={`rounded-2xl border-2 p-5 ${health === "failed" ? "border-red-900/60 bg-red-950/20" :
+              health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
+                health === "syncing" ? "border-yellow-900/60 bg-yellow-950/20" :
+                  health === "healthy" ? "border-emerald-900/40 bg-slate-900/80" :
+                    "border-slate-800/20 bg-blue-900/10 shadow-inner"
+            }`}>
             <div className="flex items-center gap-2">
-              <div className={`h-2.5 w-2.5 rounded-full ${
-                health === "failed"   ? "bg-red-500" :
-                health === "degraded" ? "bg-orange-400" :
-                health === "syncing"  ? "bg-yellow-400 animate-pulse" :
-                health === "healthy"  ? "bg-emerald-400" :
-                "bg-slate-500"
-              }`} />
+              <div className={`h-2.5 w-2.5 rounded-full ${health === "failed" ? "bg-red-500" :
+                  health === "degraded" ? "bg-orange-400" :
+                    health === "syncing" ? "bg-yellow-400 animate-pulse" :
+                      health === "healthy" ? "bg-emerald-400" :
+                        "bg-white/40"
+                }`} />
               <span className="font-medium">{
-                health === "failed"   ? "Sync Failed" :
-                health === "degraded" ? "Sync Degraded" :
-                health === "syncing"  ? "Syncing" :
-                health === "healthy"  ? "All Synced" :
-                "No Syncs"
+                health === "failed" ? "Sync Failed" :
+                  health === "degraded" ? "Sync Degraded" :
+                    health === "syncing" ? "Syncing" :
+                      health === "healthy" ? "All Synced" :
+                        "No Syncs"
               }</span>
             </div>
             <p className="mt-2 text-sm text-slate-400">{
-              health === "failed"   ? "One or more syncs failed." :
-              health === "degraded" ? "Some syncs degraded, retrying." :
-              health === "syncing"  ? "Sync jobs running." :
-              health === "healthy"  ? "All external groups in sync." :
-              "No external groups registered."
+              health === "failed" ? "One or more syncs failed." :
+                health === "degraded" ? "Some syncs degraded, retrying." :
+                  health === "syncing" ? "Sync jobs running." :
+                    health === "healthy" ? "All external groups in sync." :
+                      "No external groups registered."
             }</p>
           </div>
 
-          <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3">
+          <div className="flex items-center justify-between rounded-2xl border-2 border-slate-800/20 bg-blue-900/10 shadow-inner px-4 py-3">
             <div className="flex min-w-0 items-center gap-2">
               <Link
                 to="/my-groups"
                 title="My groups"
-                className="shrink-0 rounded p-1 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+                className="shrink-0 rounded p-1 text-slate-400 transition hover:text-teal-600"
               >
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                   <rect x="1" y="3" width="14" height="1.5" rx="0.75" />
@@ -187,22 +222,26 @@ export default function AppShell() {
       </aside>
 
       <main className="flex flex-1 flex-col">
-        <header className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/70 backdrop-blur-xl">
-          <div className="flex items-center justify-between px-10 py-6">
+        <header className="sticky top-0 z-10 border-b-2 border-slate-950/20 bg-slate-900/80 backdrop-blur-2xl shadow-sm">
+          <div className="flex flex-col gap-4 px-10 py-6 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="text-3xl font-bold tracking-tight">
-                Gateloom
+                {pageTitle}
               </h2>
+
               <p className="mt-2 text-slate-400">
-                Federated group membership across GitHub, Discord, and Google Workspace.
+                {currentPage.description}
               </p>
             </div>
+            <div ref={setHeaderActionSlot} className="flex items-center justify-end" />
           </div>
         </header>
 
-        <div className="flex-1 p-10">
-          <Outlet />
-        </div>
+        <ShellHeaderActionSlotContext.Provider value={headerActionSlot}>
+          <div className="flex-1 p-10">
+            <Outlet />
+          </div>
+        </ShellHeaderActionSlotContext.Provider>
       </main>
     </div>
   );

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import {
   executeGraphQL,
   PermissionError,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/graphql";
 import OnboardingModal from "@/components/OnboardingModal";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+import { useShellHeaderActionSlot } from "@/components/AppShellHeaderAction";
 
 const PENDING_ONBOARDING_REQUESTS = `
   query PendingOnboardingRequests {
@@ -108,6 +110,7 @@ export default function People() {
   const [deleteConfirm, setDeleteConfirm] = useState<Person | null>(null);
 
   const { isAdmin } = useImpersonation();
+  const headerActionSlot = useShellHeaderActionSlot();
 
   const { data: personsData, isLoading, isError } = useQuery({
     queryKey: ["persons"],
@@ -200,20 +203,16 @@ export default function People() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-        <div className="flex items-start justify-between">
-          <div>
-            <h2 className="text-3xl font-bold">People</h2>
-            <p className="mt-2 text-slate-400">Manage people and their external provider identities.</p>
-          </div>
+      {headerActionSlot &&
+        createPortal(
           <button
             onClick={() => setShowOnboarding(true)}
-            className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+            className="rounded-full bg-cyan-800 px-4 py-2 text-lg font-medium text-white transition hover:bg-cyan-800/80"
           >
             + Onboard User
-          </button>
-        </div>
-      </div>
+          </button>,
+          headerActionSlot,
+        )}
 
       {/* Pending onboarding requests — only show ones that have actually been submitted */}
       {isAdmin && pendingRequests.filter((r) => r.submittedAt).length > 0 && (
@@ -291,8 +290,8 @@ export default function People() {
 
       {/* Edit modal */}
       {editForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-[520px] max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
+          <div className="w-[520px] max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white">
             <div className="mb-5 flex items-center justify-between">
               <h3 className="text-xl font-semibold">Edit Person</h3>
               <button onClick={() => setEditForm(null)} className="text-slate-400 hover:text-white">✕</button>
@@ -336,11 +335,11 @@ export default function People() {
 
             <div className="mt-5 flex gap-3">
               <button onClick={handleEditSave} disabled={!editForm.displayName.trim() || editPending}
-                className="flex-1 rounded-lg bg-blue-600 py-2 text-white hover:bg-blue-500 disabled:opacity-50">
+                className="flex-1 rounded-lg bg-cyan-800 py-2 text-white hover:bg-cyan-800/80 disabled:opacity-50">
                 {editPending ? "Saving…" : "Save Changes"}
               </button>
               <button onClick={() => setEditForm(null)}
-                className="flex-1 rounded-lg border border-slate-700 py-2 text-slate-300 hover:bg-slate-900">
+                className="flex-1 rounded-lg border border-slate-700 py-2 text-slate-300 hover:bg-slate-800/60">
                 Cancel
               </button>
             </div>
@@ -427,7 +426,7 @@ function PersonRow({
   const identities = data?.personExternalIdentities ?? [];
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-slate-950 px-5 py-4">
+    <div className="rounded-2xl border border-slate-800 bg-slate-900 px-5 py-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
@@ -501,7 +500,7 @@ function PersonRow({
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
+    <div className="rounded-xl border border-slate-800 bg-slate-800 p-4">
       <h4 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">{title}</h4>
       <div className="space-y-3">{children}</div>
     </div>

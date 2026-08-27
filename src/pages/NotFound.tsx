@@ -9,11 +9,11 @@ const NotFound = () => {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-100">
+    <div className="flex min-h-screen items-center justify-center bg-slate-900">
       <div className="text-center">
-        <h1 className="mb-4 text-4xl font-bold">404</h1>
-        <p className="mb-4 text-xl text-gray-600">Oops! Page not found</p>
-        <a href="/" className="text-blue-500 underline hover:text-blue-700">
+        <h1 className="mb-4 text-4xl text-slate-100 font-bold">404</h1>
+        <p className="mb-4 text-xl text-slate-100">Oops! Page not found</p>
+        <a href="/" className="text-cyan-800 underline hover:text-cyan-600">
           Return to Home
         </a>
       </div>

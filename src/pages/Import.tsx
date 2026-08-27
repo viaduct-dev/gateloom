@@ -119,7 +119,7 @@ export default function Import() {
 
   return (
     <div className="space-y-8">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8">
         <h2 className="text-3xl font-bold">Import from GitHub</h2>
         <p className="mt-2 text-slate-400">
           Register GitHub org teams as ViaAccess groups and import their existing members.
@@ -128,7 +128,7 @@ export default function Import() {
 
       <div className="grid gap-8 xl:grid-cols-2">
         {/* Org Teams Panel */}
-        <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+        <section className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
           <div className="mb-6">
             <h3 className="text-xl font-semibold">GitHub Org Teams</h3>
             <p className="mt-1 text-sm text-slate-400">
@@ -214,7 +214,7 @@ export default function Import() {
         </section>
 
         {/* Import All Members Panel */}
-        <section className="rounded-3xl border border-slate-800 bg-slate-900/60 p-6">
+        <section className="rounded-3xl border border-slate-800 bg-slate-900 p-6">
           <div className="mb-6">
             <h3 className="text-xl font-semibold">Org Members</h3>
             <p className="mt-1 text-sm text-slate-400">
@@ -232,7 +232,7 @@ export default function Import() {
               <button
                 onClick={() => importMembers.mutate()}
                 disabled={importMembers.isPending}
-                className="rounded-2xl bg-blue-600 px-5 py-2.5 font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                className="rounded-2xl bg-cyan-800 px-5 py-2.5 font-medium text-white transition hover:bg-cyan-800/80 disabled:opacity-50"
               >
                 {importMembers.isPending ? "Importing…" : "Import Members"}
               </button>
@@ -286,7 +286,7 @@ export default function Import() {
                 {persons.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center rounded-lg bg-slate-900 px-3 py-2"
+                    className="flex items-center rounded-lg border border-slate-700 bg-slate-800 px-3 py-2"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-medium">

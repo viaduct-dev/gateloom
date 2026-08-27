@@ -113,7 +113,7 @@ export default function OnboardingModal({ open, onClose }: OnboardingModalProps)
               <button
                 onClick={() => invite.mutate()}
                 disabled={!email.trim() || invite.isPending}
-                className="flex-1 rounded-xl bg-blue-600 py-2.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                className="flex-1 rounded-xl bg-cyan-800 py-2.5 text-sm font-medium text-white transition hover:bg-cyan-800/80 disabled:opacity-50"
               >
                 {invite.isPending ? "Sending…" : "Send invite"}
               </button>

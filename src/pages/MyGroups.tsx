@@ -39,7 +39,7 @@ export default function MyGroups() {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900 p-8">
         <h2 className="text-3xl font-bold">My Groups</h2>
         <p className="mt-2 text-slate-400">Groups you belong to. You can leave any group here.</p>
       </div>
@@ -47,7 +47,7 @@ export default function MyGroups() {
       {isLoading && <p className="text-sm text-slate-400">Loading…</p>}
 
       {!isLoading && groups.length === 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-500">
+        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-8 text-center text-sm text-slate-500">
           You're not a member of any groups.
         </div>
       )}

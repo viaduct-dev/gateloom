@@ -131,11 +131,11 @@ export default function Onboard() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-6">
-      <div className="w-full max-w-lg rounded-3xl border border-slate-800 bg-slate-900 p-8 text-white">
+    <div className="flex min-h-screen items-center justify-center bg-slate-900 p-6">
+      <div className="w-full max-w-lg rounded-3xl border border-slate-700 bg-slate-800 p-8 text-white">
         <div className="mb-8">
           <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold">V</div>
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cyan-800 text-lg font-bold">V</div>
             <h1 className="text-3xl font-bold">Welcome to Gateloom</h1>
           </div>
           {existing?.status === "REJECTED" && (
@@ -150,7 +150,7 @@ export default function Onboard() {
         </div>
 
         <div className="space-y-6">
-          <div className="rounded-2xl border border-slate-700 bg-slate-950 p-5">
+          <div className="rounded-2xl border border-slate-700 bg-slate-950/80 p-5">
             <p className="mb-1 font-medium">Notification email <span className="text-red-400">*</span></p>
             <p className="mb-4 text-xs text-slate-500">Where we'll send your approval notification. This can be any email — it doesn't have to match your Google or login email.</p>
             <input
@@ -163,7 +163,7 @@ export default function Onboard() {
           </div>
 
           {identityProviders.map((provider) => (
-            <div key={provider.key} className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
+            <div key={provider.key} className="rounded-2xl border border-slate-700 bg-slate-950/80 p-5">
               <p className="mb-1 font-medium">{provider.label}</p>
               <p className="mb-4 text-xs text-slate-500">{provider.description}</p>
               <label className="mb-1.5 block text-xs text-slate-400">
@@ -187,7 +187,7 @@ export default function Onboard() {
         <button
           onClick={() => submit.mutate()}
           disabled={submit.isPending || !canSubmit}
-          className="mt-6 w-full rounded-xl bg-blue-600 py-3 text-sm font-medium transition hover:bg-blue-500 disabled:opacity-50"
+          className="mt-6 w-full rounded-xl bg-cyan-600 py-3 text-sm font-medium transition hover:bg-cyan-500 disabled:opacity-50"
         >
           {submit.isPending ? "Submitting…" : "Submit for review"}
         </button>

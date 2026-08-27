@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+import { useShellHeaderActionSlot } from "@/components/AppShellHeaderAction";
 import {
   executeGraphQL,
   GET_GROUPS_WITH_SUMMARY,
@@ -82,6 +84,7 @@ interface UpdateGroupResult {
 
 export default function Groups() {
   const { isAdmin } = useImpersonation();
+  const headerActionSlot = useShellHeaderActionSlot();
   const queryClient = useQueryClient();
   const [selectedGroup, setSelectedGroup] = useState<Group | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -287,6 +290,7 @@ export default function Groups() {
   const discordServers = discordServersData?.discordServers ?? [];
 
   const personLabel = (p: Person) => p.displayName ?? p.email ?? "Unknown";
+  const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
 
   // accessSummary.externalGroupId is a raw UUID; server/team/org .id is a GlobalID.
   // Decode GlobalID to UUID for comparison.
@@ -336,23 +340,18 @@ export default function Groups() {
   }
 
   return (
-    <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <h2 className="text-3xl font-bold">Group Management</h2>
-          <p className="mt-2 text-slate-400">
-            Manage groups and their external group memberships.
-          </p>
-        </div>
-        {isAdmin && (
+    <div className="space-y-6">
+      {headerActionSlot &&
+        isAdmin &&
+        createPortal(
           <button
             onClick={() => setShowCreate(true)}
-            className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+            className="rounded-full bg-cyan-800 px-4 py-2 text-lg font-medium text-white transition hover:bg-cyan-800/80"
           >
             + Create Group
-          </button>
+          </button>,
+          headerActionSlot,
         )}
-      </div>
 
       {isLoading && (
         <p className="text-slate-400">Loading groups…</p>
@@ -362,7 +361,7 @@ export default function Groups() {
         {groups.map((group) => (
           <div
             key={group.id}
-            className="rounded-2xl border border-slate-800 bg-slate-950 p-5 transition hover:border-slate-700"
+            className="rounded-2xl border border-slate-800 bg-slate-900 p-5 transition hover:border-slate-700"
           >
             <div className="mb-4 flex items-start justify-between">
               <div>
@@ -479,8 +478,8 @@ export default function Groups() {
 
       {/* Manage Group Modal */}
       {selectedGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-          <div className="w-[640px] max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-950 p-6 text-white">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80">
+          <div className="w-[640px] max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 text-white">
             <div className="mb-6 flex items-center justify-between">
               {editingName ? (
                 <div className="flex flex-1 items-center gap-2 mr-3">
@@ -541,7 +540,7 @@ export default function Groups() {
                   return (
                     <div
                       key={m.id}
-                      className="flex items-center justify-between rounded-lg bg-slate-900 p-3"
+                      className="flex items-center justify-between rounded-lg border border-slate-700 bg-slate-800 p-3"
                     >
                       <div>
                         <div className="font-medium">{personLabel(m.person)}</div>
@@ -591,7 +590,7 @@ export default function Groups() {
                     }
                   }}
                   disabled={!addPersonId || addMember.isPending}
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  className="rounded-lg bg-cyan-800 px-4 py-2 text-sm text-white transition hover:bg-cyan-800/80 disabled:opacity-50"
                 >
                   Add
                 </button>
@@ -708,7 +707,7 @@ export default function Groups() {
                         createGitHubOrgMembership.isPending ||
                         createDiscordMembership.isPending
                       }
-                      className="flex-1 rounded-lg bg-blue-600 py-2 text-sm text-white hover:bg-blue-500 disabled:opacity-50"
+                      className="flex-1 rounded-lg bg-cyan-800 py-2 text-sm text-white hover:bg-cyan-800/80 disabled:opacity-50"
                     >
                       {createGitHubMembership.isPending || createGitHubOrgMembership.isPending || createDiscordMembership.isPending
                         ? "Adding…"

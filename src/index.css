@@ -35,7 +35,7 @@ All colors MUST be HSL.
 
     --border: 240 6% 90%;
     --input: 240 6% 90%;
-    --ring: 260 80% 55%;
+    --ring: 192 91%, 36%;
 
     --radius: 0.75rem;
 
@@ -89,7 +89,7 @@ All colors MUST be HSL.
 
     --border: 240 5% 20%;
     --input: 240 5% 20%;
-    --ring: 260 80% 55%;
+    --ring: 192 91% 36%;
 
     --gradient-primary: linear-gradient(135deg, hsl(260 80% 55%), hsl(280 70% 60%));
     --gradient-success: linear-gradient(135deg, hsl(142 76% 36%), hsl(142 76% 46%));
