@@ -6,7 +6,7 @@ import { executeGraphQL, GET_APP_SHELL, GET_GROUPS_WITH_SUMMARY, GET_PERSONS, Pe
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
-import { ShellHeaderActionContext, type ShellHeaderAction } from "@/components/AppShellHeaderAction";
+import { ShellHeaderActionSlotContext } from "@/components/AppShellHeaderAction";
 
 const NAV = [
   {
@@ -28,7 +28,7 @@ const NAV = [
 
 export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
-  const [headerAction, setHeaderAction] = useState<ShellHeaderAction | null>(null);
+  const [headerActionSlot, setHeaderActionSlot] = useState<HTMLDivElement | null>(null);
   const navigate = useNavigate();
 
   const { data: shellData, isLoading: checkingShell } = useQuery({
@@ -44,7 +44,7 @@ export default function AppShell() {
   const location = useLocation();
 
   const currentPage =
-    NAV.find((item) => item.to === location.pathname) ?? NAV[0];
+    NAV.find((item) => item.to === location.pathname) ?? { to: location.pathname, label: "Gateloom", description: ""};
 
   // Derive sync health from the shared externalGroupsPage cache.
   // `enabled: false` means this never fetches — it just subscribes to whatever
@@ -73,7 +73,7 @@ export default function AppShell() {
   const { data: personsData } = useQuery<{ persons: Array<{ id: string }> }>({
     queryKey: ["persons"],
     queryFn: () => executeGraphQL<{ persons: Array<{ id: string }> }>(GET_PERSONS),
-    enabled: currentPage.to === "/people",
+    enabled: currentPage.to === "/",
     staleTime: 5 * 60 * 1000,
   });
 
@@ -233,23 +233,15 @@ export default function AppShell() {
                 {currentPage.description}
               </p>
             </div>
-            {headerAction && (
-              <button
-                onClick={headerAction.onClick}
-                disabled={headerAction.disabled}
-                className={`rounded-full bg-cyan-800 px-4 py-2 text-lg font-medium text-white transition hover:bg-cyan-800/80 disabled:opacity-40 ${headerAction.className ?? ""}`.trim()}
-              >
-                {headerAction.label}
-              </button>
-            )}
+            <div ref={setHeaderActionSlot} className="flex items-center justify-end" />
           </div>
         </header>
 
-        <ShellHeaderActionContext.Provider value={setHeaderAction}>
+        <ShellHeaderActionSlotContext.Provider value={headerActionSlot}>
           <div className="flex-1 p-10">
             <Outlet />
           </div>
-        </ShellHeaderActionContext.Provider>
+        </ShellHeaderActionSlotContext.Provider>
       </main>
     </div>
   );

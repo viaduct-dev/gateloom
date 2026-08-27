@@ -1,15 +1,7 @@
 import { createContext, useContext } from "react";
-import type { Dispatch, SetStateAction } from "react";
 
-export type ShellHeaderAction = {
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-  className?: string;
-};
+export const ShellHeaderActionSlotContext = createContext<HTMLDivElement | null>(null);
 
-export const ShellHeaderActionContext = createContext<Dispatch<SetStateAction<ShellHeaderAction | null>> | null>(null);
-
-export function useShellHeaderAction() {
-  return useContext(ShellHeaderActionContext);
+export function useShellHeaderActionSlot() {
+  return useContext(ShellHeaderActionSlotContext);
 }

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
-import { useShellHeaderAction } from "@/components/AppShellHeaderAction";
+import { useShellHeaderActionSlot } from "@/components/AppShellHeaderAction";
 import {
   executeGraphQL,
   GET_GROUPS_WITH_SUMMARY,
@@ -83,7 +84,7 @@ interface UpdateGroupResult {
 
 export default function Groups() {
   const { isAdmin } = useImpersonation();
-  const setShellHeaderAction = useShellHeaderAction();
+  const headerActionSlot = useShellHeaderActionSlot();
   const queryClient = useQueryClient();
   const [selectedGroup, setSelectedGroup] = useState<Group | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -268,21 +269,6 @@ export default function Groups() {
     },
   });
 
-  useEffect(() => {
-    if (!setShellHeaderAction) return;
-    if (!isAdmin) {
-      setShellHeaderAction(null);
-      return;
-    }
-
-    setShellHeaderAction({
-      label: "+ Create Group",
-      onClick: () => setShowCreate(true),
-    });
-
-    return () => setShellHeaderAction(null);
-  }, [setShellHeaderAction, isAdmin]);
-
   const updateGroup = useMutation({
     mutationFn: (vars: { groupId: string; name: string; description?: string }) =>
       executeGraphQL<UpdateGroupResult>(UPDATE_GROUP, { input: vars }),
@@ -355,24 +341,17 @@ export default function Groups() {
 
   return (
     <div className="space-y-6">
-      {!setShellHeaderAction && (
-        <div className="mb-8 flex items-center justify-between">
-          <div>
-            <h2 className="text-3xl font-bold">Group Management</h2>
-            <p className="mt-2 text-slate-400">
-              Manage groups and their external group memberships.
-            </p>
-          </div>
-          {isAdmin && (
-            <button
-              onClick={() => setShowCreate(true)}
-              className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
-            >
-              + Create Group
-            </button>
-          )}
-        </div>
-      )}
+      {headerActionSlot &&
+        isAdmin &&
+        createPortal(
+          <button
+            onClick={() => setShowCreate(true)}
+            className="rounded-full bg-cyan-800 px-4 py-2 text-lg font-medium text-white transition hover:bg-cyan-800/80"
+          >
+            + Create Group
+          </button>,
+          headerActionSlot,
+        )}
 
       {isLoading && (
         <p className="text-slate-400">Loading groups…</p>

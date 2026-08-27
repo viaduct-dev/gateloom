@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { createPortal } from "react-dom";
 import {
   executeGraphQL,
   PermissionError,
@@ -13,7 +14,7 @@ import {
 } from "@/lib/graphql";
 import OnboardingModal from "@/components/OnboardingModal";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
-import { useShellHeaderAction } from "@/components/AppShellHeaderAction";
+import { useShellHeaderActionSlot } from "@/components/AppShellHeaderAction";
 
 const PENDING_ONBOARDING_REQUESTS = `
   query PendingOnboardingRequests {
@@ -109,7 +110,7 @@ export default function People() {
   const [deleteConfirm, setDeleteConfirm] = useState<Person | null>(null);
 
   const { isAdmin } = useImpersonation();
-  const setShellHeaderAction = useShellHeaderAction();
+  const headerActionSlot = useShellHeaderActionSlot();
 
   const { data: personsData, isLoading, isError } = useQuery({
     queryKey: ["persons"],
@@ -200,35 +201,18 @@ export default function People() {
   const editPending = updatePerson.isPending || setIdentity.isPending;
   const editError = updatePerson.isError || setIdentity.isError;
 
-  useEffect(() => {
-    if (!setShellHeaderAction) return;
-
-    setShellHeaderAction({
-      label: "+ Onboard User",
-      onClick: () => setShowOnboarding(true),
-    });
-
-    return () => setShellHeaderAction(null);
-  }, [setShellHeaderAction]);
-
   return (
     <div className="space-y-6">
-      {!setShellHeaderAction && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-3xl font-bold">People</h2>
-              <p className="mt-2 text-slate-400">Manage people and their external provider identities.</p>
-            </div>
-            <button
-              onClick={() => setShowOnboarding(true)}
-              className="rounded-2xl bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
-            >
-              + Onboard User
-            </button>
-          </div>
-        </div>
-      )}
+      {headerActionSlot &&
+        createPortal(
+          <button
+            onClick={() => setShowOnboarding(true)}
+            className="rounded-full bg-cyan-800 px-4 py-2 text-lg font-medium text-white transition hover:bg-cyan-800/80"
+          >
+            + Onboard User
+          </button>,
+          headerActionSlot,
+        )}
 
       {/* Pending onboarding requests — only show ones that have actually been submitted */}
       {isAdmin && pendingRequests.filter((r) => r.submittedAt).length > 0 && (

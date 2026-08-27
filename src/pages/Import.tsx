@@ -232,7 +232,7 @@ export default function Import() {
               <button
                 onClick={() => importMembers.mutate()}
                 disabled={importMembers.isPending}
-                className="rounded-2xl bg-cyan-800 px-5 py-2.5 font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                className="rounded-2xl bg-cyan-800 px-5 py-2.5 font-medium text-white transition hover:bg-cyan-800/80 disabled:opacity-50"
               >
                 {importMembers.isPending ? "Importing…" : "Import Members"}
               </button>

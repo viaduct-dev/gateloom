@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useShellHeaderAction } from "@/components/AppShellHeaderAction";
+import { createPortal } from "react-dom";
+import { useShellHeaderActionSlot } from "@/components/AppShellHeaderAction";
 import {
   executeGraphQL,
   PermissionError,
@@ -132,7 +133,7 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
-  const setShellHeaderAction = useShellHeaderAction();
+  const headerActionSlot = useShellHeaderActionSlot();
 
   const { data: pageData, isLoading } = useQuery({
     queryKey: ["externalGroupsPage"],
@@ -376,23 +377,6 @@ export default function ExternalGroups() {
   const syncAllRef = useRef(syncAll);
   syncAllRef.current = syncAll;
 
-  useEffect(() => {
-    if (!setShellHeaderAction) return;
-    if (!isEditor) {
-      setShellHeaderAction(null);
-      return;
-    }
-
-    setShellHeaderAction({
-      label: "Sync Providers",
-      onClick: () => syncAllRef.current(),
-      disabled: allRegisteredCount === 0,
-      className: "px-5 py-3",
-    });
-
-    return () => setShellHeaderAction(null);
-  }, [setShellHeaderAction, isEditor, allRegisteredCount]);
-
   // Build registered cards and unregistered items
   type CardProps = {
     key: string;
@@ -569,27 +553,18 @@ export default function ExternalGroups() {
 
   return (
     <div className="space-y-8">
-      {!setShellHeaderAction && (
-        <div className="rounded-3xl border border-slate-800 bg-slate-900/60 p-8">
-          <div className="flex items-start justify-between">
-            <div>
-              <h2 className="text-3xl font-bold">External Groups</h2>
-              <p className="mt-2 text-slate-400">
-                Map provider-specific groups to internal Gateloom groups.
-              </p>
-            </div>
-            {isEditor && (
-              <button
-                onClick={syncAll}
-                disabled={allRegisteredCount === 0}
-                className="rounded-2xl bg-blue-600 px-5 py-3 font-medium text-white transition hover:bg-blue-500 disabled:opacity-40"
-              >
-                Sync Providers
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {headerActionSlot &&
+        isEditor &&
+        createPortal(
+          <button
+            onClick={() => syncAllRef.current()}
+            disabled={allRegisteredCount === 0}
+            className="rounded-full bg-cyan-800 px-5 py-3 text-lg font-medium text-white transition hover:bg-cyan-800/80 disabled:opacity-40"
+          >
+            Sync Providers
+          </button>,
+          headerActionSlot,
+        )}
 
       {/* Stats */}
       <div className="grid gap-5 md:grid-cols-3">
