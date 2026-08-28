@@ -154,9 +154,11 @@ class SubtreeClientIntegrationTest : FunSpec({
     val wireGroupUuid = "00000000-0000-0000-0000-000000000001"
 
     fun stubSubtreeUpstream(
-        responseBody: String =
-            """{"data":{"groupCollection":{"edges":[{"node":{"name":"Test","description":"Description"}}]}}}"""
+        responseBody: String? = null,
+        pageResponseBody: String? = null,
     ) {
+        val encodedWireGroupId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$wireGroupUuid".toByteArray())
         subtreeUpstream.resetMappings()
         subtreeUpstream.stubFor(
             any(urlEqualTo("/"))
@@ -164,9 +166,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 .willReturn(
                     aResponse()
                         .withHeader("Content-Type", "application/json")
-                        .withBody(
-                            """{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$wireGroupUuid"}}]}}}"""
-                        )
+                        .withBody(pageResponseBody ?: """{"data":{"groupCollection":{"edges":[{"cursor":"cursor-1","node":{"uuidId":"$wireGroupUuid"}}],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"cursor-1","endCursor":"cursor-1"}}}}""")
                 )
         )
         subtreeUpstream.stubFor(
@@ -176,7 +176,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 .willReturn(
                 aResponse()
                     .withHeader("Content-Type", "application/json")
-                    .withBody(responseBody)
+                    .withBody(responseBody ?: """{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$wireGroupUuid","id":"$encodedWireGroupId","name":"Test","description":"Description"}}]}}}""")
                 )
         )
     }
@@ -250,6 +250,120 @@ class SubtreeClientIntegrationTest : FunSpec({
         query shouldContain "fragment Main on"
     }
 
+    test("groups expose pg_graphql cursors and page info") {
+        stubSubtreeUpstream()
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ groups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["groups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
+            body["data"]["groups"]["pageInfo"]["hasNextPage"].asBoolean() shouldBe false
+            body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+        }
+
+        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+            .single { it.bodyAsString.contains("groupCollection(first:") }
+        val forwarded = om.readTree(request.bodyAsString)
+        forwarded["variables"]["first"].asInt() shouldBe 1
+        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+    }
+
+    test("myGroups preserves the connection arguments") {
+        stubSubtreeUpstream()
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ myGroups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["myGroups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
+            body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+        }
+
+        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+            .single { it.bodyAsString.contains("groupCollection(first:") }
+        val forwarded = om.readTree(request.bodyAsString)
+        forwarded["variables"]["first"].asInt() shouldBe 1
+        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+    }
+
+    test("groups forwards backward connection arguments") {
+        stubSubtreeUpstream()
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ groups(last: 1, before: \"cursor-3\") { edges { cursor } pageInfo { hasPreviousPage startCursor } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+        }
+
+        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+            .single { it.bodyAsString.contains("groupCollection(first:") }
+        val forwarded = om.readTree(request.bodyAsString)
+        forwarded["variables"]["last"].asInt() shouldBe 1
+        forwarded["variables"]["before"].asText() shouldBe "cursor-3"
+    }
+
+    test("hydrates all group nodes with one batch subtree request") {
+        val secondUuid = "00000000-0000-0000-0000-000000000002"
+        val secondId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$secondUuid".toByteArray())
+        val firstId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$wireGroupUuid".toByteArray())
+        stubSubtreeUpstream(
+            responseBody = """
+                {"data":{"groupCollection":{"edges":[
+                  {"node":{"uuidId":"$wireGroupUuid","id":"$firstId","name":"First"}},
+                  {"node":{"uuidId":"$secondUuid","id":"$secondId","name":"Second"}}
+                ]}}}
+            """.trimIndent(),
+            pageResponseBody = """
+                {"data":{"groupCollection":{"edges":[
+                  {"cursor":"cursor-1","node":{"uuidId":"$wireGroupUuid"}},
+                  {"cursor":"cursor-2","node":{"uuidId":"$secondUuid"}}
+                ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"cursor-1","endCursor":"cursor-2"}}}}
+            """.trimIndent(),
+        )
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody("""{"query":"{ groups { edges { node { id name } } } }"}""")
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["groups"]["edges"].size() shouldBe 2
+            body["data"]["groups"]["edges"][1]["node"]["name"].asText() shouldBe "Second"
+        }
+
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        requests shouldHaveSize 2
+        requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
+        requests.count { it.bodyAsString.contains("uuidId: {eq:") } shouldBe 0
+    }
+
     // ── Empty projection handling ────────────────────────────────────────────────
 
     test("__typename-only owned fragment resolves without fetching the subtree") {
@@ -313,6 +427,102 @@ class SubtreeClientIntegrationTest : FunSpec({
         query shouldContain "description"
     }
 
+    test("nested compatibility nodes are hydrated without one subtree request per group") {
+        val secondUuid = "00000000-0000-0000-0000-000000000002"
+        val memberUuid = "00000000-0000-0000-0000-000000000003"
+        val firstId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$wireGroupUuid".toByteArray())
+        val secondId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$secondUuid".toByteArray())
+        val memberId = java.util.Base64.getEncoder()
+            .encodeToString("GroupMember:$memberUuid".toByteArray())
+
+        subtreeUpstream.resetMappings()
+        subtreeUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(1)
+                .withRequestBody(containing("groupCollection(first:"))
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupCollection":{"edges":[
+                          {"cursor":"g-1","node":{"uuidId":"$wireGroupUuid"}},
+                          {"cursor":"g-2","node":{"uuidId":"$secondUuid"}}
+                        ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"g-1","endCursor":"g-2"}}}}"""
+                    ),
+                ),
+        )
+        subtreeUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(1)
+                .withRequestBody(containing("parentIds"))
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupCollection":{"edges":[
+                          {"node":{"uuidId":"$wireGroupUuid","members":{"edges":[
+                            {"cursor":"m-1","node":{"uuidId":"$memberUuid"}}
+                          ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"m-1","endCursor":"m-1"}}}},
+                          {"node":{"uuidId":"$secondUuid","members":{"edges":[],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":null,"endCursor":null}}}}
+                        ]}}}"""
+                    ),
+                ),
+        )
+        subtreeUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(1)
+                .withRequestBody(containing("\"ids\""))
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupCollection":{"edges":[
+                          {"node":{"uuidId":"$wireGroupUuid","id":"$firstId","members":{"_viaduct_nodes":[
+                            {"node":{"uuidId":"$memberUuid"}}
+                          ]}}},
+                          {"node":{"uuidId":"$secondUuid","id":"$secondId","members":{"_viaduct_nodes":[]}}}
+                        ]}}}"""
+                    ),
+                ),
+        )
+        subtreeUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(1)
+                .withRequestBody(containing("groupMemberCollection"))
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupMemberCollection":{"edges":[
+                          {"node":{"uuidId":"$memberUuid","id":"$memberId"}}
+                        ]}}}"""
+                    ),
+                ),
+        )
+        subtreeUpstream.stubFor(
+            any(urlEqualTo("/"))
+                .atPriority(10)
+                .willReturn(
+                    aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupCollection":{"edges":[]}}}"""
+                    ),
+                ),
+        )
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ groups { edges { node { id members { nodes { id } } } } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["groups"]["edges"][0]["node"]["members"]["nodes"][0]["id"]
+                .asText() shouldBe memberId
+        }
+
+        val nestedRequests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+            .count { it.bodyAsString.contains("members(first:") }
+        nestedRequests shouldBe 1
+    }
+
     test("real pg graphql response maps through Viaduct selection and GRT") {
         withRealPgGraphqlApp {
             val response = client.post("/graphql") {
@@ -320,7 +530,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
                     """
-                    {"query":"{ group(id: \"$bootstrapGroupId\") { id name members { nodes { person { id displayName } } } } }"}
+                    {"query":"{ group(id: \"$bootstrapGroupId\") { id name members { edges { node { person { id displayName } } } } } }"}
                     """.trimIndent()
                 )
             }
@@ -329,7 +539,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             val group = body["data"]["group"]
             group["name"].asText() shouldBe "subtree-test-bootstrap-$ts"
             group["id"].asText().isNotBlank() shouldBe true
-            group["members"]["nodes"][0]["person"]["displayName"] shouldNotBe null
+            group["members"]["edges"][0]["node"]["person"]["displayName"] shouldNotBe null
         }
     }
 

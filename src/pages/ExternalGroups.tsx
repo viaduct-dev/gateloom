@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  connectionNodes,
   executeGraphQL,
-  type NodeCollection,
+  GROUP_PAGE_SIZE,
+  type Connection,
+  type PageInfo,
   PermissionError,
   GET_EXTERNAL_GROUPS_PAGE,
+  GET_GROUP_MEMBERS_PAGE,
   GET_AVAILABLE_GITHUB_ORGS,
   REGISTER_GITHUB_TEAM,
   REGISTER_GITHUB_ORG,
@@ -101,10 +105,21 @@ interface Group {
   id: string;
   name: string;
   members?: GroupMember[];
+  membersPageInfo: PageInfo;
 }
 
 interface GroupResponse extends Omit<Group, "members"> {
-  members: NodeCollection<GroupMember>;
+  members: Connection<GroupMember>;
+}
+
+interface ExternalGroupsPageData {
+  hasTenantPermission: boolean;
+  githubTeams: GitHubTeam[];
+  githubOrgs: GitHubOrg[];
+  discordServers: DiscordServer[];
+  discordServerRoles: DiscordServerRole[];
+  googleWorkspaces: GoogleWorkspace[];
+  groups: Connection<GroupResponse>;
 }
 
 const SYNC_STATUS_LABELS: Record<string, string> = {
@@ -136,21 +151,25 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
+  const [additionalMembers, setAdditionalMembers] = useState<Record<string, GroupMember[]>>({});
+  const [nestedMemberPageInfo, setNestedMemberPageInfo] = useState<Record<string, PageInfo>>({});
+  const [loadingMembersFor, setLoadingMembersFor] = useState<string | null>(null);
 
-  const { data: pageData, isLoading } = useQuery({
+  const externalGroupsQuery = useInfiniteQuery({
     queryKey: ["externalGroupsPage"],
-    queryFn: () => executeGraphQL<{
-      hasTenantPermission: boolean;
-      githubTeams: GitHubTeam[];
-      githubOrgs: GitHubOrg[];
-      discordServers: DiscordServer[];
-      discordServerRoles: DiscordServerRole[];
-      googleWorkspaces: GoogleWorkspace[];
-      groups: NodeCollection<GroupResponse>;
-    }>(GET_EXTERNAL_GROUPS_PAGE),
+    queryFn: ({ pageParam }) => executeGraphQL<ExternalGroupsPageData>(GET_EXTERNAL_GROUPS_PAGE, {
+      first: GROUP_PAGE_SIZE,
+      after: pageParam,
+      nestedFirst: GROUP_PAGE_SIZE,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.groups.pageInfo.hasNextPage
+        ? lastPage.groups.pageInfo.endCursor ?? undefined
+        : undefined,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
     refetchInterval: (query) => {
-      const data = query.state.data;
+      const data = query.state.data?.pages[0];
       if (!data) return false;
       const allMemberships = [
         ...(data.githubTeams ?? []).flatMap((t) => t.memberships),
@@ -164,6 +183,8 @@ export default function ExternalGroups() {
     },
   });
 
+  const pageData = externalGroupsQuery.data?.pages[0];
+  const isLoading = externalGroupsQuery.isLoading;
   const isEditor = pageData?.hasTenantPermission ?? false;
 
   // Lazy external-API queries — only fetch once editor status is known
@@ -353,10 +374,45 @@ export default function ExternalGroups() {
   const discordServerRoles = pageData?.discordServerRoles ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
   const googleWorkspaces = pageData?.googleWorkspaces ?? [];
-  const groups = (pageData?.groups.nodes ?? []).map((group) => ({
-    ...group,
-    members: group.members.nodes,
-  }));
+  const groups = (externalGroupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => {
+    const extra = additionalMembers[group.id] ?? [];
+    const members = Array.from(
+      new Map([...connectionNodes(group.members), ...extra].map((member) => [member.id, member])).values(),
+    );
+    return {
+      ...group,
+      members,
+      membersPageInfo: nestedMemberPageInfo[group.id] ?? group.members.pageInfo ?? {
+        hasNextPage: false,
+        endCursor: null,
+      },
+    };
+  });
+
+  const loadMoreMembers = async (group: Group) => {
+    if (!group.membersPageInfo.hasNextPage || loadingMembersFor === group.id) return;
+    setLoadingMembersFor(group.id);
+    try {
+      const data = await executeGraphQL<{
+        group: { members: Connection<GroupMember> } | null;
+      }>(GET_GROUP_MEMBERS_PAGE, {
+        id: group.id,
+        first: GROUP_PAGE_SIZE,
+        after: group.membersPageInfo.endCursor,
+      });
+      const page = data.group?.members;
+      if (!page) return;
+      setAdditionalMembers((current) => ({
+        ...current,
+        [group.id]: Array.from(
+          new Map([...(current[group.id] ?? []), ...connectionNodes(page)].map((member) => [member.id, member])).values(),
+        ),
+      }));
+      setNestedMemberPageInfo((current) => ({ ...current, [group.id]: page.pageInfo }));
+    } finally {
+      setLoadingMembersFor(null);
+    }
+  };
 
   // Stats
   const allRegisteredCount =
@@ -615,6 +671,18 @@ export default function ExternalGroups() {
         </div>
       )}
 
+      {externalGroupsQuery.hasNextPage && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => externalGroupsQuery.fetchNextPage()}
+            disabled={externalGroupsQuery.isFetchingNextPage}
+            className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+          >
+            {externalGroupsQuery.isFetchingNextPage ? "Loading more groups…" : "Load more groups"}
+          </button>
+        </div>
+      )}
+
       {/* Available to register */}
       {isEditor && (unregisteredItems.length > 0 || discordServers.length > 0) && (
         <div className="space-y-3">
@@ -676,6 +744,28 @@ export default function ExternalGroups() {
               <button onClick={() => setViewUsersCard(null)} className="text-slate-400 hover:text-white">✕</button>
             </div>
             <p className="mb-6 text-slate-400">Users in this external group</p>
+            <div className="mb-4 space-y-2">
+              {(() => {
+                const internalId = (globalId: string) => {
+                  try { return atob(globalId).split(":").slice(1).join(":"); } catch { return globalId; }
+                };
+                const linkedGroups = groups.filter((g) =>
+                  viewUsersCard.groupIds.includes(internalId(g.id)) || viewUsersCard.groupIds.includes(g.id)
+                );
+                return linkedGroups.filter((group) => group.membersPageInfo.hasNextPage).map((group) => (
+                  <div key={group.id} className="flex items-center justify-between rounded-lg bg-slate-900/60 px-3 py-2">
+                    <span className="text-xs text-slate-400">More members are available in {group.name}</span>
+                    <button
+                      onClick={() => loadMoreMembers(group)}
+                      disabled={loadingMembersFor !== null}
+                      className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      {loadingMembersFor === group.id ? "Loading…" : "Load more"}
+                    </button>
+                  </div>
+                ));
+              })()}
+            </div>
             <div className="overflow-y-auto space-y-3">
               {viewUsersCard.groupIds.length === 0 ? (
                 <p className="text-sm text-slate-500">No internal groups linked — no users to show.</p>

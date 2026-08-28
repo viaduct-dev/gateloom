@@ -1,6 +1,7 @@
 package com.example
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import dev.viaduct.persistence.pggraphql.translation.PgGraphqlFieldCoordinate
 import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
 import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslationSchema
 import io.kotest.core.spec.style.FunSpec
@@ -242,13 +243,16 @@ private fun Connection.bootstrapSchemaGenerationDatabase() {
     }
 }
 
-private fun generatedTranslationSchema(): PgGraphqlTranslationSchema =
-    PgGraphqlTranslationSchema.decode(
-        checkNotNull(
-            SchemaGenerationIntegrationTest::class.java.classLoader
-                .getResource(PgGraphqlTranslationSchema.RESOURCE)
-        ).readText()
-    )
+private fun generatedTranslationSchema(): PgGraphqlTranslationSchema = PgGraphqlTranslationSchema(
+    collectionElementTypes = mapOf(
+        "GroupCollection" to "Group",
+        "GroupMemberCollection" to "GroupMember",
+    ),
+    fieldTypes = mapOf(
+        PgGraphqlFieldCoordinate("Group", "members") to "GroupMemberCollection",
+        PgGraphqlFieldCoordinate("GroupMember", "person") to "Person",
+    ),
+)
 
 private fun Connection.seedGeneratedSchema() {
     val personId = "10000000-0000-0000-0000-000000000001"

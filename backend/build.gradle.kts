@@ -92,8 +92,7 @@ dependencies {
     testImplementation(libs.hibernate.core)
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
-    implementation("dev.viaduct:pg-graphql-translation:0.1.0-SNAPSHOT")
-    implementation("dev.viaduct:runtime:0.1.0-SNAPSHOT")
+    implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
     testImplementation("dev.viaduct:schema-model-core:0.1.0-SNAPSHOT")
     testImplementation("dev.viaduct:hibernate-codegen:0.1.0-SNAPSHOT")
     testImplementation(

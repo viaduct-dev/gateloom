@@ -109,6 +109,9 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
+    singleOf(::GroupMembersConnectionResolver)
+    singleOf(::GroupExternalAccessesConnectionResolver)
+    singleOf(::DashboardSummaryResolver)
 
     // Selective Node resolvers for every locally persisted GraphQL type.
     singleOf(::AccessRequestNodeResolver)
@@ -146,6 +149,7 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::SyncJobQueryResolver)
     singleOf(::MyExternalIdentitiesResolver)
     singleOf(::PersonsQueryResolver)
+    singleOf(::ExternalIdentitiesQueryResolver)
     singleOf(::MergePersonsResolver)
 
     // Platform implementations (shared by multiple resolvers in each tenant)

@@ -1,8 +1,15 @@
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
-import { executeGraphQL, GET_APP_SHELL, GET_EXTERNAL_GROUPS_PAGE, PermissionError } from "@/lib/graphql";
+import {
+  executeGraphQL,
+  GET_APP_SHELL,
+  GET_EXTERNAL_GROUPS_PAGE,
+  GROUP_PAGE_SIZE,
+  PermissionError,
+  type Connection,
+} from "@/lib/graphql";
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
@@ -31,25 +38,38 @@ export default function AppShell() {
   // Derive sync health from the shared externalGroupsPage cache.
   // `enabled: false` means this never fetches — it just subscribes to whatever
   // ExternalGroups writes to this key, re-rendering AppShell whenever it changes.
-  const { data: externalGroupsPageData } = useQuery<{
-    githubTeams?: Array<{ memberships: Array<{ syncStatus: string }> }>;
-    githubOrgs?: Array<{ memberships: Array<{ syncStatus: string }> }>;
-    discordServers?: Array<{ memberships?: Array<{ syncStatus: string }> }>;
-    discordServerRoles?: Array<{ memberships?: Array<{ syncStatus: string }> }>;
-    googleWorkspaces?: Array<{ memberships: Array<{ syncStatus: string }> }>;
-  }>({
+  const { data: externalGroupsData } = useInfiniteQuery({
     queryKey: ["externalGroupsPage"],
-    queryFn: () => executeGraphQL(GET_EXTERNAL_GROUPS_PAGE),
-    enabled: false,
+    queryFn: ({ pageParam }) => executeGraphQL<{
+      githubTeams?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
+      githubOrgs?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
+      discordServers?: Array<{ memberships?: Array<{ id?: string; syncStatus: string }> }>;
+      discordServerRoles?: Array<{ memberships?: Array<{ id?: string; syncStatus: string }> }>;
+      googleWorkspaces?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
+      groups: Connection<unknown>;
+    }>(GET_EXTERNAL_GROUPS_PAGE, { first: GROUP_PAGE_SIZE, after: pageParam, nestedFirst: GROUP_PAGE_SIZE }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.groups.pageInfo.hasNextPage
+        ? lastPage.groups.pageInfo.endCursor ?? undefined
+        : undefined,
+    enabled: !!session,
   });
-
-  const allMemberships = [
-    ...(externalGroupsPageData?.githubTeams ?? []).flatMap((t) => t.memberships),
-    ...(externalGroupsPageData?.githubOrgs ?? []).flatMap((o) => o.memberships),
-    ...(externalGroupsPageData?.discordServers ?? []).flatMap((s) => s.memberships ?? []),
-    ...(externalGroupsPageData?.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
-    ...(externalGroupsPageData?.googleWorkspaces ?? []).flatMap((w) => w.memberships),
-  ];
+  const externalGroupsPages = externalGroupsData?.pages ?? [];
+  const membershipById = new Map<string, { syncStatus: string }>();
+  for (const page of externalGroupsPages) {
+    const memberships = [
+      ...(page.githubTeams ?? []).flatMap((t) => t.memberships),
+      ...(page.githubOrgs ?? []).flatMap((o) => o.memberships),
+      ...(page.discordServers ?? []).flatMap((s) => s.memberships ?? []),
+      ...(page.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
+      ...(page.googleWorkspaces ?? []).flatMap((w) => w.memberships),
+    ];
+    for (const membership of memberships) {
+      membershipById.set(membership.id ?? `${membershipById.size}`, membership);
+    }
+  }
+  const allMemberships = [...membershipById.values()];
 
   const health = computeSyncHealth(allMemberships.map((m) => ({ accessSummary: [{ syncStatus: m.syncStatus }] })));
 

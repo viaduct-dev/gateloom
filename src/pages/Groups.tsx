@@ -1,10 +1,16 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import {
   executeGraphQL,
-  type NodeCollection,
+  connectionNodes,
+  type Connection,
+  type PageInfo,
+  GROUP_PAGE_SIZE,
+  PERSON_PAGE_SIZE,
   GET_GROUPS_WITH_SUMMARY,
+  GET_GROUP_MEMBERS_PAGE,
+  GET_GROUP_EXTERNAL_ACCESSES_PAGE,
   GET_PERSONS,
   CREATE_GROUP_VIAACCESS,
   ADD_GROUP_MEMBER_VIAACCESS,
@@ -59,12 +65,22 @@ interface Group {
   status: string;
   createdAt: string;
   members: GroupMember[];
+  membersPageInfo: PageInfo;
   accessSummary: AccessSummaryEntry[];
+  accessSummaryPageInfo: PageInfo;
 }
 
 interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
-  members: NodeCollection<GroupMember>;
-  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
+  members: Connection<GroupMember>;
+  externalAccesses: Connection<ExternalGroupAccessResponse>;
+}
+
+interface GroupsPage {
+  groups: Connection<GroupResponse>;
+  githubTeams: { id: string }[];
+  githubOrgs: { id: string }[];
+  discordServers: { id: string }[];
+  googleWorkspaces: { id: string }[];
 }
 
 interface Person {
@@ -106,6 +122,7 @@ export default function Groups() {
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupDesc, setNewGroupDesc] = useState("");
   const [addPersonId, setAddPersonId] = useState("");
+  const [nestedPageLoading, setNestedPageLoading] = useState<"members" | "access" | null>(null);
 
   // Add-link form state
   const [showAddLink, setShowAddLink] = useState(false);
@@ -119,14 +136,31 @@ export default function Groups() {
   const [editName, setEditName] = useState("");
   const [editDesc, setEditDesc] = useState("");
 
-  const { data: groupsData, isLoading } = useQuery({
+  const groupsQuery = useInfiniteQuery({
     queryKey: ["groups"],
-    queryFn: () => executeGraphQL<{ groups: NodeCollection<GroupResponse> }>(GET_GROUPS_WITH_SUMMARY),
+    queryFn: ({ pageParam }) => executeGraphQL<GroupsPage>(GET_GROUPS_WITH_SUMMARY, {
+      first: GROUP_PAGE_SIZE,
+      after: pageParam,
+      nestedFirst: GROUP_PAGE_SIZE,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.groups.pageInfo.hasNextPage
+        ? lastPage.groups.pageInfo.endCursor ?? undefined
+        : undefined,
   });
 
-  const { data: personsData } = useQuery({
+  const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
-    queryFn: () => executeGraphQL<{ persons: Person[] }>(GET_PERSONS),
+    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+      first: PERSON_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.persons.pageInfo.hasNextPage
+        ? lastPage.persons.pageInfo.endCursor ?? undefined
+        : undefined,
   });
 
   const { data: githubTeamsData } = useQuery({
@@ -298,10 +332,11 @@ export default function Groups() {
     onError: (err) => console.error("updateGroup error:", err),
   });
 
-  const groups = (groupsData?.groups.nodes ?? []).map((group) => ({
+  const groups = (groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => ({
     ...group,
-    members: group.members.nodes,
-    accessSummary: group.externalAccesses.nodes.map((access) => ({
+    members: connectionNodes(group.members),
+    membersPageInfo: group.members.pageInfo,
+    accessSummary: connectionNodes(group.externalAccesses).map((access) => ({
       id: access.id,
       externalGroupId: access.externalGroup.id,
       groupType: access.externalGroup.groupType,
@@ -310,11 +345,71 @@ export default function Groups() {
       permission: access.permission,
       syncStatus: access.syncStatus,
     })),
+    accessSummaryPageInfo: group.externalAccesses.pageInfo,
   }));
-  const persons = personsData?.persons ?? [];
+  const persons = personsQuery.data?.pages.flatMap((page) => connectionNodes(page.persons)) ?? [];
   const githubTeams = githubTeamsData?.githubTeams ?? [];
   const githubOrgs = githubOrgsData?.githubOrgs ?? [];
   const discordServers = discordServersData?.discordServers ?? [];
+
+  const loadMoreMembers = async () => {
+    if (!selectedGroup || !selectedGroup.membersPageInfo.hasNextPage) return;
+    setNestedPageLoading("members");
+    try {
+      const data = await executeGraphQL<{
+        group: { members: Connection<GroupMember> } | null;
+      }>(GET_GROUP_MEMBERS_PAGE, {
+        id: selectedGroup.id,
+        first: GROUP_PAGE_SIZE,
+        after: selectedGroup.membersPageInfo.endCursor,
+      });
+      const page = data.group?.members;
+      if (!page) return;
+      setSelectedGroup((current) => current && {
+        ...current,
+        members: Array.from(
+          new Map([...current.members, ...connectionNodes(page)].map((member) => [member.id, member])).values(),
+        ),
+        membersPageInfo: page.pageInfo,
+      });
+    } finally {
+      setNestedPageLoading(null);
+    }
+  };
+
+  const loadMoreAccesses = async () => {
+    if (!selectedGroup || !selectedGroup.accessSummaryPageInfo.hasNextPage) return;
+    setNestedPageLoading("access");
+    try {
+      const data = await executeGraphQL<{
+        group: { externalAccesses: Connection<ExternalGroupAccessResponse> } | null;
+      }>(GET_GROUP_EXTERNAL_ACCESSES_PAGE, {
+        id: selectedGroup.id,
+        first: GROUP_PAGE_SIZE,
+        after: selectedGroup.accessSummaryPageInfo.endCursor,
+      });
+      const page = data.group?.externalAccesses;
+      if (!page) return;
+      const accesses = connectionNodes(page).map((access) => ({
+        id: access.id,
+        externalGroupId: access.externalGroup.id,
+        groupType: access.externalGroup.groupType,
+        groupName: access.externalGroup.name,
+        externalId: access.externalGroup.externalId,
+        permission: access.permission,
+        syncStatus: access.syncStatus,
+      }));
+      setSelectedGroup((current) => current && {
+        ...current,
+        accessSummary: Array.from(
+          new Map([...current.accessSummary, ...accesses].map((access) => [access.id, access])).values(),
+        ),
+        accessSummaryPageInfo: page.pageInfo,
+      });
+    } finally {
+      setNestedPageLoading(null);
+    }
+  };
 
   const personLabel = (p: Person) => p.displayName ?? p.email ?? "Unknown";
 
@@ -384,7 +479,7 @@ export default function Groups() {
         )}
       </div>
 
-      {isLoading && (
+      {groupsQuery.isLoading && (
         <p className="text-slate-400">Loading groups…</p>
       )}
 
@@ -451,11 +546,23 @@ export default function Groups() {
             </div>
 
             <div className="mt-3 text-xs text-slate-500">
-              {group.members.length} member{group.members.length !== 1 ? "s" : ""}
+              {group.members.length}{group.membersPageInfo.hasNextPage ? "+" : ""} member{group.members.length !== 1 ? "s" : ""}
             </div>
           </div>
         ))}
       </div>
+
+      {groupsQuery.hasNextPage && (
+        <div className="mt-6 flex justify-center">
+          <button
+            onClick={() => groupsQuery.fetchNextPage()}
+            disabled={groupsQuery.isFetchingNextPage}
+            className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+          >
+            {groupsQuery.isFetchingNextPage ? "Loading more groups…" : "Load more groups"}
+          </button>
+        </div>
+      )}
 
       {/* Create Group Modal */}
       {showCreate && (
@@ -594,6 +701,15 @@ export default function Groups() {
                   );
                 })}
               </div>
+              {selectedGroup.membersPageInfo.hasNextPage && (
+                <button
+                  onClick={loadMoreMembers}
+                  disabled={nestedPageLoading !== null}
+                  className="mt-3 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-900 disabled:opacity-50"
+                >
+                  {nestedPageLoading === "members" ? "Loading more members…" : "Load more members"}
+                </button>
+              )}
               <div className="mt-3 flex gap-2">
                 <select
                   className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-blue-500 focus:outline-none"
@@ -685,6 +801,15 @@ export default function Groups() {
                   </div>
                 ))}
               </div>
+              {selectedGroup.accessSummaryPageInfo.hasNextPage && (
+                <button
+                  onClick={loadMoreAccesses}
+                  disabled={nestedPageLoading !== null}
+                  className="mt-3 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-900 disabled:opacity-50"
+                >
+                  {nestedPageLoading === "access" ? "Loading more external groups…" : "Load more external groups"}
+                </button>
+              )}
 
               {/* Add external group form */}
               {showAddLink && (

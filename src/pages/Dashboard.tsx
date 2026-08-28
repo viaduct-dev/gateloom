@@ -1,7 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, type NodeCollection } from "@/lib/graphql";
+import {
+  connectionNodes,
+  executeGraphQL,
+  GET_DASHBOARD_SUMMARY,
+  GET_GROUPS_WITH_SUMMARY,
+  GROUP_PAGE_SIZE,
+  type Connection,
+} from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -32,8 +39,24 @@ interface Group {
 }
 
 interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
-  members: NodeCollection<GroupMember>;
-  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
+  members: Connection<GroupMember>;
+  externalAccesses: Connection<ExternalGroupAccessResponse>;
+}
+
+interface DashboardPage {
+  groups: Connection<GroupResponse>;
+  githubTeams: { id: string }[];
+  githubOrgs: { id: string }[];
+  discordServers: { id: string }[];
+  googleWorkspaces: { id: string }[];
+}
+
+interface DashboardSummary {
+  groupCount: number;
+  memberCount: number;
+  connectedProviderCount: number;
+  syncHealth: SyncHealth;
+  failedSyncCount: number;
 }
 
 function groupSyncHealth(group: Group): SyncHealth {
@@ -51,21 +74,30 @@ const SYNC_BADGE: Record<SyncHealth, { label: string; cls: string }> = {
 export default function Dashboard() {
   const { isAdmin } = useImpersonation();
 
-  const { data } = useQuery({
-    queryKey: ["dashboard"],
-    queryFn: () => executeGraphQL<{
-      groups: NodeCollection<GroupResponse>;
-      githubTeams: { id: string }[];
-      githubOrgs: { id: string }[];
-      discordServers: { id: string }[];
-      googleWorkspaces: { id: string }[];
-    }>(GET_GROUPS_WITH_SUMMARY),
+  const { data: summaryData } = useQuery({
+    queryKey: ["dashboardSummary"],
+    queryFn: () => executeGraphQL<{ dashboardSummary: DashboardSummary }>(GET_DASHBOARD_SUMMARY),
   });
 
-  const groups = (data?.groups.nodes ?? []).map((group) => ({
+  const groupsQuery = useInfiniteQuery({
+    queryKey: ["dashboard"],
+    queryFn: ({ pageParam }) => executeGraphQL<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
+      first: GROUP_PAGE_SIZE,
+      after: pageParam,
+      nestedFirst: GROUP_PAGE_SIZE,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.groups.pageInfo.hasNextPage
+        ? lastPage.groups.pageInfo.endCursor ?? undefined
+        : undefined,
+  });
+
+  const firstPage = groupsQuery.data?.pages[0];
+  const groups = (groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => ({
     ...group,
-    members: group.members.nodes,
-    accessSummary: group.externalAccesses.nodes.map((access) => ({
+    members: connectionNodes(group.members),
+    accessSummary: connectionNodes(group.externalAccesses).map((access) => ({
       id: access.id,
       groupType: access.externalGroup.groupType,
       groupName: access.externalGroup.name,
@@ -73,13 +105,14 @@ export default function Dashboard() {
     })),
   }));
   const health = computeSyncHealth(groups);
-
-  const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
+  const summary = summaryData?.dashboardSummary;
+  const globalHealth = summary?.syncHealth ?? health;
+  const totalMembers = summary?.memberCount ?? groups.reduce((sum, g) => sum + g.members.length, 0);
 
   const providers = [
-    ((data?.githubTeams?.length ?? 0) + (data?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
-    (data?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
-    (data?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
+    ((firstPage?.githubTeams?.length ?? 0) + (firstPage?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
+    (firstPage?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
+    (firstPage?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
 
   const failedSyncs = groups.flatMap((g) =>
@@ -90,16 +123,16 @@ export default function Dashboard() {
     healthy:  { label: "All Synced",  color: "text-emerald-400", dot: "bg-emerald-400", detail: "All external group memberships are in sync." },
     syncing:  { label: "Syncing",     color: "text-yellow-400",  dot: "bg-yellow-400",  detail: "Sync jobs are queued or running." },
     degraded: { label: "Degraded",    color: "text-orange-400",  dot: "bg-orange-400",  detail: "Some syncs are degraded — retrying." },
-    failed:   { label: "Sync Failed", color: "text-red-400",     dot: "bg-red-500",     detail: `${failedSyncs.length} sync${failedSyncs.length !== 1 ? "s" : ""} failed. Check External Groups for details.` },
+    failed:   { label: "Sync Failed", color: "text-red-400",     dot: "bg-red-500",     detail: `${summary?.failedSyncCount ?? failedSyncs.length} sync${(summary?.failedSyncCount ?? failedSyncs.length) !== 1 ? "s" : ""} failed. Check External Groups for details.` },
     unknown:  { label: "No Syncs",    color: "text-slate-400",   dot: "bg-slate-500",   detail: "No external groups registered yet." },
-  }[health];
+  }[globalHealth];
 
   return (
     <div className="space-y-8">
       <section className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
         <MetricCard
           title="Permission Groups"
-          value={groups.length.toString()}
+          value={(summary?.groupCount ?? groups.length).toString()}
           subtitle="Active groups"
         />
         <MetricCard
@@ -109,20 +142,20 @@ export default function Dashboard() {
         />
         <MetricCard
           title="Connected Providers"
-          value={providers.length.toString()}
+          value={(summary?.connectedProviderCount ?? providers.length).toString()}
           subtitle={providers.join(", ") || "None configured"}
         />
       </section>
 
       <div className={`rounded-3xl border p-6 ${
-        health === "failed"   ? "border-red-900/60 bg-red-950/20" :
-        health === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
-        health === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
-        health === "healthy"  ? "border-emerald-900/40 bg-emerald-950/10" :
+        globalHealth === "failed"   ? "border-red-900/60 bg-red-950/20" :
+        globalHealth === "degraded" ? "border-orange-900/60 bg-orange-950/20" :
+        globalHealth === "syncing"  ? "border-yellow-900/60 bg-yellow-950/20" :
+        globalHealth === "healthy"  ? "border-emerald-900/40 bg-emerald-950/10" :
         "border-slate-800 bg-slate-900/40"
       }`}>
         <div className="flex items-center gap-3">
-          <div className={`h-3 w-3 rounded-full ${healthConfig.dot} ${health === "syncing" ? "animate-pulse" : ""}`} />
+          <div className={`h-3 w-3 rounded-full ${healthConfig.dot} ${globalHealth === "syncing" ? "animate-pulse" : ""}`} />
           <span className={`text-lg font-semibold ${healthConfig.color}`}>{healthConfig.label}</span>
         </div>
         <p className="mt-2 text-sm text-slate-400">{healthConfig.detail}</p>
@@ -172,6 +205,17 @@ export default function Dashboard() {
               );
             })}
           </div>
+          {groupsQuery.hasNextPage && (
+            <div className="mt-6 flex justify-center">
+              <button
+                onClick={() => groupsQuery.fetchNextPage()}
+                disabled={groupsQuery.isFetchingNextPage}
+                className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+              >
+                {groupsQuery.isFetchingNextPage ? "Loading more groups…" : "Load more groups"}
+              </button>
+            </div>
+          )}
         </section>
       )}
     </div>

@@ -75,6 +75,18 @@ type Person implements Node @scope(to: ["default"]) @subtree @resolver(isSelecti
   createdAt: DateTime!
 }
 
+"""A paginated connection of people."""
+type PersonCollection @connection @scope(to: ["default"]) @subtree {
+  nodes: [Person!]!
+  edges: [PersonEdge!]!
+  pageInfo: PageInfo!
+}
+
+type PersonEdge @edge @scope(to: ["default"]) {
+  node: Person!
+  cursor: String!
+}
+
 """
 A person's mapped identity in an external provider (GitHub, Asana, etc.).
 Multiple identities across different providers can belong to the same person.
@@ -88,6 +100,27 @@ type ExternalIdentity implements Node @scope(to: ["default"]) @subtree @resolver
   """Null until confirmed by a reconcile or set during provider import."""
   verifiedAt: DateTime
   createdAt: DateTime!
+}
+
+"""A paginated connection of external identities."""
+type ExternalIdentityCollection @connection @scope(to: ["default"]) @subtree {
+  nodes: [ExternalIdentity!]!
+  edges: [ExternalIdentityEdge!]!
+  pageInfo: PageInfo!
+}
+
+type ExternalIdentityEdge @edge @scope(to: ["default"]) {
+  node: ExternalIdentity!
+  cursor: String!
+}
+
+"""Global dashboard metrics independent of the currently loaded group page."""
+type DashboardSummary @scope(to: ["default"]) {
+  groupCount: Int!
+  memberCount: Int!
+  connectedProviderCount: Int!
+  syncHealth: String!
+  failedSyncCount: Int!
 }
 
 """
@@ -180,6 +213,8 @@ type GrantGroupAccessPayload implements MutationPayload @scope(to: ["default"]) 
 }
 
 extend type Query @scope(to: ["default"]) {
+  dashboardSummary: DashboardSummary! @resolver
+
   """Get the Person record for the currently authenticated user."""
   myPerson: Person @resolver(isSelective: true)
 
@@ -196,7 +231,10 @@ extend type Query @scope(to: ["default"]) {
   myExternalIdentities: [ExternalIdentity!]! @resolver(isSelective: true)
 
   """List all persons. Requires admin."""
-  persons: [Person!]! @resolver(isSelective: true)
+  persons(first: Int, after: String, last: Int, before: String): PersonCollection! @resolver(isSelective: true)
+
+  """List all external identities. Requires admin."""
+  externalIdentities(first: Int, after: String, last: Int, before: String): ExternalIdentityCollection! @resolver(isSelective: true)
 
   """Get external identities for a specific person. Requires admin."""
   personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver(isSelective: true)

@@ -271,10 +271,15 @@ class HibernateSchemaModelTest : FunSpec({
             "TenantAssetPolicy.group",
             "TenantAssetPolicy.tenantAsset",
         )
+        val resolverBackedConnections = setOf(
+            "Group.members",
+            "Group.externalAccesses",
+        )
         relationships.forEach { coordinate ->
             val (typeName, fieldName) = coordinate.split(".")
             val type = productionSchema.types.getValue(typeName) as ViaductSchema.Object
-            type.field(fieldName)!!.appliedDirectives.any { it.name == "resolver" } shouldBe false
+            type.field(fieldName)!!.appliedDirectives.any { it.name == "resolver" } shouldBe
+                (coordinate in resolverBackedConnections)
         }
     }
 
