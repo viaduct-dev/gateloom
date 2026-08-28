@@ -1,12 +1,23 @@
 import { useState, useRef, useEffect } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { executeGraphQL, MY_GROUPS, REMOVE_GROUP_MEMBER_VIAACCESS, type NodeCollection } from "@/lib/graphql";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  connectionNodes,
+  executeGraphQL,
+  GROUP_PAGE_SIZE,
+  MY_GROUPS,
+  REMOVE_GROUP_MEMBER_VIAACCESS,
+  type Connection,
+} from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 
 interface Group {
   id: string;
   name: string;
   description?: string;
+}
+
+interface MyGroupsPage {
+  myGroups: Connection<Group>;
 }
 
 export default function MyGroupsMenu() {
@@ -16,16 +27,23 @@ export default function MyGroupsMenu() {
   const queryClient = useQueryClient();
   const { impersonation } = useImpersonation();
 
-  const { data, isLoading } = useQuery({
+  const groupsQuery = useInfiniteQuery({
     queryKey: ["myGroups", impersonation?.userId],
-    queryFn: () => executeGraphQL<{ myGroups: NodeCollection<Group> }>(MY_GROUPS),
+    queryFn: ({ pageParam }) => executeGraphQL<MyGroupsPage>(MY_GROUPS, {
+      first: GROUP_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.myGroups.pageInfo.hasNextPage
+        ? lastPage.myGroups.pageInfo.endCursor ?? undefined
+        : undefined,
     enabled: open,
   });
 
-  const { data: shellData } = useQuery<{ myPerson: { id: string; displayName?: string } | null }>({
-    queryKey: ["groups"],
-    enabled: false, // read from cache only — AppShell owns this query
-  });
+  const shellData = queryClient.getQueryData<{
+    myPerson: { id: string; displayName?: string } | null;
+  }>(["appShell"]);
 
   const leaveGroup = useMutation({
     mutationFn: ({ groupId, personId }: { groupId: string; personId: string }) =>
@@ -48,7 +66,7 @@ export default function MyGroupsMenu() {
     return () => document.removeEventListener("mousedown", handler);
   }, [open]);
 
-  const groups = data?.myGroups.nodes ?? [];
+  const groups = groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.myGroups)) ?? [];
   const myPersonId = shellData?.myPerson?.id;
 
   return (
@@ -73,8 +91,8 @@ export default function MyGroupsMenu() {
           </div>
 
           <div className="max-h-72 overflow-y-auto p-2">
-            {isLoading && <p className="px-2 py-3 text-sm text-slate-400">Loading…</p>}
-            {!isLoading && groups.length === 0 && (
+            {groupsQuery.isLoading && <p className="px-2 py-3 text-sm text-slate-400">Loading…</p>}
+            {!groupsQuery.isLoading && groups.length === 0 && (
               <p className="px-2 py-3 text-sm text-slate-500">You're not in any groups.</p>
             )}
             {groups.map((group) => (
@@ -96,6 +114,15 @@ export default function MyGroupsMenu() {
                 </button>
               </div>
             ))}
+            {groupsQuery.hasNextPage && (
+              <button
+                onClick={() => groupsQuery.fetchNextPage()}
+                disabled={groupsQuery.isFetchingNextPage}
+                className="mt-2 w-full rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 transition hover:bg-slate-800 disabled:opacity-50"
+              >
+                {groupsQuery.isFetchingNextPage ? "Loading more…" : "Load more groups"}
+              </button>
+            )}
           </div>
         </div>
       )}

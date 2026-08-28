@@ -10,19 +10,38 @@ type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelectiv
   """Audit metadata only — carries no permission weight."""
   createdBy: ID!
   status: GroupStatus!
-  members: GroupMemberCollection!
+  members(first: Int, after: String, last: Int, before: String): GroupMemberCollection! @resolver(isSelective: true, isBatching: true)
   """External groups this group grants access to."""
-  externalAccesses: ExternalGroupAccessCollection!
+  externalAccesses(first: Int, after: String, last: Int, before: String): ExternalGroupAccessCollection! @resolver(isSelective: true, isBatching: true)
   createdAt: DateTime!
   updatedAt: DateTime!
 }
 
-type GroupCollection @scope(to: ["default"]) @subtree {
+"""A paginated connection of groups.
+
+The `nodes` field is retained as a compatibility field for older clients. New clients should use
+`edges` and `pageInfo` so they can page through the result set.
+"""
+type GroupCollection @connection @scope(to: ["default"]) @subtree {
   nodes: [Group!]!
+  edges: [GroupEdge!]!
+  pageInfo: PageInfo!
 }
 
-type GroupMemberCollection @scope(to: ["default"]) @subtree {
+type GroupEdge @edge @scope(to: ["default"]) {
+  node: Group!
+  cursor: String!
+}
+
+type GroupMemberCollection @connection @scope(to: ["default"]) @subtree {
   nodes: [GroupMember!]!
+  edges: [GroupMemberEdge!]!
+  pageInfo: PageInfo!
+}
+
+type GroupMemberEdge @edge @scope(to: ["default"]) {
+  node: GroupMember!
+  cursor: String!
 }
 
 enum GroupStatus @scope(to: ["default"]) {
@@ -31,8 +50,15 @@ enum GroupStatus @scope(to: ["default"]) {
   ARCHIVED
 }
 
-type ExternalGroupAccessCollection @scope(to: ["default"]) @subtree {
+type ExternalGroupAccessCollection @connection @scope(to: ["default"]) @subtree {
   nodes: [ExternalGroupAccess!]!
+  edges: [ExternalGroupAccessEdge!]!
+  pageInfo: PageInfo!
+}
+
+type ExternalGroupAccessEdge @edge @scope(to: ["default"]) {
+  node: ExternalGroupAccess!
+  cursor: String!
 }
 
 """A group-to-external-group access grant."""
@@ -114,13 +140,13 @@ type ArchiveGroupPayload implements MutationPayload @scope(to: ["default"]) {
 
 extend type Query @scope(to: ["default"]) {
   """Get all groups the current user is a member of."""
-  groups: GroupCollection! @resolver(isSelective: true)
+  groups(first: Int, after: String, last: Int, before: String): GroupCollection! @resolver(isSelective: true)
 
   """Get a specific group by ID. Only accessible if the user is a member."""
   group(id: ID! @idOf(type: "Group")): Group @resolver(isSelective: true)
 
   """Get the groups that the currently authenticated user belongs to."""
-  myGroups: GroupCollection! @resolver(isSelective: true)
+  myGroups(first: Int, after: String, last: Int, before: String): GroupCollection! @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {

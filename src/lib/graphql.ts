@@ -10,6 +10,35 @@ export interface NodeCollection<T> {
   nodes: T[];
 }
 
+export interface PageInfo {
+  hasNextPage: boolean;
+  endCursor: string | null;
+  hasPreviousPage?: boolean;
+  startCursor?: string | null;
+}
+
+export interface ConnectionEdge<T> {
+  cursor: string;
+  node: T;
+}
+
+/** A Relay-style connection returned by the Viaduct group queries. */
+export interface Connection<T> {
+  edges: ConnectionEdge<T>[];
+  pageInfo: PageInfo;
+  /** Kept optional while older clients migrate from the compatibility field. */
+  nodes?: T[];
+}
+
+export const GROUP_PAGE_SIZE = 50;
+export const PERSON_PAGE_SIZE = 50;
+
+export function connectionNodes<T>(connection?: Connection<T>): T[] {
+  if (!connection) return [];
+  if (connection.edges) return connection.edges.map((edge) => edge.node);
+  return connection.nodes ?? [];
+}
+
 const isDebugLoggingEnabled = import.meta.env.DEV;
 
 function debugLog(...args: unknown[]) {
@@ -224,12 +253,16 @@ export const SEARCH_USERS = `
 // ----------------------------------------------------------------------------
 
 export const GET_GROUPS = `
-  query GetGroups {
-    groups {
-      nodes {
-        id name description createdBy createdAt
-        members { nodes { id person { id } joinedAt } }
+  query GetGroups($first: Int, $after: String, $last: Int, $before: String) {
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name description createdBy createdAt
+          members { nodes { id person { id } joinedAt } }
+        }
       }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -239,6 +272,45 @@ export const GET_GROUP = `
     group(id: $id) {
       id name description createdBy createdAt
       members { nodes { id person { id } joinedAt } }
+    }
+  }
+`;
+
+export const GET_GROUP_MEMBERS_PAGE = `
+  query GetGroupMembersPage($id: ID!, $first: Int, $after: String) {
+    group(id: $id) {
+      id
+      members(first: $first, after: $after) {
+        edges {
+          cursor
+          node {
+            id
+            person { id displayName email }
+            joinedAt
+          }
+        }
+        pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+      }
+    }
+  }
+`;
+
+export const GET_GROUP_EXTERNAL_ACCESSES_PAGE = `
+  query GetGroupExternalAccessesPage($id: ID!, $first: Int, $after: String) {
+    group(id: $id) {
+      id
+      externalAccesses(first: $first, after: $after) {
+        edges {
+          cursor
+          node {
+            id
+            externalGroup { id groupType name externalId }
+            permission
+            syncStatus
+          }
+        }
+        pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+      }
     }
   }
 `;
@@ -335,35 +407,47 @@ export const GET_APP_SHELL = `
 `;
 
 export const GET_GROUPS_WITH_SUMMARY = `
-  query GetGroupsWithSummary {
-    groups {
-      nodes {
-        id name description status createdAt
-        members {
-          nodes {
-            id
-            person {
-              id
-              displayName
-              email
+  query GetGroupsWithSummary($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name description status createdAt
+          members(first: $nestedFirst) {
+            edges {
+              cursor
+              node {
+                id
+                person {
+                  id
+                  displayName
+                  email
+                }
+                joinedAt
+              }
             }
-            joinedAt
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
           }
-        }
-        externalAccesses {
-          nodes {
-            id
-            externalGroup {
-              id
-              groupType
-              name
-              externalId
+          externalAccesses(first: $nestedFirst) {
+            edges {
+              cursor
+              node {
+                id
+                externalGroup {
+                  id
+                  groupType
+                  name
+                  externalId
+                }
+                permission
+                syncStatus
+              }
             }
-            permission
-            syncStatus
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
           }
         }
       }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
     githubTeams { id }
     githubOrgs { id }
@@ -372,14 +456,51 @@ export const GET_GROUPS_WITH_SUMMARY = `
   }
 `;
 
+export const GET_DASHBOARD_SUMMARY = `
+  query GetDashboardSummary {
+    dashboardSummary {
+      groupCount
+      memberCount
+      connectedProviderCount
+      syncHealth
+      failedSyncCount
+    }
+  }
+`;
+
 export const GET_PERSONS = `
-  query GetPersons {
-    persons {
-      id
-      displayName
-      email
-      authUserId
-      createdAt
+  query GetPersons($first: Int, $after: String, $last: Int, $before: String) {
+    persons(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id
+          displayName
+          email
+          authUserId
+          createdAt
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+    }
+  }
+`;
+
+export const GET_EXTERNAL_IDENTITIES = `
+  query GetExternalIdentities($first: Int, $after: String, $last: Int, $before: String) {
+    externalIdentities(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id
+          person { id }
+          provider
+          externalUserId
+          externalUsername
+          verifiedAt
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -458,8 +579,11 @@ export const REMOVE_GROUP_MEMBER_VIAACCESS = `
 `;
 
 export const MY_GROUPS = `
-  query MyGroups {
-    myGroups { nodes { id name description } }
+  query MyGroups($first: Int, $after: String, $last: Int, $before: String) {
+    myGroups(first: $first, after: $after, last: $last, before: $before) {
+      edges { cursor node { id name description } }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+    }
   }
 `;
 
@@ -617,7 +741,7 @@ export const GET_ASANA_PROJECTS = `
 `;
 
 export const GET_EXTERNAL_GROUPS_PAGE = `
-  query GetExternalGroupsPage {
+  query GetExternalGroupsPage($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
     hasTenantPermission(tenantName: "github", permission: EDITOR)
     githubTeams {
       id name org slug createdAt
@@ -639,13 +763,18 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       id name domain createdAt
       memberships { id groupId externalGroupId syncStatus }
     }
-    groups {
-      nodes {
-        id name
-        members {
-          nodes { id person { id displayName email } joinedAt }
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name
+          members(first: $nestedFirst) {
+            edges { cursor node { id person { id displayName email } joinedAt } }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
         }
       }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;

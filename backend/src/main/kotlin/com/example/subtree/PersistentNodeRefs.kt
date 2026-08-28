@@ -2,6 +2,7 @@ package com.example.subtree
 
 import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.grts.AccessRequest
+import viaduct.api.grts.ExternalGroupAccess
 import viaduct.api.grts.ExternalIdentity
 import viaduct.api.grts.Group
 import viaduct.api.grts.GroupMember
@@ -18,6 +19,9 @@ fun ResolverExecutionContext<Query>.accessRequestRef(id: String): AccessRequest 
 
 fun ResolverExecutionContext<Query>.externalIdentityRef(id: String): ExternalIdentity =
     nodeRef(globalIDFor(ExternalIdentity.Reflection, id))
+
+fun ResolverExecutionContext<Query>.externalGroupAccessRef(id: String): ExternalGroupAccess =
+    nodeRef(globalIDFor(ExternalGroupAccess.Reflection, id))
 
 fun ResolverExecutionContext<Query>.groupRef(id: String): Group =
     nodeRef(globalIDFor(Group.Reflection, id))

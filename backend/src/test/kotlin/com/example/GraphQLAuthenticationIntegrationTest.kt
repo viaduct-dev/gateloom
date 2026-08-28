@@ -103,11 +103,18 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                         "groupCollection": {
                           "edges": [
                             {
+                              "cursor": "cursor-1",
                               "node": {
                                 "uuidId": "00000000-0000-0000-0000-000000000000"
                               }
                             }
-                          ]
+                          ],
+                          "pageInfo": {
+                            "hasNextPage": false,
+                            "hasPreviousPage": false,
+                            "startCursor": "cursor-1",
+                            "endCursor": "cursor-1"
+                          }
                         }
                       }
                     }
@@ -130,8 +137,9 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                             "groupCollection": {
                               "edges": [
                                 {
-                                  "node": {
-                                    "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
+                              "node": {
+                                "uuidId": "00000000-0000-0000-0000-000000000000",
+                                "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
                                     "name": "Test Group from Integration Test",
                                     "description": "Testing group creation with authentication",
                                     "createdBy": "test-user",

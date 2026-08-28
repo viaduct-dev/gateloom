@@ -202,25 +202,51 @@ class AdminGroupVisibilityTest : FunSpec({
             fun groupIdsResponse(vararg groupIds: String?) =
                 """
                 {"data":{"groupCollection":{"edges":[
-                  ${groupIds.joinToString(",") { """{"node":{"uuidId":"$it"}}""" }}
+                  ${groupIds.mapIndexed { index, id -> """{"cursor":"cursor-${index + 1}","node":{"uuidId":"$id"}}""" }.joinToString(",")}
+                ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":${if (groupIds.isEmpty()) "null" else "\"cursor-1\""},"endCursor":${if (groupIds.isEmpty()) "null" else "\"cursor-${groupIds.size}\""}}}}}
+                """.trimIndent()
+
+            fun groupNodeResponse(groupId: String?, name: String, membershipId: String?) =
+                """
+                {"uuidId":"$groupId","id":"${java.util.Base64.getEncoder().encodeToString("Group:$groupId".toByteArray())}",
+                 "name":"$name",
+                 "members":{"edges":[{"cursor":"member-cursor","node":{"uuidId":"$membershipId"}}],
+                            "pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"member-cursor","endCursor":"member-cursor"}},
+                 "externalAccesses":{"edges":[],
+                            "pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":null,"endCursor":null}}}
+                """.trimIndent()
+
+            fun groupResponse(vararg groups: Triple<String?, String, String?>) =
+                """
+                {"data":{"groupCollection":{"edges":[
+                  ${groups.joinToString(",") { (groupId, name, membershipId) ->
+                    """{"node":${groupNodeResponse(groupId, name, membershipId)}}"""
+                }}]}}}
+                """.trimIndent()
+
+            fun groupMemberBatchResponse() =
+                """
+                {"data":{"groupMemberCollection":{"edges":[
+                  {"node":{
+                    "uuidId":"$adminMembershipId",
+                    "id":"${java.util.Base64.getEncoder().encodeToString("GroupMember:${adminMembershipId}".toByteArray())}",
+                    "_viaduct_ref_person":"$adminPersonId",
+                    "joinedAt":"2024-01-01T00:00:00Z"
+                  }},
+                  {"node":{
+                    "uuidId":"$memberMembershipId",
+                    "id":"${java.util.Base64.getEncoder().encodeToString("GroupMember:${memberMembershipId}".toByteArray())}",
+                    "_viaduct_ref_person":"$memberPersonId",
+                    "joinedAt":"2024-01-01T00:00:00Z"
+                  }}
                 ]}}}
                 """.trimIndent()
 
-            fun groupResponse(name: String, membershipId: String?) =
+            fun emptyExternalAccessPageResponse() =
                 """
-                {"data":{"groupCollection":{"edges":[{"node":{
-                  "name":"$name",
-                  "members":{"edges":[{"node":{"uuidId":"$membershipId"}}]},
-                  "externalAccesses":{"edges":[]}
-                }}]}}}
-                """.trimIndent()
-
-            fun groupMemberResponse(personId: String?) =
-                """
-                {"data":{"groupMemberCollection":{"edges":[{"node":{
-                  "_viaduct_ref_person":"$personId",
-                  "joinedAt":"2024-01-01T00:00:00Z"
-                }}]}}}
+                {"data":{"externalGroupAccessCollection":{"edges":[],"pageInfo":{
+                  "hasNextPage":false,"hasPreviousPage":false,"startCursor":null,"endCursor":null
+                }}}}
                 """.trimIndent()
 
             subtreeUpstream.stubFor(
@@ -235,36 +261,38 @@ class AdminGroupVisibilityTest : FunSpec({
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(adminGroupId, outsiderGroupId)))
             )
-            listOf(
-                Triple(adminGroupId, "admin-owned-group-$ts", adminMembershipId),
-                Triple(outsiderGroupId, "member-only-group-$ts", memberMembershipId),
-            ).forEach { (groupId, name, membershipId) ->
-                subtreeUpstream.stubFor(
-                    post(urlEqualTo("/"))
-                        .atPriority(1)
-                        .withRequestBody(containing("groupCollection(filter:"))
-                        .withRequestBody(containing(groupId))
-                        .willReturn(
-                            aResponse().withHeader("Content-Type", "application/json")
-                                .withBody(groupResponse(name, membershipId))
-                        )
-                )
-            }
-            listOf(
-                adminMembershipId to adminPersonId,
-                memberMembershipId to memberPersonId,
-            ).forEach { (membershipId, personId) ->
-                subtreeUpstream.stubFor(
-                    post(urlEqualTo("/"))
-                        .atPriority(1)
-                        .withRequestBody(containing("groupMemberCollection"))
-                        .withRequestBody(containing(membershipId))
-                        .willReturn(
-                            aResponse().withHeader("Content-Type", "application/json")
-                                .withBody(groupMemberResponse(personId))
-                        )
-                )
-            }
+            subtreeUpstream.stubFor(
+                post(urlEqualTo("/"))
+                    .atPriority(1)
+                    .withRequestBody(containing("groupCollection(filter:"))
+                    .willReturn(
+                        aResponse().withHeader("Content-Type", "application/json")
+                            .withBody(
+                                groupResponse(
+                                    Triple(adminGroupId, "admin-owned-group-$ts", adminMembershipId),
+                                    Triple(outsiderGroupId, "member-only-group-$ts", memberMembershipId),
+                                )
+                            )
+                    )
+            )
+            subtreeUpstream.stubFor(
+                post(urlEqualTo("/"))
+                    .atPriority(1)
+                    .withRequestBody(containing("groupMemberCollection"))
+                    .willReturn(
+                        aResponse().withHeader("Content-Type", "application/json")
+                            .withBody(groupMemberBatchResponse())
+                    )
+            )
+            subtreeUpstream.stubFor(
+                post(urlEqualTo("/"))
+                    .atPriority(1)
+                    .withRequestBody(containing("externalGroupAccessCollection"))
+                    .willReturn(
+                        aResponse().withHeader("Content-Type", "application/json")
+                            .withBody(emptyExternalAccessPageResponse())
+                    )
+            )
         }
     }
 
@@ -277,7 +305,7 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } } } externalAccesses { nodes { id externalGroup { id groupType name externalId } permission syncStatus } } } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { edges { node { id person { id } } } pageInfo { hasNextPage endCursor } } externalAccesses { edges { node { id externalGroup { id groupType name externalId } permission syncStatus } } pageInfo { hasNextPage endCursor } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK
@@ -320,7 +348,7 @@ class AdminGroupVisibilityTest : FunSpec({
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $adminToken")
-                setBody("""{"query":"{ groups { nodes { id name members { nodes { id person { id } joinedAt } } externalAccesses { nodes { id externalGroup { id groupType name externalId } permission syncStatus } } } } }"}""")
+                setBody("""{"query":"{ groups { nodes { id name members { edges { node { id person { id } joinedAt } } pageInfo { hasNextPage endCursor } } externalAccesses { edges { node { id externalGroup { id groupType name externalId } permission syncStatus } } pageInfo { hasNextPage endCursor } } } } }"}""")
             }
 
             response.status shouldBe HttpStatusCode.OK

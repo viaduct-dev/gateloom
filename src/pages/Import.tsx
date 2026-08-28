@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  connectionNodes,
   executeGraphQL,
   GET_GITHUB_TEAM_ASSETS,
   GET_ORG_TEAMS,
@@ -8,6 +9,8 @@ import {
   IMPORT_GITHUB_TEAM,
   IMPORT_PROVIDER_IDENTITIES,
   GET_PERSONS,
+  PERSON_PAGE_SIZE,
+  type Connection,
   CREATE_GROUP_VIAACCESS,
 } from "@/lib/graphql";
 
@@ -67,9 +70,17 @@ export default function Import() {
     queryFn: () => executeGraphQL<{ githubTeamAssets: GitHubTeamAsset[] }>(GET_GITHUB_TEAM_ASSETS),
   });
 
-  const { data: personsData } = useQuery({
+  const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
-    queryFn: () => executeGraphQL<{ persons: Person[] }>(GET_PERSONS),
+    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+      first: PERSON_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.persons.pageInfo.hasNextPage
+        ? lastPage.persons.pageInfo.endCursor ?? undefined
+        : undefined,
   });
 
   const registerAndImport = useMutation({
@@ -115,7 +126,7 @@ export default function Import() {
   const registeredSlugs = new Set(
     (registeredTeamsData?.githubTeamAssets ?? []).map((t) => t.slug)
   );
-  const persons = personsData?.persons ?? [];
+  const persons = personsQuery.data?.pages.flatMap((page) => connectionNodes(page.persons)) ?? [];
 
   return (
     <div className="space-y-8">
