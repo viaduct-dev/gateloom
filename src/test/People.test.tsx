@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import People from "@/pages/People";
 import * as graphql from "@/lib/graphql";
@@ -57,5 +57,80 @@ describe("People", () => {
     expect(mockExecuteGraphQL.mock.calls.some(([query]) => query.includes("GetPersons"))).toBe(true);
     expect(mockExecuteGraphQL.mock.calls.some(([query]) => query.includes("GetExternalIdentities"))).toBe(true);
     expect(mockExecuteGraphQL.mock.calls.every(([query]) => !query.includes("GetPersonExternalIdentities"))).toBe(true);
+  });
+
+  it("pages people and identities independently with their returned cursors", async () => {
+    const nextPerson = {
+      ...PERSON,
+      id: "UGVyc29uOnBlcnNvbi0y",
+      displayName: "Grace Hopper",
+      email: "grace@example.com",
+    };
+    const nextIdentity = {
+      id: "RXh0ZXJuYWxJZGVudGl0eTppZGVudGl0eS0y",
+      person: { id: nextPerson.id },
+      provider: "github",
+      externalUserId: "grace-id",
+      externalUsername: "grace",
+      verifiedAt: null,
+    };
+
+    mockExecuteGraphQL.mockImplementation((query, variables) => {
+      if (query.includes("GetPersons")) {
+        const nextPage = variables?.after === "person-cursor";
+        return Promise.resolve({
+          persons: {
+            edges: [{ cursor: nextPage ? "person-cursor-2" : "person-cursor", node: nextPage ? nextPerson : PERSON }],
+            pageInfo: {
+              hasNextPage: !nextPage,
+              endCursor: nextPage ? "person-cursor-2" : "person-cursor",
+            },
+          },
+        });
+      }
+      if (query.includes("GetExternalIdentities")) {
+        const nextPage = variables?.after === "identity-cursor";
+        return Promise.resolve({
+          externalIdentities: {
+            edges: [{
+              cursor: nextPage ? "identity-cursor-2" : "identity-cursor",
+              node: nextPage ? nextIdentity : {
+                id: "RXh0ZXJuYWxJZGVudGl0eTppZGVudGl0eS0x",
+                person: { id: PERSON.id },
+                provider: "github",
+                externalUserId: "octocat-id",
+                externalUsername: "octocat",
+                verifiedAt: null,
+              },
+            }],
+            pageInfo: {
+              hasNextPage: !nextPage,
+              endCursor: nextPage ? "identity-cursor-2" : "identity-cursor",
+            },
+          },
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderWithProviders(<People />);
+    await waitFor(() => expect(screen.getByText("Ada Lovelace")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more people" }));
+    await waitFor(() => expect(screen.getByText("Grace Hopper")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more identities" }));
+    await waitFor(() => expect(screen.getByText("@grace")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Load more people" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more identities" })).not.toBeInTheDocument();
+
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(
+      expect.stringContaining("GetPersons"),
+      { first: 50, after: "person-cursor" },
+    );
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(
+      expect.stringContaining("GetExternalIdentities"),
+      { first: 50, after: "identity-cursor" },
+    );
   });
 });

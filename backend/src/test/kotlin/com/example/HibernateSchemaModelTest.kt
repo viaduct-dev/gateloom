@@ -1,11 +1,12 @@
 package com.example
 
 import dev.viaduct.persistence.hibernate.HibernateMetadataBootstrap
+import dev.viaduct.persistence.hibernate.HibernateMetadataConfiguration
 import dev.viaduct.persistence.hibernate.HibernateMetadataCustomizer
-import dev.viaduct.persistence.hibernate.HibernateReferenceManifestCodec
 import dev.viaduct.persistence.hibernate.HibernateSchemaModelWriter
+import dev.viaduct.persistence.hibernate.ViaductImplicitNamingStrategy
 import dev.viaduct.persistence.hibernate.ViaductPhysicalNamingStrategy
-import dev.viaduct.persistence.hibernate.hibernateMetadataFingerprint
+import dev.viaduct.persistence.liquibase.ViaductHibernateDatabase
 import dev.viaduct.persistence.model.PersistenceModelBuilder
 import dev.viaduct.persistence.model.PersistenceToManyAttribute
 import dev.viaduct.persistence.model.PersistenceToOneAttribute
@@ -17,11 +18,13 @@ import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.nio.file.Files
+import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import liquibase.database.DatabaseFactory
 import liquibase.ext.hibernate.database.HibernateDatabase
 import liquibase.resource.ClassLoaderResourceAccessor
 import org.hibernate.boot.MetadataBuilder
+import org.hibernate.boot.Metadata
 import org.hibernate.boot.model.naming.Identifier
 import org.hibernate.engine.jdbc.env.spi.JdbcEnvironment
 import viaduct.codegen.SchemaAnalysis
@@ -115,8 +118,6 @@ class HibernateSchemaModelTest : FunSpec({
                 packageName = "com.example.schema.model",
             )
             val mappingFile = outputDirectory.resolve("resources/META-INF/orm.xml")
-            val semanticModelFile =
-                outputDirectory.resolve("resources/META-INF/viaduct-persistence-model.tsv")
             val document = DocumentBuilderFactory.newInstance()
                 .newDocumentBuilder()
                 .parse(mappingFile)
@@ -127,8 +128,7 @@ class HibernateSchemaModelTest : FunSpec({
                 .toSet() shouldBe setOf("groupId", "personId")
             mappingFile.readText() shouldContain "column-definition=\"text\""
             mappingFile.readText().contains("table name=\"groups\"") shouldBe false
-            semanticModelFile.readText() shouldContain "entity\tGroup\ttrue"
-            semanticModelFile.readText().contains("groups") shouldBe false
+            outputDirectory.resolve("resources/META-INF/viaduct-persistence-model.tsv").exists() shouldBe false
         } finally {
             outputDirectory.deleteRecursively()
         }
@@ -284,98 +284,79 @@ class HibernateSchemaModelTest : FunSpec({
     }
 
     test("loads consumer naming strategies and metadata customizers after compilation") {
-        val effectiveModel = java.io.File(
+        val overlay = java.io.File(
             "build/generated/schema-generation-test-customized-model/" +
-                "META-INF/viaduct-effective-model.tsv"
+                "META-INF/pg-graphql-overlay.sql"
         ).readText()
 
-        effectiveModel shouldContain "entity\tGroup\tpublic\tcustom_groups\ttrue"
-        effectiveModel shouldContain
-            "relationship\tGroup\tmembers\tpublic\tcustom_group_members\tgroup_id\tLOCAL"
+        overlay shouldContain "COMMENT ON TABLE \"public\".\"custom_groups\""
+        overlay shouldContain "custom_group_members"
     }
 
     test("Liquibase uses the exact shared Hibernate metadata bootstrap") {
-        val manifestFile = java.io.File(
-            "build/generated/schema-generation-test-customized-model/" +
-                "META-INF/viaduct-hibernate-reference.tsv"
-        )
-        val manifest = HibernateReferenceManifestCodec.read(manifestFile)
-        val directFingerprint = HibernateMetadataBootstrap.build(manifest).use {
-            hibernateMetadataFingerprint(it.metadata)
+        val configuration = customizedMetadataConfiguration()
+        val directTables = HibernateMetadataBootstrap.build(configuration).use {
+            metadataTableNames(it.metadata)
         }
-        val expectedFingerprint = manifestFile.parentFile
-            .resolve("hibernate-metadata-fingerprint.tsv")
-            .readText()
-        directFingerprint shouldBe expectedFingerprint
 
         val resourceAccessor = ClassLoaderResourceAccessor(javaClass.classLoader)
-        val database = DatabaseFactory.getInstance().openDatabase(
-            "hibernate:viaduct:${manifestFile.absolutePath}",
-            null,
-            null,
-            null,
-            resourceAccessor,
-        )
-        try {
-            database.shortName shouldBe "hibernateViaduct"
-            hibernateMetadataFingerprint((database as HibernateDatabase).metadata) shouldBe
-                directFingerprint
-        } finally {
-            database.close()
-            resourceAccessor.close()
-        }
-    }
-
-    test("Liquibase sees a complete replacement mapping through the shared bootstrap") {
-        val generatedManifestFile = java.io.File(
-            "build/generated/schema-generation-test-effective-model/" +
-                "META-INF/viaduct-hibernate-reference.tsv"
-        )
-        val generatedManifest =
-            HibernateReferenceManifestCodec.read(generatedManifestFile)
-        val replacementDirectory =
-            Files.createTempDirectory("viaduct-liquibase-replacement").toFile()
-        try {
-            val replacementMapping = replacementDirectory.resolve("orm.xml")
-            val generatedMapping = generatedManifest.mappingFile.readText()
-            val replacementXml = generatedMapping.replace(
-                """<table name="Group"/>""",
-                """<table name="replacement_group"/>""",
-            )
-            replacementXml shouldContain """<table name="replacement_group"/>"""
-            replacementMapping.writeText(replacementXml)
-
-            val replacementManifestFile =
-                replacementDirectory.resolve("viaduct-hibernate-reference.tsv")
-            HibernateReferenceManifestCodec.write(
-                generatedManifest.copy(
-                    mappingFile = replacementMapping,
-                    ownershipManifestFile =
-                        replacementDirectory.resolve("persistent-tables.txt"),
-                ),
-                replacementManifestFile,
-            )
-            val replacementManifest =
-                HibernateReferenceManifestCodec.read(replacementManifestFile)
-            val directFingerprint = HibernateMetadataBootstrap
-                .build(replacementManifest)
-                .use { hibernateMetadataFingerprint(it.metadata) }
-            directFingerprint shouldContain "table\treplacement_groups"
-
-            val resourceAccessor = ClassLoaderResourceAccessor(javaClass.classLoader)
+        ViaductHibernateDatabase.reference(configuration).use { reference ->
             val database = DatabaseFactory.getInstance().openDatabase(
-                "hibernate:viaduct:${replacementManifestFile.absolutePath}",
+                reference.url,
                 null,
                 null,
                 null,
                 resourceAccessor,
             )
             try {
-                hibernateMetadataFingerprint((database as HibernateDatabase).metadata) shouldBe
-                    directFingerprint
+                database.shortName shouldBe "hibernateViaduct"
+                metadataTableNames((database as HibernateDatabase).metadata) shouldBe directTables
             } finally {
                 database.close()
                 resourceAccessor.close()
+            }
+        }
+    }
+
+    test("Liquibase sees a complete replacement mapping through the shared bootstrap") {
+        val generatedMapping = java.io.File(
+            "build/generated/schema-generation-test-model/resources/META-INF/orm.xml"
+        )
+        val replacementDirectory =
+            Files.createTempDirectory("viaduct-liquibase-replacement").toFile()
+        try {
+            val replacementMapping = replacementDirectory.resolve("orm.xml")
+            val replacementXml = generatedMapping.readText().replace(
+                """<table name="Group"/>""",
+                """<table name="replacement_group"/>""",
+            )
+            replacementXml shouldContain """<table name="replacement_group"/>"""
+            replacementMapping.writeText(replacementXml)
+
+            val replacementConfiguration = metadataConfigurationFor(
+                mappingFile = replacementMapping,
+                physicalNamingStrategyClassName = ViaductPhysicalNamingStrategy::class.java.name,
+            )
+            val directTables = HibernateMetadataBootstrap
+                .build(replacementConfiguration)
+                .use { metadataTableNames(it.metadata) }
+            directTables.contains("replacement_groups") shouldBe true
+
+            val resourceAccessor = ClassLoaderResourceAccessor(javaClass.classLoader)
+            ViaductHibernateDatabase.reference(replacementConfiguration).use { reference ->
+                val database = DatabaseFactory.getInstance().openDatabase(
+                    reference.url,
+                    null,
+                    null,
+                    null,
+                    resourceAccessor,
+                )
+                try {
+                    metadataTableNames((database as HibernateDatabase).metadata) shouldBe directTables
+                } finally {
+                    database.close()
+                    resourceAccessor.close()
+                }
             }
         } finally {
             replacementDirectory.deleteRecursively()
@@ -457,6 +438,55 @@ class HibernateSchemaModelTest : FunSpec({
         error.message shouldContain "Widget.child.computed"
     }
 })
+
+private fun customizedMetadataConfiguration(): HibernateMetadataConfiguration =
+    metadataConfigurationFor(
+        mappingFile =
+            File(
+                "build/generated/schema-generation-test-model/resources/META-INF/orm.xml",
+            ),
+        physicalNamingStrategyClassName = PrefixedPhysicalNamingStrategy::class.java.name,
+        metadataCustomizerClassNames = listOf(NoOpHibernateMetadataCustomizer::class.java.name),
+    )
+
+private fun metadataConfigurationFor(
+    mappingFile: File,
+    physicalNamingStrategyClassName: String,
+    metadataCustomizerClassNames: List<String> = emptyList(),
+): HibernateMetadataConfiguration {
+    val managedClassNames =
+        Regex("""class=\"([^\"]+)\"""")
+            .findAll(mappingFile.readText())
+            .map { it.groupValues[1] }
+            .distinct()
+            .toList()
+    val classpath =
+        (
+            System.getProperty("java.class.path")
+                .split(File.pathSeparator)
+                .map(::File) +
+                listOf(
+                    File("build/classes/kotlin/main"),
+                    File("build/classes/kotlin/test"),
+                )
+        ).filter(File::exists).distinct()
+    return HibernateMetadataConfiguration(
+        mappingFile = mappingFile,
+        classpath = classpath,
+        managedClassNames = managedClassNames,
+        implicitNamingStrategyClassName = ViaductImplicitNamingStrategy::class.java.name,
+        physicalNamingStrategyClassName = physicalNamingStrategyClassName,
+        metadataCustomizerClassNames = metadataCustomizerClassNames,
+        dialectClassName = HibernateMetadataConfiguration.DEFAULT_DIALECT,
+        hibernateSettings = HibernateMetadataConfiguration.defaultSettings(),
+    )
+}
+
+private fun metadataTableNames(metadata: Metadata): Set<String> =
+    metadata.collectTableMappings()
+        .filter { it.isPhysicalTable }
+        .map { it.name }
+        .toSet()
 
 class PrefixedPhysicalNamingStrategy : ViaductPhysicalNamingStrategy() {
     override fun toPhysicalTableName(

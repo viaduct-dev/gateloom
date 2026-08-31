@@ -20,11 +20,12 @@ private const val GROUP_ID_KEY = "groupId"
 // NOTE: The CheckerExecutorFactory / CheckerExecutor SPI is a transitional mechanism. A
 // first-class Viaduct API for type-level access control is forthcoming and will replace this file.
 /**
- * Enforces group membership: the requesting user must be a member of the Group being resolved.
+ * Enforces group access: the requesting user must be a member of the Group being resolved, or
+ * be visible under the database's group RLS policy.
  *
- * Uses a RequiredSelectionSet to read the resolved `id` field from the Group object, then
- * queries Supabase to verify membership. This replaces what @requiresGroupMembership expressed
- * as a schema directive in Viaduct versions prior to 0.28.0.
+ * Uses a RequiredSelectionSet to read the resolved `id` field from the Group object, then checks
+ * the request-scoped RLS result. This replaces what @requiresGroupMembership expressed as a
+ * schema directive in Viaduct versions prior to 0.28.0.
  */
 class GroupMembershipCheckerExecutor(
     private val groupService: GroupService,
@@ -62,12 +63,14 @@ class GroupMembershipCheckerExecutor(
         // Admins can see all groups
         if (graphQLContext.isAdmin) return CheckerResult.Success
 
-        val userId = graphQLContext.userId
-
         return try {
-            val isMember = groupService.isUserMemberOfGroup(userId, groupId, requestContext)
-            if (isMember) CheckerResult.Success
-            else GroupMembershipError("User $userId is not a member of group $groupId")
+            if (groupId in groupService.visibleGroupIds(requestContext)) {
+                CheckerResult.Success
+            } else {
+                GroupMembershipError(
+                    "User ${graphQLContext.userId} is not authorized to access group $groupId"
+                )
+            }
         } catch (e: Exception) {
             GroupMembershipError("Group membership check failed: ${e.message}")
         }

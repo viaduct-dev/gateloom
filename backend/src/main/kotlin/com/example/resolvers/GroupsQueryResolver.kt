@@ -5,17 +5,19 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.subtree.groupRef
 import dev.viaduct.persistence.runtime.SubtreeClient
+import viaduct.api.grts.Group
 import viaduct.api.grts.GroupCollection
 import viaduct.api.grts.GroupEdge
 import viaduct.api.grts.PageInfo
 import viaduct.api.resolver.Resolver
 import viaduct.api.select.SelectionSet
-import viaduct.api.grts.Group
 
 @Resolver
 class GroupsQueryResolver(
     private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.Groups() {
+    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+
     override suspend fun resolve(ctx: Context): GroupCollection {
         if (!ctx.selections().contains(GroupCollection.Fields.nodes) &&
             !ctx.selections().contains(GroupCollection.Fields.edges) &&
@@ -31,15 +33,13 @@ class GroupsQueryResolver(
             last = ctx.arguments.last,
             before = ctx.arguments.before,
         )
-        val ids = page.edges.map { it.uuidId }
-        val groupsForNodes = hydrateGroups(ctx, ids, nodeSelections(ctx))
-        val groupsForEdges = hydrateGroups(ctx, ids, edgeNodeSelections(ctx))
+        val groups = hydrateOverlappingSelections(ctx, page.edges.map { it.uuidId })
         val nodes = page.edges.map { edge ->
-            groupsForNodes[edge.uuidId] ?: ctx.groupRef(edge.uuidId)
+            groups[edge.uuidId] ?: ctx.groupRef(edge.uuidId)
         }
-        val edges = page.edges.mapIndexed { index, edge ->
+        val edges = page.edges.map { edge ->
             GroupEdge.Builder(ctx)
-                .node(groupsForEdges[edge.uuidId] ?: ctx.groupRef(edge.uuidId))
+                .node(groups[edge.uuidId] ?: ctx.groupRef(edge.uuidId))
                 .cursor(edge.cursor)
                 .build()
         }
@@ -56,18 +56,23 @@ class GroupsQueryResolver(
             .build()
     }
 
-    private suspend fun hydrateGroups(
+    private suspend fun hydrateOverlappingSelections(
         ctx: Context,
         ids: List<String>,
-        selections: SelectionSet<Group>?,
     ): Map<String, Group> {
-        if (ids.isEmpty() || selections == null || selections.isEmpty()) return emptyMap()
-        return subtreeClient.fetchByUuids(
-            ctx = ctx,
+        val nodeSelections = nodeSelections(ctx)
+        val edgeNodeSelections = edgeNodeSelections(ctx)
+        if (nodeSelections == null || edgeNodeSelections == null) return emptyMap()
+
+        return nodeHydrator.hydrate(
+            listOf(
+                NodeHydrationRequest(
+                    context = ctx,
+                    ids = ids,
+                    selections = listOf(nodeSelections, edgeNodeSelections),
+                ),
+            ),
             collectionField = "groupCollection",
-            ids = ids,
-            ownedSelections = selections,
-            requestedSelections = selections,
         )
     }
 

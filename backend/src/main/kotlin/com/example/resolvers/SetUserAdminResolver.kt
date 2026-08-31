@@ -13,6 +13,7 @@ class SetUserAdminResolver(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
+            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             userService.setUserAdmin(ctx.authenticatedClient, input.userId, input.isAdmin)
         } catch (e: Exception) {

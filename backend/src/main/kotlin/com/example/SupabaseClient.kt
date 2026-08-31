@@ -382,6 +382,17 @@ class AuthenticatedSupabaseClient internal constructor(
         return json.decodeFromString(response.bodyAsText())
     }
 
+    suspend fun getVisibleGroupIds(): Set<String> {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("select", "_uuid_id")
+        }
+        return json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+            .mapNotNull { it["_uuid_id"] }
+            .toSet()
+    }
+
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
             header("Authorization", "Bearer $accessToken")
@@ -464,45 +475,20 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     /**
-     * Hard-delete a group and all its dependent rows, respecting ON DELETE RESTRICT FKs.
-     * Deletion order: external memberships -> external accesses -> group_members -> group
+     * Hard-delete a group and its schema-owned dependent rows. Foreign-key
+     * actions provide the transaction boundary in the database.
      */
     suspend fun deleteGroupAndDependencies(groupId: String) {
-        // Delete all external membership tables (they reference external accesses)
-        for (table in listOf(
-            "github_team_memberships", "github_org_memberships",
-            "discord_org_memberships", "discord_server_role_memberships", "google_org_memberships", "asana_project_memberships"
-        )) {
-            httpClient.delete("$supabaseUrl/rest/v1/$table") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("group_id", "eq.$groupId")
-            }
-        }
-        // Delete external accesses (referenced by external memberships above)
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-        }
-        // Delete tenant_asset_policies
-        httpClient.delete("$supabaseUrl/rest/v1/tenant_asset_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-        }
-        // Delete access_requests
-        httpClient.delete("$supabaseUrl/rest/v1/access_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-        }
-        // group_members cascade automatically via ON DELETE CASCADE on group_id FK
-        // Finally delete the group itself
-        httpClient.delete("$supabaseUrl/rest/v1/groups") {
+        // Provider memberships are owned by the group and are deleted by the
+        // database's FK actions. Keep the external cleanup jobs separate: they
+        // describe work for the provider API, not relational ownership.
+        val response = httpClient.delete("$supabaseUrl/rest/v1/groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("_uuid_id", "eq.$groupId")
+        }
+        check(response.status.isSuccess()) {
+            "deleteGroup failed with HTTP ${response.status.value}: ${response.bodyAsText()}"
         }
     }
 
@@ -1060,9 +1046,8 @@ class AuthenticatedSupabaseClient internal constructor(
                 setBody("""{"permission":"$permission"}""")
             }
             updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
-            val body = response.bodyAsText()
-            val rows = json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(body)
-            return rows.firstOrNull() ?: existing.copy(permission = permission)
+            return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText())
+                .firstOrNull() ?: existing.copy(permission = permission)
         }
         return createGitHubTeamMembership(externalGroupId, groupId, permission)
     }

@@ -10,6 +10,7 @@ class GroupPoliciesQueryResolver(
     private val viaAccessService: ViaAccessService
 ) : QueryResolvers.GroupPolicies() {
     override suspend fun resolve(ctx: Context): List<AdminPolicyView> {
+        require(ctx.isAdmin) { "Admin required" }
         val groupId = ctx.arguments.groupId
         val rows = viaAccessService.getPolicySummaryForGroup(ctx.authenticatedClient, groupId)
         return rows.map { row ->

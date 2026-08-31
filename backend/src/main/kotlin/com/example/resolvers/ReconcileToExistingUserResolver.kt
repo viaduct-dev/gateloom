@@ -16,6 +16,7 @@ class ReconcileToExistingUserResolver(
         var providerUserView: viaduct.api.grts.ProviderUserView? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
+            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             val identity = viaAccessService.upsertExternalIdentity(
                 ctx.authenticatedClient,

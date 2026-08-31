@@ -99,7 +99,7 @@ export default function AppShell() {
   const needsOnboarding = !checkingShell &&
     onboarding != null &&
     !session.user.app_metadata?.is_admin &&
-    (onboarding.submittedAt == null || onboarding.status === "REJECTED");
+    onboarding.status !== "APPROVED";
 
   if (needsOnboarding) {
     navigate("/onboard", { replace: true });

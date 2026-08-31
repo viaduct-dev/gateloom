@@ -11,6 +11,10 @@ import com.github.tomakehurst.wiremock.client.WireMock.containing
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
+import com.github.tomakehurst.wiremock.extension.ResponseDefinitionTransformerV2
+import com.github.tomakehurst.wiremock.http.ResponseDefinition
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -77,7 +81,11 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         install(Auth)
     }
 
-    val postGraphile = WireMockServer(0).also { it.start() }
+    val postGraphile = WireMockServer(
+        options()
+            .dynamicPort()
+            .extensions(GroupLookupResponseTransformer()),
+    ).also { it.start() }
 
     val koin = koinApplication {
         slf4jLogger()
@@ -130,31 +138,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
             .withRequestBody(containing("groupCollection(filter:"))
             .willReturn(
                 aResponse()
-                    .withHeader("Content-Type", "application/json")
-                    .withBody("""
-                        {
-                          "data": {
-                            "groupCollection": {
-                              "edges": [
-                                {
-                              "node": {
-                                "uuidId": "00000000-0000-0000-0000-000000000000",
-                                "id": "R3JvdXA6MDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAw",
-                                    "name": "Test Group from Integration Test",
-                                    "description": "Testing group creation with authentication",
-                                    "createdBy": "test-user",
-                                    "status": "ACTIVE",
-                                    "createdAt": "2024-01-01T00:00:00Z",
-                                    "updatedAt": "2024-01-01T00:00:00Z",
-                                    "members": { "_viaduct_nodes": [] },
-                                    "externalAccesses": { "_viaduct_nodes": [] }
-                                  }
-                                }
-                              ]
-                            }
-                          }
-                        }
-                    """.trimIndent())
+                    .withTransformers(GroupLookupResponseTransformer.NAME)
             )
     )
 
@@ -421,3 +405,58 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
     }
 })
+
+private class GroupLookupResponseTransformer : ResponseDefinitionTransformerV2 {
+    override fun getName(): String = NAME
+
+    override fun transform(serveEvent: ServeEvent): ResponseDefinition {
+        val uuid = UUID_PATTERN.find(serveEvent.request.bodyAsString)?.value ?: ZERO_UUID
+        val encodedId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$uuid".toByteArray())
+        return com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+            .withHeader("Content-Type", "application/json")
+            .withBody(
+                """
+                {
+                  "data": {
+                    "groupCollection": {
+                      "edges": [
+                        {
+                          "cursor": "cursor-1",
+                          "node": {
+                            "uuidId": "$uuid",
+                            "id": "$encodedId",
+                            "name": "Test Group from Integration Test",
+                            "description": "Testing group creation with authentication",
+                            "createdBy": "test-user",
+                            "status": "ACTIVE",
+                            "createdAt": "2024-01-01T00:00:00Z",
+                            "updatedAt": "2024-01-01T00:00:00Z",
+                            "members": { "_viaduct_nodes": [] },
+                            "externalAccesses": { "_viaduct_nodes": [] }
+                          }
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "hasPreviousPage": false,
+                        "startCursor": "cursor-1",
+                        "endCursor": "cursor-1"
+                      }
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+            .build()
+    }
+
+    companion object {
+        const val NAME = "group-lookup-response"
+        private const val ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+        private val UUID_PATTERN = Regex(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-" +
+                "[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        )
+    }
+}

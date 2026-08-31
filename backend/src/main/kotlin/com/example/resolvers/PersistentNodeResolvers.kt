@@ -2,6 +2,7 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.NodeResolvers
 import dev.viaduct.persistence.runtime.SubtreeClient
+import viaduct.api.FieldValue
 import viaduct.api.grts.AccessRequest
 import viaduct.api.grts.ExternalGroup
 import viaduct.api.grts.ExternalGroupAccess
@@ -76,15 +77,43 @@ class ExternalIdentityNodeResolver(
 class GroupNodeResolver(
     private val subtreeClient: SubtreeClient,
 ) : NodeResolvers.Group() {
-    override suspend fun resolve(ctx: Context): Group =
-        subtreeClient.fetchByUuid(
-            ctx,
-            "groupCollection",
-            ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
+    override suspend fun batchResolve(contexts: List<Context>): Map<Context, FieldValue<Group>> =
+        contexts
+            .groupBy(::selectionKey)
+            .values
+            .flatMap { batch ->
+                val representative = batch.first()
+                val groups =
+                    subtreeClient.fetchByUuids(
+                        ctx = representative,
+                        collectionField = "groupCollection",
+                        ids = batch.map { it.id.internalID }.distinct(),
+                        ownedSelections = representative.ownedSelections(),
+                        requestedSelections = representative.selections(),
+                    )
+                batch.map { context ->
+                    context to FieldValue.ofValue(groups.getValue(context.id.internalID))
+                }
+            }.toMap()
+
+    private fun selectionKey(context: Context): GroupSelectionKey {
+        val owned = context.ownedSelections().toFragment()
+        val requested = context.selections().toFragment()
+        return GroupSelectionKey(
+            ownedDocument = owned.document,
+            ownedVariables = owned.variables,
+            requestedDocument = requested.document,
+            requestedVariables = requested.variables,
         )
+    }
 }
+
+private data class GroupSelectionKey(
+    val ownedDocument: String,
+    val ownedVariables: Map<String, Any?>,
+    val requestedDocument: String,
+    val requestedVariables: Map<String, Any?>,
+)
 
 @Resolver
 class GroupMemberNodeResolver(

@@ -20,6 +20,8 @@ import viaduct.api.select.SelectionSet
 class ExternalIdentitiesQueryResolver(
     private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.ExternalIdentities() {
+    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+
     override suspend fun resolve(ctx: Context): ExternalIdentityCollection {
         require(ctx.isAdmin) { "Admin required" }
         if (!ctx.selections().contains(ExternalIdentityCollection.Fields.nodes) &&
@@ -38,14 +40,23 @@ class ExternalIdentitiesQueryResolver(
             before = ctx.arguments.before,
         )
         val ids = page.edges.map { it.uuidId }
-        val identitiesForNodes = hydrateIdentities(ctx, ids, nodeSelections(ctx))
-        val identitiesForEdges = hydrateIdentities(ctx, ids, edgeNodeSelections(ctx))
+        val identities =
+            nodeHydrator.hydrate(
+                listOf(
+                    NodeHydrationRequest(
+                        context = ctx,
+                        ids = ids,
+                        selections = listOf(nodeSelections(ctx), edgeNodeSelections(ctx)),
+                    ),
+                ),
+                collectionField = "externalIdentityCollection",
+            )
         val nodes = page.edges.map { edge ->
-            identitiesForNodes[edge.uuidId] ?: ctx.externalIdentityRef(edge.uuidId)
+            identities[edge.uuidId] ?: ctx.externalIdentityRef(edge.uuidId)
         }
         val edges = page.edges.map { edge ->
             ExternalIdentityEdge.Builder(ctx)
-                .node(identitiesForEdges[edge.uuidId] ?: ctx.externalIdentityRef(edge.uuidId))
+                .node(identities[edge.uuidId] ?: ctx.externalIdentityRef(edge.uuidId))
                 .cursor(edge.cursor)
                 .build()
         }
@@ -60,21 +71,6 @@ class ExternalIdentitiesQueryResolver(
             .edges(edges)
             .pageInfo(pageInfo)
             .build()
-    }
-
-    private suspend fun hydrateIdentities(
-        ctx: Context,
-        ids: List<String>,
-        selections: SelectionSet<ExternalIdentity>?,
-    ): Map<String, ExternalIdentity> {
-        if (ids.isEmpty() || selections == null || selections.isEmpty()) return emptyMap()
-        return subtreeClient.fetchByUuids(
-            ctx = ctx,
-            collectionField = "externalIdentityCollection",
-            ids = ids,
-            ownedSelections = selections,
-            requestedSelections = selections,
-        )
     }
 
     private fun nodeSelections(ctx: Context): SelectionSet<ExternalIdentity>? =

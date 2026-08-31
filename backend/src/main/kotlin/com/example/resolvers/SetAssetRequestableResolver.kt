@@ -21,6 +21,9 @@ class SetAssetRequestableResolver(
                 ?: error("External group not found: $assetId")
 
             ctx.requireTenantPermission(authService, group.tenant_name, TenantPermission.EDITOR)
+            if (requestable && availablePermissionsFor(group.group_type).isEmpty()) {
+                error("Self-service requests are not supported for ${group.group_type}")
+            }
             ctx.authenticatedClient.setExternalGroupRequestable(assetId, requestable)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))

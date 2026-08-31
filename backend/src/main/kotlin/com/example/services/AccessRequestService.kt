@@ -48,6 +48,18 @@ open class AccessRequestService {
         val externalGroup = client.getExternalGroupById(request.external_group_id)
             ?: error("External group not found: ${request.external_group_id}")
 
+        val supportedPermissions = when (externalGroup.group_type) {
+            "GITHUB_TEAM" -> setOf("MEMBER", "MAINTAINER")
+            "ASANA_PROJECT" -> setOf("COMMENTER", "EDITOR", "MANAGER")
+            else -> emptySet()
+        }
+        if (request.requested_permission !in supportedPermissions) {
+            error(
+                "Access requests are not supported for ${externalGroup.group_type} " +
+                    "permission ${request.requested_permission}"
+            )
+        }
+
         val updated = if (request.status == "PENDING") {
             client.transitionAccessRequestFromPending(
                 id = requestId,
@@ -61,21 +73,36 @@ open class AccessRequestService {
 
         try {
             when (externalGroup.group_type) {
-                "GITHUB_TEAM"   -> client.upsertGitHubTeamMembership(request.external_group_id, request.group_id, request.requested_permission)
-                "ASANA_PROJECT" -> client.upsertAsanaProjectMembership(request.external_group_id, request.group_id, request.requested_permission)
-                else -> error("Unsupported group type: ${externalGroup.group_type}")
+                "GITHUB_TEAM" -> client.upsertGitHubTeamMembership(
+                    request.external_group_id,
+                    request.group_id,
+                    request.requested_permission,
+                )
+                "ASANA_PROJECT" -> client.upsertAsanaProjectMembership(
+                    request.external_group_id,
+                    request.group_id,
+                    request.requested_permission,
+                )
             }
-            client.createSyncJob(request.external_group_id, externalGroup.group_type, externalGroup.tenant_name, "RECONCILE_ASSET")
-            client.insertAuditEvent(
-                actorId = reviewerId,
-                eventType = "ACCESS_REQUEST_APPROVED",
-                targetType = "AccessRequest",
-                targetId = requestId,
-                after = """{"status":"APPROVED","reviewer_note":${if (note != null) "\"$note\"" else "null"}}""",
+            client.createSyncJob(
+                request.external_group_id,
+                externalGroup.group_type,
+                externalGroup.tenant_name,
+                "RECONCILE_ASSET",
             )
+            if (request.status == "PENDING") {
+                client.insertAuditEvent(
+                    actorId = reviewerId,
+                    eventType = "ACCESS_REQUEST_APPROVED",
+                    targetType = "AccessRequest",
+                    targetId = requestId,
+                    after = """{"status":"APPROVED","reviewer_note":${note.jsonStringOrNull()}}""",
+                )
+            }
         } catch (e: Exception) {
             log.error(
-                "Access request $requestId was APPROVED but side effects failed — re-call approveAccessRequest to retry. Error: ${e.message}"
+                "Access request $requestId was APPROVED but side effects failed — " +
+                    "re-call approveAccessRequest to retry. Error: ${e.message}"
             )
             throw e
         }
@@ -108,7 +135,7 @@ open class AccessRequestService {
             eventType = "ACCESS_REQUEST_REJECTED",
             targetType = "AccessRequest",
             targetId = requestId,
-            after = """{"status":"REJECTED","reviewer_note":${if (note != null) "\"$note\"" else "null"}}""",
+            after = """{"status":"REJECTED","reviewer_note":${note.jsonStringOrNull()}}""",
         )
 
         return updated
@@ -143,3 +170,9 @@ open class AccessRequestService {
         return updated
     }
 }
+
+private fun String?.jsonStringOrNull(): String =
+    this?.replace("\\", "\\\\")
+        ?.replace("\"", "\\\"")
+        ?.let { "\"$it\"" }
+        ?: "null"
