@@ -3,7 +3,7 @@ A group that contains members and policies granting access to external services.
 Groups serve dual purpose: app-internal access control and external service access.
 Adding a user to a group grants them all the external service access that group's policies define.
 """
-type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true, isBatching: true) {
   id: ID!
   name: String!
   description: String

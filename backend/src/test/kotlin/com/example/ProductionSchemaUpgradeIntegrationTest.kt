@@ -17,7 +17,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
     val productionVersion = "20260730000000"
     val firstUpgradeVersion = "20260807000000"
-    val finalUpgradeVersion = "20260812000000"
+    val finalUpgradeVersion = "20260831000500"
     val databaseUser = System.getenv("MIGRATION_UPGRADE_DATABASE_USER") ?: "postgres"
     val databasePassword = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
     val adminJdbcUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
@@ -28,8 +28,10 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     ).toAbsolutePath().normalize()
     val databaseName = System.getenv("MIGRATION_UPGRADE_DATABASE_NAME")
         ?: "gateloom_upgrade_${UUID.randomUUID().toString().replace("-", "")}"
+    val fromScratchDatabaseName = "gateloom_scratch_${UUID.randomUUID().toString().replace("-", "")}"
     val keepDatabase = System.getenv("MIGRATION_UPGRADE_KEEP_DATABASE") == "true"
     val scratchJdbcUrl = adminJdbcUrl.withDatabase(databaseName)
+    val fromScratchJdbcUrl = adminJdbcUrl.withDatabase(fromScratchDatabaseName)
     val objectMapper = jacksonObjectMapper()
 
     beforeSpec {
@@ -55,11 +57,15 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         require(migrationNames.any { it.startsWith("V${finalUpgradeVersion}__") })
 
         DriverManager.getConnection(adminJdbcUrl, databaseUser, databasePassword).use { connection ->
-            connection.createStatement().use {
-                it.execute("""CREATE DATABASE "$databaseName"""")
+            connection.createStatement().use { statement ->
+                statement.execute("""CREATE DATABASE "$databaseName"""")
+                statement.execute("""CREATE DATABASE "$fromScratchDatabaseName"""")
             }
         }
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use {
+            it.bootstrapSupabaseContract()
+        }
+        DriverManager.getConnection(fromScratchJdbcUrl, databaseUser, databasePassword).use {
             it.bootstrapSupabaseContract()
         }
     }
@@ -68,19 +74,51 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         if (!enabled || keepDatabase) return@afterSpec
 
         DriverManager.getConnection(adminJdbcUrl, databaseUser, databasePassword).use { connection ->
-            connection.prepareStatement(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = ? AND pid <> pg_backend_pid()
-                """.trimIndent()
-            ).use {
-                it.setString(1, databaseName)
-                it.execute()
+            for (name in listOf(databaseName, fromScratchDatabaseName)) {
+                connection.prepareStatement(
+                    """
+                    SELECT pg_terminate_backend(pid)
+                    FROM pg_stat_activity
+                    WHERE datname = ? AND pid <> pg_backend_pid()
+                    """.trimIndent()
+                ).use {
+                    it.setString(1, name)
+                    it.execute()
+                }
+                connection.createStatement().use {
+                    it.execute("""DROP DATABASE IF EXISTS "$name"""")
+                }
             }
-            connection.createStatement().use {
-                it.execute("""DROP DATABASE IF EXISTS "$databaseName"""")
-            }
+        }
+    }
+
+    test("migrates a fresh schema through the latest migration") {
+        if (!enabled) return@test
+
+        val flyway = Flyway.configure()
+            .dataSource(fromScratchJdbcUrl, databaseUser, databasePassword)
+            .locations("filesystem:$migrationDirectory")
+            .outOfOrder(false)
+            .load()
+        val expectedMigrations = migrationDirectory.toFile()
+            .listFiles()
+            ?.count { it.isFile && it.name.endsWith(".sql") }
+            ?: error("Could not enumerate migrations in $migrationDirectory")
+
+        val result = flyway.migrate()
+        result.migrationsExecuted shouldBe expectedMigrations
+        result.targetSchemaVersion shouldBe finalUpgradeVersion
+
+        DriverManager.getConnection(fromScratchJdbcUrl, databaseUser, databasePassword).use { connection ->
+            connection.scalar(
+                "SELECT has_table_privilege('anon', 'public.flyway_schema_history', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT has_table_privilege('authenticated', 'public.flyway_schema_history', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT obj_description('public.flyway_schema_history'::regclass)"
+            ) shouldContain "totally_hidden"
         }
     }
 
@@ -108,10 +146,23 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             .outOfOrder(false)
             .load()
             .migrate()
-        upgradeResult.migrationsExecuted shouldBe 4
+        // The four subtree/node migrations, Flyway-history security, access-request
+        // group visibility, legacy creator repair, schema-backed integrity/RLS
+        // hardening, the parent UPDATE RLS policy, and group ownership actions
+        // apply after the production baseline.
+        upgradeResult.migrationsExecuted shouldBe 10
         upgradeResult.targetSchemaVersion shouldBe finalUpgradeVersion
 
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
+            connection.scalar(
+                "SELECT has_table_privilege('anon', 'public.flyway_schema_history', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT has_table_privilege('authenticated', 'public.flyway_schema_history', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT obj_description('public.flyway_schema_history'::regclass)"
+            ) shouldContain "totally_hidden"
             connection.columnType("persons", "_uuid_id") shouldBe "uuid"
             connection.columnType("persons", "id") shouldBe "text"
             connection.columnType("sync_jobs", "_uuid_id") shouldBe "uuid"
@@ -150,6 +201,9 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             connection.scalar(
                 "SELECT id FROM public.external_groups WHERE _uuid_id = '${seed.externalGroupId}'"
             ) shouldBe globalId("ExternalGroup", seed.externalGroupId)
+            connection.scalar(
+                "SELECT created_by::text FROM public.groups WHERE _uuid_id = '${seed.groupId}'"
+            ) shouldBe seed.userId.toString()
             connection.scalar(
                 "SELECT id FROM public.access_requests WHERE _uuid_id = '${seed.accessRequestId}'"
             ) shouldBe globalId("AccessRequest", seed.accessRequestId)
@@ -231,6 +285,12 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
                 )::text
                 """.trimIndent()
             ) shouldBe "true"
+
+            // The checks above intentionally run with a simulated JWT. Clear it
+            // before exercising a direct JDBC/bootstrap write.
+            connection.createStatement().use {
+                it.execute("SELECT set_config('request.jwt.claims', '', false)")
+            }
 
             val postUpgradeUserId = UUID.fromString("00000000-0000-0000-0000-000000000003")
             val postUpgradeGroupId = UUID.fromString("10000000-0000-0000-0000-000000000002")
@@ -385,6 +445,29 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             response["data"]["tenantAssetPolicyCollection"]["edges"]
                 .map { it["node"]["id"].asText() } shouldContainElement
                 globalId("TenantAssetPolicy", seed.tenantAssetPolicyId)
+
+            // Group-owned rows are removed by schema-backed FK actions in the
+            // same transaction as the parent DELETE. Import history survives,
+            // with its nullable result reference cleared.
+            connection.createStatement().use { statement ->
+                statement.execute("DELETE FROM public.groups WHERE _uuid_id = '${seed.groupId}'")
+            }
+            connection.scalar(
+                "SELECT count(*)::text FROM public.group_members WHERE group_id = '${seed.groupId}'"
+            ) shouldBe "0"
+            connection.scalar(
+                "SELECT count(*)::text FROM public.access_requests WHERE group_id = '${seed.groupId}'"
+            ) shouldBe "0"
+            connection.scalar(
+                "SELECT count(*)::text FROM public.external_group_accesses WHERE group_id = '${seed.groupId}'"
+            ) shouldBe "0"
+            connection.scalar(
+                "SELECT count(*)::text FROM public.tenant_asset_policies WHERE group_id = '${seed.groupId}'"
+            ) shouldBe "0"
+            connection.scalar(
+                "SELECT CASE WHEN result_group_id IS NULL THEN 'true' ELSE 'false' END " +
+                    "FROM public.import_requests WHERE _uuid_id = '${seed.importRequestId}'"
+            ) shouldBe "true"
         }
     }
 })
@@ -498,8 +581,33 @@ private fun Connection.seedProductionData(): ProductionSeed {
         )
         statement.execute(
             """
+            -- The historical schema declared this column NOT NULL even though
+            -- the old creator FK used ON DELETE SET NULL. Drop the constraint
+            -- only in this fixture so the upgrade test can reproduce the
+            -- legacy row that the repair migration must handle.
+            ALTER TABLE public.groups ALTER COLUMN created_by DROP NOT NULL
+            """.trimIndent()
+        )
+        statement.execute(
+            """
             INSERT INTO public.groups (_uuid_id, name, description, created_by)
             VALUES ('$groupId', 'Production group', 'Seeded before schema conversion', '$adminId')
+            """.trimIndent()
+        )
+        statement.execute(
+            """
+            UPDATE public.groups
+            SET created_by = NULL
+            WHERE _uuid_id = '$groupId'
+            """.trimIndent()
+        )
+        statement.execute(
+            """
+            DELETE FROM public.group_members membership
+            USING public.persons person
+            WHERE membership.group_id = '$groupId'
+              AND membership.person_id = person.id
+              AND person.auth_user_id = '$adminId'
             """.trimIndent()
         )
         statement.execute(

@@ -93,11 +93,7 @@ dependencies {
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
     implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
-    testImplementation("dev.viaduct:schema-model-core:0.1.0-SNAPSHOT")
-    testImplementation("dev.viaduct:hibernate-codegen:0.1.0-SNAPSHOT")
-    testImplementation(
-        "dev.viaduct:liquibase-hibernate-integration:0.1.0-SNAPSHOT"
-    )
+    testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
 }
 
 viaductPersistence {
@@ -219,6 +215,15 @@ val e2eTest by tasks.registering(Test::class) {
     environment("E2E_API_URL", System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql")
 }
 
+val installPlaywrightBrowsers by tasks.registering(JavaExec::class) {
+    description = "Install the Chromium browser used by the Playwright E2E tests"
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.microsoft.playwright.CLI")
+    args("install", "chromium")
+}
+
 tasks.withType<JavaExec> {
     jvmArgs = listOf(
         "--add-opens", "java.base/java.lang=ALL-UNNAMED"
@@ -278,49 +283,46 @@ tasks.named("processTestResources") {
 }
 
 val buildSchemaGenerationTestEffectiveModel =
-    tasks.register<BuildEffectiveHibernateModelTask>("buildSchemaGenerationTestEffectiveModel") {
-        dependsOn("testClasses")
-        semanticModelFile.set(
-            layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/" +
-                    "viaduct-persistence-model.tsv"
-            )
-        )
-        mappingFile.set(
+    tasks.register<BuildEffectiveHibernateModelTask>("buildSchemaGenerationTestEffectiveModel")
+        .also { provider ->
+            val task = provider.get()
+                task.dependsOn("testClasses")
+                task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+                task.includedTypeNames.set(emptyList())
+                task.unidirectionalTargetForeignKeyFields.set(listOf("Group.members"))
+                task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"
             )
-        )
-        modelClasspath.from(sourceSets["test"].runtimeClasspath)
-        packageName.set("com.example.schema.fixture")
-        outputDirectory.set(
+                )
+                task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
+                task.packageName.set("com.example.schema.fixture")
+                task.outputDirectory.set(
             layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
-        )
-    }
+                )
+        }
 
 val buildCustomizedSchemaGenerationTestEffectiveModel =
     tasks.register<BuildEffectiveHibernateModelTask>(
         "buildCustomizedSchemaGenerationTestEffectiveModel"
-    ) {
-        dependsOn("testClasses")
-        semanticModelFile.set(
-            layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/" +
-                    "viaduct-persistence-model.tsv"
-            )
-        )
-        mappingFile.set(
+    ).also { provider ->
+        val task = provider.get()
+            task.dependsOn("testClasses")
+            task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+            task.includedTypeNames.set(emptyList())
+            task.unidirectionalTargetForeignKeyFields.set(listOf("Group.members"))
+            task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"
             )
-        )
-        modelClasspath.from(sourceSets["test"].runtimeClasspath)
-        packageName.set("com.example.schema.fixture")
-        physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
-        metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
-        outputDirectory.set(
+            )
+            task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
+            task.packageName.set("com.example.schema.fixture")
+            task.physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
+            task.metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
+            task.outputDirectory.set(
             layout.buildDirectory.dir("generated/schema-generation-test-customized-model")
-        )
+            )
     }
 
 tasks.register<Test>("hibernateSchemaModelTest") {

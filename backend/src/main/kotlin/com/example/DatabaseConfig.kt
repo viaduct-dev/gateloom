@@ -22,16 +22,50 @@ class DatabaseConfig {
     val dataSource: DataSource by lazy { buildDataSource() }
 
     fun migrate() {
-        val result = Flyway.configure()
+        val migrationState = dataSource.connection.use { connection ->
+            connection.prepareStatement(
+                """
+                SELECT
+                    to_regclass('public.flyway_schema_history') IS NOT NULL,
+                    to_regclass('public.groups') IS NOT NULL
+                """.trimIndent()
+            ).use { statement ->
+                statement.executeQuery().use { resultSet ->
+                    check(resultSet.next()) { "Could not inspect database migration state" }
+                    MigrationState(
+                        hasFlywayHistory = resultSet.getBoolean(1),
+                        hasApplicationSchema = resultSet.getBoolean(2),
+                    )
+                }
+            }
+        }
+
+        val flywayConfiguration = Flyway.configure()
             .dataSource(dataSource)
             // Migrations are bundled in the JAR under migrations/
             .locations("classpath:migrations")
-            // On a pre-existing database (no flyway_schema_history table), baseline at the
-            // last-known migration so Flyway skips all existing migrations and only runs new ones.
-            // Once flyway_schema_history exists this setting is ignored.
-            .baselineOnMigrate(true)
-            .baselineVersion("20260730000000")
-            .load()
+            // The legacy creator repair is deliberately ordered before the
+            // NOT NULL hardening migration. Existing databases that already
+            // recorded the hardening migration must be able to apply that
+            // repair afterward without editing migration history.
+            .outOfOrder(true)
+            .apply {
+                if (shouldBaselineExistingSchema(
+                        migrationState.hasFlywayHistory,
+                        migrationState.hasApplicationSchema,
+                    )
+                ) {
+                    logger.warn(
+                        "Existing application schema has no Flyway history; baselining at 20260730000000"
+                    )
+                    baselineOnMigrate(true)
+                    baselineVersion("20260730000000")
+                } else {
+                    baselineOnMigrate(false)
+                }
+            }
+
+        val result = flywayConfiguration.load()
             .migrate()
         logger.info("Flyway: applied ${result.migrationsExecuted} migration(s)")
     }
@@ -55,6 +89,11 @@ class DatabaseConfig {
     }
 
     data class ConnectionInfo(val jdbcUrl: String, val user: String?, val password: String?)
+
+    internal data class MigrationState(
+        val hasFlywayHistory: Boolean,
+        val hasApplicationSchema: Boolean,
+    )
 
     private fun parseConnectionInfo(): ConnectionInfo {
         val databaseUrl = System.getenv("DATABASE_URL")
@@ -81,6 +120,11 @@ class DatabaseConfig {
     }
 
     companion object {
+        internal fun shouldBaselineExistingSchema(
+            hasFlywayHistory: Boolean,
+            hasApplicationSchema: Boolean,
+        ): Boolean = !hasFlywayHistory && hasApplicationSchema
+
         /**
          * Parse a postgres:// or postgresql:// URI into JDBC URL + separate credentials.
          * Handles Supabase pooler URLs where the username contains dots

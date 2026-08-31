@@ -13,6 +13,7 @@ class DeleteUserResolver(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
+            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             userService.deleteUser(ctx.authenticatedClient, input.userId)
         } catch (e: Exception) {

@@ -16,6 +16,8 @@ import viaduct.api.select.SelectionSet
 class PersonsQueryResolver(
     private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.Persons() {
+    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+
     override suspend fun resolve(ctx: Context): PersonCollection {
         require(ctx.isAdmin) { "Admin required" }
         if (!ctx.selections().contains(PersonCollection.Fields.nodes) &&
@@ -34,14 +36,23 @@ class PersonsQueryResolver(
             before = ctx.arguments.before,
         )
         val ids = page.edges.map { it.uuidId }
-        val peopleForNodes = hydratePeople(ctx, ids, nodeSelections(ctx))
-        val peopleForEdges = hydratePeople(ctx, ids, edgeNodeSelections(ctx))
+        val people =
+            nodeHydrator.hydrate(
+                listOf(
+                    NodeHydrationRequest(
+                        context = ctx,
+                        ids = ids,
+                        selections = listOf(nodeSelections(ctx), edgeNodeSelections(ctx)),
+                    ),
+                ),
+                collectionField = "personCollection",
+            )
         val nodes = page.edges.map { edge ->
-            peopleForNodes[edge.uuidId] ?: ctx.personRef(edge.uuidId)
+            people[edge.uuidId] ?: ctx.personRef(edge.uuidId)
         }
         val edges = page.edges.map { edge ->
             PersonEdge.Builder(ctx)
-                .node(peopleForEdges[edge.uuidId] ?: ctx.personRef(edge.uuidId))
+                .node(people[edge.uuidId] ?: ctx.personRef(edge.uuidId))
                 .cursor(edge.cursor)
                 .build()
         }
@@ -56,21 +67,6 @@ class PersonsQueryResolver(
             .edges(edges)
             .pageInfo(pageInfo)
             .build()
-    }
-
-    private suspend fun hydratePeople(
-        ctx: Context,
-        ids: List<String>,
-        selections: SelectionSet<Person>?,
-    ): Map<String, Person> {
-        if (ids.isEmpty() || selections == null || selections.isEmpty()) return emptyMap()
-        return subtreeClient.fetchByUuids(
-            ctx = ctx,
-            collectionField = "personCollection",
-            ids = ids,
-            ownedSelections = selections,
-            requestedSelections = selections,
-        )
     }
 
     private fun nodeSelections(ctx: Context): SelectionSet<Person>? =

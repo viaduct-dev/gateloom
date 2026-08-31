@@ -324,7 +324,7 @@ class SubtreeClientIntegrationTest : FunSpec({
         forwarded["variables"]["before"].asText() shouldBe "cursor-3"
     }
 
-    test("hydrates all group nodes with one batch subtree request") {
+    test("hydrates all group nodes through one native batch subtree request") {
         val secondUuid = "00000000-0000-0000-0000-000000000002"
         val secondId = java.util.Base64.getEncoder()
             .encodeToString("Group:$secondUuid".toByteArray())
@@ -362,6 +362,29 @@ class SubtreeClientIntegrationTest : FunSpec({
         requests shouldHaveSize 2
         requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
         requests.count { it.bodyAsString.contains("uuidId: {eq:") } shouldBe 0
+    }
+
+    test("hydrates nodes and edges.node together with one merged subtree request") {
+        stubSubtreeUpstream()
+        subtreeUpstream.resetRequests()
+
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ groups { nodes { id name } edges { node { id description } cursor } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"] shouldBe null
+            body["data"]["groups"]["nodes"][0]["name"].asText() shouldBe "Test"
+            body["data"]["groups"]["edges"][0]["node"]["description"].asText() shouldBe
+                "Description"
+        }
+
+        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
     }
 
     // ── Empty projection handling ────────────────────────────────────────────────
@@ -543,9 +566,41 @@ class SubtreeClientIntegrationTest : FunSpec({
         }
     }
 
+    test("real pg graphql connection response preserves edges, cursors, and nested pages") {
+        withRealPgGraphqlApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """
+                    {"query":"{ myGroups(first: 1) { nodes { id name } edges { cursor node { id name members(first: 1) { edges { cursor node { person { id displayName } } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } } } pageInfo { hasNextPage hasPreviousPage startCursor endCursor } } }"}
+                    """.trimIndent()
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"]?.let { error(body.toPrettyString()) }
+
+            val groups = body["data"]["myGroups"]
+            groups["edges"].size() shouldBe 1
+            groups["nodes"].size() shouldBe 1
+            groups["edges"][0]["cursor"].asText() shouldNotBe ""
+            groups["edges"][0]["node"]["id"].asText() shouldNotBe ""
+            groups["nodes"][0]["id"].asText() shouldBe groups["edges"][0]["node"]["id"].asText()
+            (groups["pageInfo"]["endCursor"].isTextual || groups["pageInfo"]["endCursor"].isNull) shouldBe true
+
+            val members = groups["edges"][0]["node"]["members"]
+            members["edges"].isArray shouldBe true
+            members["pageInfo"]["hasNextPage"].isBoolean shouldBe true
+            if (members["edges"].size() > 0) {
+                members["edges"][0]["cursor"].asText() shouldNotBe ""
+                members["edges"][0]["node"]["person"]["id"].asText() shouldNotBe ""
+            }
+        }
+    }
+
     // ── groupById variable forwarding ───────────────────────────────────────────
 
-    test("groupById forwards uuid as a dollar-id variable, not inline") {
+    test("groupById forwards uuid in a dollar-ids batch variable, not inline") {
         // GroupQueryResolver checks the group exists in Postgres before consulting the
         // subtree, so a real row is required — a fabricated UUID would short-circuit
         // before the subtree upstream is ever called.
@@ -564,7 +619,7 @@ class SubtreeClientIntegrationTest : FunSpec({
 
         // pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection
         // query filtered by uuidId, wrapped in the same edges/node shape as a list query.
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[{"node":{"id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
+        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$testGroupUuid","id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
         subtreeUpstream.resetRequests()
 
         testWithApp {
@@ -581,10 +636,10 @@ class SubtreeClientIntegrationTest : FunSpec({
         val query = forwarded["query"].asText()
         val variables = forwarded["variables"]
 
-        // The UUID must travel as a variable, not be inlined into the query string
-        query shouldContain "\$id"
+        // The UUID must travel as a batch variable, not be inlined into the query string
+        query shouldContain "\$ids"
         query shouldContain "groupCollection"
-        variables["id"].asText() shouldBe testGroupUuid
+        variables["ids"][0].asText() shouldBe testGroupUuid
     }
 
     // ── Error propagation ───────────────────────────────────────────────────────

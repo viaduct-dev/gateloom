@@ -64,7 +64,6 @@ class RequestGroupAccessResolver(
 
 internal fun availablePermissionsFor(groupType: String): List<String> = when (groupType) {
     "GITHUB_TEAM" -> listOf("MEMBER", "MAINTAINER")
-    "GITHUB_ORG" -> listOf("MEMBER")
     "ASANA_PROJECT" -> listOf("COMMENTER", "EDITOR", "MANAGER")
-    else -> listOf("MEMBER")
+    else -> emptyList()
 }

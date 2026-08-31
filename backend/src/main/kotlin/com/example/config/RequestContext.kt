@@ -27,4 +27,7 @@ data class RequestContext(
      * access via ctx.currentPerson() and reused for the lifetime of the request.
      */
     var cachedCurrentPerson: PersonEntity? = null,
+
+    /** Cached database-visible groups shared by all type-level Group checks. */
+    var cachedVisibleGroupIds: Set<String>? = null,
 )

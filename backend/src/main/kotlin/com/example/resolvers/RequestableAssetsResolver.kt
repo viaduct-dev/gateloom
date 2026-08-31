@@ -12,8 +12,9 @@ class RequestableAssetsResolver : QueryResolvers.RequestableAssets() {
 
         val groups = ctx.authenticatedClient.getRequestableExternalGroups(tenantName, query)
 
-        return groups.map { group ->
+        return groups.mapNotNull { group ->
             val available = availablePermissionsFor(group.group_type)
+            if (available.isEmpty()) return@mapNotNull null
             RequestableAsset.Builder(ctx)
                 .id(group.id)
                 .tenantName(group.tenant_name)

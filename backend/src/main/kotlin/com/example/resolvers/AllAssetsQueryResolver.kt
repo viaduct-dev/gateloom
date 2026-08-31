@@ -10,6 +10,7 @@ class AllAssetsQueryResolver(
     private val viaAccessService: ViaAccessService
 ) : QueryResolvers.AllAssets() {
     override suspend fun resolve(ctx: Context): List<AdminAssetView> {
+        require(ctx.isAdmin) { "Admin required" }
         val client = ctx.authenticatedClient
         val results = mutableListOf<AdminAssetView>()
 
