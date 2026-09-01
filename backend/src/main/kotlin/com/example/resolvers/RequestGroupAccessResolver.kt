@@ -5,7 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
-import com.example.subtree.accessRequestRef
+import com.example.db.accessRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequestPayload
 

@@ -33,8 +33,8 @@ import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
 
 /**
- * Integration tests for SubtreeClient — verifies the shape of requests forwarded to the
- * pg_graphql subtree upstream (WireMocked) by making real GraphQL requests through the
+ * Integration tests for DbClient — verifies the shape of requests forwarded to the
+ * pg_graphql db upstream (WireMocked) by making real GraphQL requests through the
  * Viaduct stack.
  *
  * Requires a running local Supabase instance (`supabase start`).
@@ -44,9 +44,9 @@ import viaduct.service.ViaductBuilder
  *  - Empty projection handling: a synthetic __typename does not trigger an upstream fetch
  *  - Field selection precision: only the fields present in the client query are forwarded
  *  - groupById variable forwarding: the UUID is passed as a `$id` variable, not inline
- *  - Subtree error propagation: an upstream `errors` response surfaces as a GraphQL error
+ *  - Db error propagation: an upstream `errors` response surfaces as a GraphQL error
  */
-class SubtreeClientIntegrationTest : FunSpec({
+class DbClientIntegrationTest : FunSpec({
     val om = jacksonObjectMapper()
 
     val supabaseUrl = System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321"
@@ -55,7 +55,7 @@ class SubtreeClientIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
-    val subtreeUpstream = WireMockServer(0).also { it.start() }
+    val dbUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
@@ -75,14 +75,14 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey, subtreeUpstream.baseUrl()))
+        modules(appModule(supabaseUrl, supabaseAnonKey, dbUpstream.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     var accessToken: String? = null
     var userId: String? = null
     var bootstrapGroupId: String? = null
     val ts = System.currentTimeMillis()
-    val testEmail = "subtree-client-test-$ts@example.com"
+    val testEmail = "db-client-test-$ts@example.com"
     val testPassword = "TestPassword123!"
     val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
 
@@ -116,7 +116,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
-                setBody("""{"name":"subtree-test-bootstrap-$ts","created_by":"$userId"}""")
+                setBody("""{"name":"db-test-bootstrap-$ts","created_by":"$userId"}""")
             }
             val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
             bootstrapGroupId = java.util.Base64.getEncoder()
@@ -147,20 +147,20 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     afterSpec {
-        subtreeUpstream.stop()
+        dbUpstream.stop()
         adminHttp.close()
     }
 
     val wireGroupUuid = "00000000-0000-0000-0000-000000000001"
 
-    fun stubSubtreeUpstream(
+    fun stubDbUpstream(
         responseBody: String? = null,
         pageResponseBody: String? = null,
     ) {
         val encodedWireGroupId = java.util.Base64.getEncoder()
             .encodeToString("Group:$wireGroupUuid".toByteArray())
-        subtreeUpstream.resetMappings()
-        subtreeUpstream.stubFor(
+        dbUpstream.resetMappings()
+        dbUpstream.stubFor(
             any(urlEqualTo("/"))
                 .atPriority(10)
                 .willReturn(
@@ -169,7 +169,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                         .withBody(pageResponseBody ?: """{"data":{"groupCollection":{"edges":[{"cursor":"cursor-1","node":{"uuidId":"$wireGroupUuid"}}],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"cursor-1","endCursor":"cursor-1"}}}}""")
                 )
         )
-        subtreeUpstream.stubFor(
+        dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
                 .withRequestBody(containing("groupCollection(filter:"))
@@ -229,8 +229,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     // ── Fragment structure ──────────────────────────────────────────────────────
 
     test("forwarded query uses fragment spread syntax") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -240,7 +240,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 2
         val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
         val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
@@ -251,8 +251,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("groups expose pg_graphql cursors and page info") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -269,7 +269,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
         }
 
-        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
         forwarded["variables"]["first"].asInt() shouldBe 1
@@ -277,8 +277,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("myGroups preserves the connection arguments") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -294,7 +294,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
         }
 
-        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
         forwarded["variables"]["first"].asInt() shouldBe 1
@@ -302,8 +302,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("groups forwards backward connection arguments") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -317,20 +317,20 @@ class SubtreeClientIntegrationTest : FunSpec({
             body["errors"] shouldBe null
         }
 
-        val request = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
         forwarded["variables"]["last"].asInt() shouldBe 1
         forwarded["variables"]["before"].asText() shouldBe "cursor-3"
     }
 
-    test("hydrates all group nodes through one native batch subtree request") {
+    test("hydrates all group nodes through one native batch db request") {
         val secondUuid = "00000000-0000-0000-0000-000000000002"
         val secondId = java.util.Base64.getEncoder()
             .encodeToString("Group:$secondUuid".toByteArray())
         val firstId = java.util.Base64.getEncoder()
             .encodeToString("Group:$wireGroupUuid".toByteArray())
-        stubSubtreeUpstream(
+        stubDbUpstream(
             responseBody = """
                 {"data":{"groupCollection":{"edges":[
                   {"node":{"uuidId":"$wireGroupUuid","id":"$firstId","name":"First"}},
@@ -344,7 +344,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"cursor-1","endCursor":"cursor-2"}}}}
             """.trimIndent(),
         )
-        subtreeUpstream.resetRequests()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -358,15 +358,15 @@ class SubtreeClientIntegrationTest : FunSpec({
             body["data"]["groups"]["edges"][1]["node"]["name"].asText() shouldBe "Second"
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 2
         requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
         requests.count { it.bodyAsString.contains("uuidId: {eq:") } shouldBe 0
     }
 
-    test("hydrates nodes and edges.node together with one merged subtree request") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+    test("hydrates nodes and edges.node together with one merged db request") {
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -383,14 +383,14 @@ class SubtreeClientIntegrationTest : FunSpec({
                 "Description"
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
     }
 
     // ── Empty projection handling ────────────────────────────────────────────────
 
-    test("__typename-only owned fragment resolves without fetching the subtree") {
-        subtreeUpstream.resetRequests()
+    test("__typename-only owned fragment resolves without fetching the db") {
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -403,15 +403,15 @@ class SubtreeClientIntegrationTest : FunSpec({
             body["data"]["groups"]["__typename"].asText() shouldBe "GroupCollection"
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 0
     }
 
     // ── Field selection precision ───────────────────────────────────────────────
 
     test("only selected fields are forwarded — extra fields are absent") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -422,7 +422,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 2
         val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
         val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
@@ -432,8 +432,8 @@ class SubtreeClientIntegrationTest : FunSpec({
     }
 
     test("additional selected fields are forwarded") {
-        stubSubtreeUpstream()
-        subtreeUpstream.resetRequests()
+        stubDbUpstream()
+        dbUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -443,14 +443,14 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 2
         val nodeRequest = requests.single { it.bodyAsString.contains("groupCollection(filter:") }
         val query = om.readTree(nodeRequest.bodyAsString)["query"].asText()
         query shouldContain "description"
     }
 
-    test("nested compatibility nodes are hydrated without one subtree request per group") {
+    test("nested compatibility nodes are hydrated without one db request per group") {
         val secondUuid = "00000000-0000-0000-0000-000000000002"
         val memberUuid = "00000000-0000-0000-0000-000000000003"
         val firstId = java.util.Base64.getEncoder()
@@ -460,8 +460,8 @@ class SubtreeClientIntegrationTest : FunSpec({
         val memberId = java.util.Base64.getEncoder()
             .encodeToString("GroupMember:$memberUuid".toByteArray())
 
-        subtreeUpstream.resetMappings()
-        subtreeUpstream.stubFor(
+        dbUpstream.resetMappings()
+        dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
                 .withRequestBody(containing("groupCollection(first:"))
@@ -474,7 +474,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        subtreeUpstream.stubFor(
+        dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
                 .withRequestBody(containing("parentIds"))
@@ -489,7 +489,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        subtreeUpstream.stubFor(
+        dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
                 .withRequestBody(containing("\"ids\""))
@@ -504,7 +504,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        subtreeUpstream.stubFor(
+        dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
                 .withRequestBody(containing("groupMemberCollection"))
@@ -516,7 +516,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        subtreeUpstream.stubFor(
+        dbUpstream.stubFor(
             any(urlEqualTo("/"))
                 .atPriority(10)
                 .willReturn(
@@ -525,7 +525,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        subtreeUpstream.resetRequests()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -541,7 +541,7 @@ class SubtreeClientIntegrationTest : FunSpec({
                 .asText() shouldBe memberId
         }
 
-        val nestedRequests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val nestedRequests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .count { it.bodyAsString.contains("members(first:") }
         nestedRequests shouldBe 1
     }
@@ -560,7 +560,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             val body = om.readTree(response.bodyAsText())
             body["errors"]?.let { error(body.toPrettyString()) }
             val group = body["data"]["group"]
-            group["name"].asText() shouldBe "subtree-test-bootstrap-$ts"
+            group["name"].asText() shouldBe "db-test-bootstrap-$ts"
             group["id"].asText().isNotBlank() shouldBe true
             group["members"]["edges"][0]["node"]["person"]["displayName"] shouldNotBe null
         }
@@ -602,8 +602,8 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     test("groupById forwards uuid in a dollar-ids batch variable, not inline") {
         // GroupQueryResolver checks the group exists in Postgres before consulting the
-        // subtree, so a real row is required — a fabricated UUID would short-circuit
-        // before the subtree upstream is ever called.
+        // db, so a real row is required — a fabricated UUID would short-circuit
+        // before the db upstream is ever called.
         val testGroupUuid = om.readTree(
             runBlocking {
                 adminHttp.post("$supabaseUrl/rest/v1/groups") {
@@ -619,8 +619,8 @@ class SubtreeClientIntegrationTest : FunSpec({
 
         // pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection
         // query filtered by uuidId, wrapped in the same edges/node shape as a list query.
-        stubSubtreeUpstream("""{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$testGroupUuid","id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
-        subtreeUpstream.resetRequests()
+        stubDbUpstream("""{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$testGroupUuid","id":"$encodedId","name":"Test","description":null,"createdBy":"u","status":"ACTIVE","createdAt":"2024-01-01T00:00:00Z","updatedAt":"2024-01-01T00:00:00Z","members":{"edges":[]},"externalAccesses":{"edges":[]}}}]}}}""")
+        dbUpstream.resetRequests()
 
         testWithApp {
             client.post("/graphql") {
@@ -630,7 +630,7 @@ class SubtreeClientIntegrationTest : FunSpec({
             }
         }
 
-        val requests = subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+        val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
         requests shouldHaveSize 1
         val forwarded = om.readTree(requests[0].bodyAsString)
         val query = forwarded["query"].asText()
@@ -644,16 +644,16 @@ class SubtreeClientIntegrationTest : FunSpec({
 
     // ── Error propagation ───────────────────────────────────────────────────────
 
-    test("upstream errors response surfaces as a GraphQL error") { // subtree error propagation
-        subtreeUpstream.resetMappings()
-        subtreeUpstream.stubFor(
+    test("upstream errors response surfaces as a GraphQL error") { // db error propagation
+        dbUpstream.resetMappings()
+        dbUpstream.stubFor(
             any(urlEqualTo("/")).willReturn(
                 aResponse()
                     .withHeader("Content-Type", "application/json")
                     .withBody("""{"errors":[{"message":"relation \"groups\" does not exist"}]}""")
             )
         )
-        subtreeUpstream.resetRequests()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {

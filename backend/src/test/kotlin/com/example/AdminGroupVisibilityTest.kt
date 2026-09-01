@@ -55,7 +55,7 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
     val om = jacksonObjectMapper()
-    val subtreeUpstream = WireMockServer(0).also { it.start() }
+    val dbUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
     val scopes = listOf(
@@ -75,7 +75,7 @@ class AdminGroupVisibilityTest : FunSpec({
 
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey, subtreeUpstream.baseUrl()))
+        modules(appModule(supabaseUrl, supabaseAnonKey, dbUpstream.baseUrl()))
     }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     fun testWithApp(block: suspend ApplicationTestBuilder.() -> Unit) {
@@ -249,19 +249,19 @@ class AdminGroupVisibilityTest : FunSpec({
                 }}}}
                 """.trimIndent()
 
-            subtreeUpstream.stubFor(
+            dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(10)
                     .withHeader("Authorization", equalTo("Bearer $memberToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(outsiderGroupId)))
             )
-            subtreeUpstream.stubFor(
+            dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(10)
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(adminGroupId, outsiderGroupId)))
             )
-            subtreeUpstream.stubFor(
+            dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(1)
                     .withRequestBody(containing("groupCollection(filter:"))
@@ -275,7 +275,7 @@ class AdminGroupVisibilityTest : FunSpec({
                             )
                     )
             )
-            subtreeUpstream.stubFor(
+            dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(1)
                     .withRequestBody(containing("groupMemberCollection"))
@@ -284,7 +284,7 @@ class AdminGroupVisibilityTest : FunSpec({
                             .withBody(groupMemberBatchResponse())
                     )
             )
-            subtreeUpstream.stubFor(
+            dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(1)
                     .withRequestBody(containing("externalGroupAccessCollection"))
@@ -297,7 +297,7 @@ class AdminGroupVisibilityTest : FunSpec({
     }
 
     afterSpec {
-        subtreeUpstream.stop()
+        dbUpstream.stop()
     }
 
     test("admin can query all groups including ones they are not a member of") {
@@ -412,7 +412,7 @@ class AdminGroupVisibilityTest : FunSpec({
         }
 
         val encodedGroupId = java.util.Base64.getEncoder().encodeToString("Group:$nonMemberGroupId".toByteArray())
-        subtreeUpstream.resetRequests()
+        dbUpstream.resetRequests()
 
         testWithApp {
             val response = client.post("/graphql") {
@@ -434,8 +434,8 @@ class AdminGroupVisibilityTest : FunSpec({
             payload["userErrors"][0]["message"].asText() shouldContain "Group not found"
             // No group data leaked back to the caller.
             payload["groupAccessResult"].isNull shouldBe true
-            // The resolver never got far enough to call the subtree upstream.
-            subtreeUpstream.findAll(postRequestedFor(urlEqualTo("/"))) shouldHaveSize 0
+            // The resolver never got far enough to call the db upstream.
+            dbUpstream.findAll(postRequestedFor(urlEqualTo("/"))) shouldHaveSize 0
         }
     }
 })

@@ -3,7 +3,7 @@ package com.example.resolvers
 import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
-import com.example.subtree.onboardingRequestRef
+import com.example.db.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequestPayload
 

@@ -4,7 +4,7 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.ViaAccessService
-import com.example.subtree.syncJobRef
+import com.example.db.syncJobRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.SyncJob
 

@@ -5,7 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
-import com.example.subtree.externalIdentityRef
+import com.example.db.externalIdentityRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ExternalIdentityPayload
 

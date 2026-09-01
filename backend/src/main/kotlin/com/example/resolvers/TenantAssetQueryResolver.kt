@@ -2,7 +2,7 @@ package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.ViaAccessService
-import com.example.subtree.tenantAssetRef
+import com.example.db.tenantAssetRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.TenantAsset
 

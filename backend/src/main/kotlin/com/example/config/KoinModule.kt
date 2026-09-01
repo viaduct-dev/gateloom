@@ -18,8 +18,8 @@ import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
-import dev.viaduct.persistence.runtime.SubtreeClient
-import dev.viaduct.persistence.runtime.SubtreeRequestHeaders
+import dev.viaduct.persistence.runtime.db.DbClient
+import dev.viaduct.persistence.runtime.db.DbRequestHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -34,11 +34,11 @@ import org.koin.dsl.module
  * can survive CRaC checkpoint/restore independently of the server.
  * Request-scoped context creation is handled directly by the auth plugin.
  */
-fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = null) = module {
+fun appModule(supabaseUrl: String, supabaseKey: String, dbUrl: String? = null) = module {
     // @subtree types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
     // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
-    // a separately-hosted service. subtreeUrl is only overridden by tests (WireMock).
-    val resolvedSubtreeUrl = subtreeUrl ?: "$supabaseUrl/graphql/v1"
+    // a separately-hosted service. dbUrl is only overridden by tests (WireMock).
+    val resolvedDbUrl = dbUrl ?: "$supabaseUrl/graphql/v1"
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -65,10 +65,10 @@ fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = nu
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
     single {
-        SubtreeClient(
+        DbClient(
             httpClient = get(),
-            endpoint = resolvedSubtreeUrl,
-            requestHeaders = SubtreeRequestHeaders { ctx ->
+            endpoint = resolvedDbUrl,
+            requestHeaders = DbRequestHeaders { ctx ->
                 mapOf(
                     "Authorization" to "Bearer ${ctx.graphQLContext.accessToken}",
                     "apikey" to supabaseKey,

@@ -3,7 +3,7 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.personRef
+import com.example.db.personRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.Person
 

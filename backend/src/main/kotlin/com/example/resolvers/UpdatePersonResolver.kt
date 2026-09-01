@@ -2,7 +2,7 @@ package com.example.resolvers
 
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
-import com.example.subtree.personRef
+import com.example.db.personRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.PersonPayload
 

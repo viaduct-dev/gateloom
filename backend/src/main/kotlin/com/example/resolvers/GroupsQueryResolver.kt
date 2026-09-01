@@ -3,8 +3,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.groupRef
-import dev.viaduct.persistence.runtime.SubtreeClient
+import com.example.db.groupRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.grts.Group
 import viaduct.api.grts.GroupCollection
 import viaduct.api.grts.GroupEdge
@@ -14,9 +14,9 @@ import viaduct.api.select.SelectionSet
 
 @Resolver
 class GroupsQueryResolver(
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) : QueryResolvers.Groups() {
-    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
     override suspend fun resolve(ctx: Context): GroupCollection {
         if (!ctx.selections().contains(GroupCollection.Fields.nodes) &&
@@ -25,7 +25,7 @@ class GroupsQueryResolver(
         ) {
             return GroupCollection.Builder(ctx).nodes(emptyList()).build()
         }
-        val page = subtreeClient.fetchUuidConnection(
+        val page = dbClient.fetchUuidConnection(
             ctx = ctx,
             collectionField = "groupCollection",
             first = ctx.arguments.first,

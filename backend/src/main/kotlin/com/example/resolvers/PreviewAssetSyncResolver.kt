@@ -6,7 +6,7 @@ import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
 import com.example.sync.GitHubSyncExecutor
-import com.example.subtree.syncJobRef
+import com.example.db.syncJobRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

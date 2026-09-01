@@ -2,14 +2,14 @@
 
 package com.example.resolvers
 
-import dev.viaduct.persistence.runtime.SubtreeClient
-import dev.viaduct.persistence.runtime.UuidConnectionPage
-import dev.viaduct.persistence.runtime.UuidConnectionPageInfo
+import dev.viaduct.persistence.runtime.connection.UuidConnectionPage
+import dev.viaduct.persistence.runtime.connection.UuidConnectionPageInfo
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.context.ExecutionContext
 import viaduct.api.grts.PageInfo
 
 internal class NestedConnectionPageLoader(
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) {
     suspend fun load(
         requests: List<NestedConnectionRequest>,
@@ -19,7 +19,7 @@ internal class NestedConnectionPageLoader(
             .distinct()
             .groupBy(NestedConnectionRequest::pagination)
             .flatMap { (pagination, entries) ->
-                subtreeClient.fetchNestedUuidConnections(
+                dbClient.fetchNestedUuidConnections(
                     ctx = entries.first().context,
                     parentCollectionField = "groupCollection",
                     parentIds = entries.map(NestedConnectionRequest::parentId),

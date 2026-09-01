@@ -3,11 +3,11 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.GroupResolvers
-import com.example.subtree.externalGroupAccessRef
-import com.example.subtree.groupMemberRef
-import dev.viaduct.persistence.runtime.SubtreeClient
-import dev.viaduct.persistence.runtime.UuidConnectionEdge
-import dev.viaduct.persistence.runtime.UuidConnectionPage
+import com.example.db.externalGroupAccessRef
+import com.example.db.groupMemberRef
+import dev.viaduct.persistence.runtime.connection.UuidConnectionEdge
+import dev.viaduct.persistence.runtime.connection.UuidConnectionPage
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.FieldValue
 import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.grts.ExternalGroupAccess
@@ -22,10 +22,10 @@ import viaduct.api.types.Query
 
 @Resolver(objectValueFragment = "fragment _ on Group { id }")
 class GroupMembersConnectionResolver(
-    subtreeClient: SubtreeClient,
+    dbClient: DbClient,
 ) : GroupResolvers.Members() {
-    private val pageLoader = NestedConnectionPageLoader(subtreeClient)
-    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+    private val pageLoader = NestedConnectionPageLoader(dbClient)
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
     override suspend fun batchResolve(contexts: List<Context>): List<FieldValue<GroupMemberCollection>> {
         val requests = buildList { contexts.forEach { add(resolvedRequest(it)) } }
@@ -109,10 +109,10 @@ class GroupMembersConnectionResolver(
 
 @Resolver(objectValueFragment = "fragment _ on Group { id }")
 class GroupExternalAccessesConnectionResolver(
-    subtreeClient: SubtreeClient,
+    dbClient: DbClient,
 ) : GroupResolvers.ExternalAccesses() {
-    private val pageLoader = NestedConnectionPageLoader(subtreeClient)
-    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+    private val pageLoader = NestedConnectionPageLoader(dbClient)
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
     override suspend fun batchResolve(
         contexts: List<Context>,

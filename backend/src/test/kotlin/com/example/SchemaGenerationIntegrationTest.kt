@@ -179,7 +179,7 @@ class SchemaGenerationIntegrationTest : FunSpec({
         }
     }
 
-    test("translates a Viaduct subtree through pg graphql and restores its response shape") {
+    test("translates a Viaduct db through pg graphql and restores its response shape") {
         val translatedFragment = PgGraphqlTranslation.translateSelectionDocument(
             """
             fragment Main on GroupCollection {
