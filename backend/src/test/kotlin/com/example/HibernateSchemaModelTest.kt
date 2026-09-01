@@ -227,6 +227,7 @@ class HibernateSchemaModelTest : FunSpec({
         val persistentTypes = discoverPersistentTypeNames(schemaFiles)
         persistentTypes shouldBe setOf(
             "AccessRequest",
+            "DiscordServerRoleGroup",
             "ExternalGroup",
             "ExternalGroupAccess",
             "ExternalIdentity",
@@ -258,6 +259,8 @@ class HibernateSchemaModelTest : FunSpec({
         relationships shouldBe setOf(
             "AccessRequest.externalGroup",
             "AccessRequest.group",
+            "DiscordServerRoleGroup.externalGroup",
+            "DiscordServerRoleGroup.server",
             "ExternalGroupAccess.externalGroup",
             "ExternalGroupAccess.group",
             "ExternalIdentity.person",

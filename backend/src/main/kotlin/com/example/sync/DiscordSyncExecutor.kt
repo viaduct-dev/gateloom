@@ -85,7 +85,7 @@ class DiscordSyncExecutor(
                     // so that both the assignment and revocation loops use a consistent key.
                     val expectedRoles = mutableMapOf<String, MutableSet<String>>()
                     for ((_, roleGroup) in serverRoles) {
-                        val memberships = client.getDiscordServerRoleMembershipsByGroup(roleGroup.id)
+                        val memberships = client.getDiscordServerRoleMembershipsByGroup(roleGroup.external_group_id)
                         log.info("Discord RECONCILE job ${job.id}: role ${roleGroup.role_id} (${roleGroup.role_name}) has ${memberships.size} membership(s)")
                         for (membership in memberships) {
                             val members = client.getGroupMembersForGroups(listOf(membership.group_id))
@@ -149,7 +149,7 @@ class DiscordSyncExecutor(
                     client.updateSyncJob(job.id, "SUCCEEDED", planSummary = summary, attemptCount = newAttempt)
                     client.updateDiscordMembershipSyncStatus(job.external_group_id, "HEALTHY")
                     for ((_, roleGroup) in serverRoles) {
-                        client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "HEALTHY")
+                        client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.external_group_id, "HEALTHY")
                     }
                 }
             }
@@ -160,14 +160,14 @@ class DiscordSyncExecutor(
                 client.updateSyncJob(job.id, "EXHAUSTED", lastError = e.message?.take(2000), attemptCount = newAttempt)
                 client.updateDiscordMembershipSyncStatus(job.external_group_id, "FAILED")
                 for ((_, roleGroup) in serverRolesForError) {
-                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "FAILED")
+                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.external_group_id, "FAILED")
                 }
             } else {
                 val retryAt = Instant.now().plus((newAttempt * 5).toLong(), ChronoUnit.MINUTES).toString()
                 client.updateSyncJob(job.id, "FAILED", lastError = e.message?.take(2000), attemptCount = newAttempt, nextRetryAt = retryAt)
                 client.updateDiscordMembershipSyncStatus(job.external_group_id, "DEGRADED")
                 for ((_, roleGroup) in serverRolesForError) {
-                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.id, "DEGRADED")
+                    client.updateDiscordServerRoleMembershipSyncStatus(roleGroup.external_group_id, "DEGRADED")
                 }
             }
         }
