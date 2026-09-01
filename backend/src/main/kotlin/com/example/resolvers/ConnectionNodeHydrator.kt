@@ -2,7 +2,7 @@
 
 package com.example.resolvers
 
-import dev.viaduct.persistence.runtime.SubtreeClient
+import dev.viaduct.persistence.runtime.db.DbClient
 import graphql.language.AstPrinter
 import graphql.language.Definition
 import graphql.language.Document
@@ -18,7 +18,7 @@ import viaduct.api.types.Query
 
 /** Hydrates connection nodes once, even when both nodes and edges.node are selected. */
 internal class ConnectionNodeHydrator(
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) {
     suspend fun <T> hydrate(
         requests: List<NodeHydrationRequest<T>>,
@@ -39,7 +39,7 @@ internal class ConnectionNodeHydrator(
             .forEach { group ->
                 val first = group.first()
                 val selections = requireNotNull(first.selections.single())
-                hydrated += subtreeClient.fetchByUuids(
+                hydrated += dbClient.fetchByUuids(
                     ctx = first.context,
                     collectionField = collectionField,
                     ids = group.flatMap(NodeHydrationRequest<T>::ids).distinct(),

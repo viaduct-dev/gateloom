@@ -5,7 +5,7 @@ import com.example.buildUserError
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
-import com.example.subtree.onboardingRequestRef
+import com.example.db.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequestPayload
 

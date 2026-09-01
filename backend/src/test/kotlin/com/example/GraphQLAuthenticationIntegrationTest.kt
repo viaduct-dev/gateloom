@@ -368,7 +368,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
     }
 
-    test("subtree query forwards exactly the requested fields") {
+    test("db query forwards exactly the requested fields") {
         accessToken shouldNotBe null
         postGraphile.resetRequests()
 
@@ -388,7 +388,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         // The forwarded query must contain exactly the fields selected — no more, no less.
         body shouldContain "id"
         body shouldContain "name"
-        // description was not selected, so it must not appear in the subtree query
+        // description was not selected, so it must not appear in the db query
         body.shouldNotContain("description")
     }
 

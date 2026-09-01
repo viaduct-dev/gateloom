@@ -1,4 +1,4 @@
-package com.example.subtree
+package com.example.db
 
 import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.grts.AccessRequest

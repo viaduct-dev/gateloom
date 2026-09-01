@@ -3,8 +3,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.personRef
-import dev.viaduct.persistence.runtime.SubtreeClient
+import com.example.db.personRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.PageInfo
 import viaduct.api.grts.Person
@@ -14,9 +14,9 @@ import viaduct.api.select.SelectionSet
 
 @Resolver
 class PersonsQueryResolver(
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) : QueryResolvers.Persons() {
-    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
     override suspend fun resolve(ctx: Context): PersonCollection {
         require(ctx.isAdmin) { "Admin required" }
@@ -27,7 +27,7 @@ class PersonsQueryResolver(
             return PersonCollection.Builder(ctx).nodes(emptyList()).build()
         }
 
-        val page = subtreeClient.fetchUuidConnection(
+        val page = dbClient.fetchUuidConnection(
             ctx = ctx,
             collectionField = "personCollection",
             first = ctx.arguments.first,

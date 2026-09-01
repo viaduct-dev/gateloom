@@ -6,7 +6,7 @@ import com.example.services.GroupService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
-import com.example.subtree.groupRef
+import com.example.db.groupRef
 import com.example.sync.GitHubOrgClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.DirectImportTeamPayload

@@ -3,8 +3,8 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.subtree.externalIdentityRef
-import dev.viaduct.persistence.runtime.SubtreeClient
+import com.example.db.externalIdentityRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.grts.ExternalIdentity
 import viaduct.api.grts.ExternalIdentityCollection
 import viaduct.api.grts.ExternalIdentityEdge
@@ -13,14 +13,14 @@ import viaduct.api.resolver.Resolver
 import viaduct.api.select.SelectionSet
 
 /**
- * Loads the complete identity roster in one subtree query for the admin people view.
+ * Loads the complete identity roster in one db query for the admin people view.
  * The client groups the returned identities by person instead of fetching once per row.
  */
 @Resolver
 class ExternalIdentitiesQueryResolver(
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) : QueryResolvers.ExternalIdentities() {
-    private val nodeHydrator = ConnectionNodeHydrator(subtreeClient)
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
     override suspend fun resolve(ctx: Context): ExternalIdentityCollection {
         require(ctx.isAdmin) { "Admin required" }
@@ -31,7 +31,7 @@ class ExternalIdentitiesQueryResolver(
             return ExternalIdentityCollection.Builder(ctx).nodes(emptyList()).build()
         }
 
-        val page = subtreeClient.fetchUuidConnection(
+        val page = dbClient.fetchUuidConnection(
             ctx = ctx,
             collectionField = "externalIdentityCollection",
             first = ctx.arguments.first,

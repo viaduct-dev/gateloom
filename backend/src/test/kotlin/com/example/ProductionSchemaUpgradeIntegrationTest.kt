@@ -146,7 +146,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             .outOfOrder(false)
             .load()
             .migrate()
-        // The four subtree/node migrations, Flyway-history security, access-request
+        // The four db/node migrations, Flyway-history security, access-request
         // group visibility, legacy creator repair, schema-backed integrity/RLS
         // hardening, the parent UPDATE RLS policy, group ownership actions, and the
         // discord_server_role_groups external_group_id split apply after the

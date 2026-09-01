@@ -3,8 +3,8 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
-import com.example.subtree.accessRequestRef
-import dev.viaduct.persistence.runtime.SubtreeClient
+import com.example.db.accessRequestRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import viaduct.api.resolver.Resolver
@@ -13,7 +13,7 @@ import viaduct.api.grts.AccessRequest
 @Resolver
 class PendingAccessRequestsResolver(
     private val authService: ViaAccessAuthorizationService,
-    private val subtreeClient: SubtreeClient,
+    private val dbClient: DbClient,
 ) : QueryResolvers.PendingAccessRequests() {
     override suspend fun resolve(ctx: Context): List<AccessRequest> {
         val tenantName = ctx.arguments.tenantName
@@ -35,7 +35,7 @@ class PendingAccessRequestsResolver(
             put("tenantName", tenantName)
             if (!isEditor) put("requestedBy", ctx.userId)
         }
-        return subtreeClient.fetchUuidIds(
+        return dbClient.fetchUuidIds(
             ctx = ctx,
             collectionField = "accessRequestCollection",
             arguments =
