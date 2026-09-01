@@ -1270,19 +1270,20 @@ class AuthenticatedSupabaseClient internal constructor(
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+                parameter("external_group_id", "eq.${group.id}")
             }
             val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
-    suspend fun getDiscordServerRoleGroupById(id: String): com.example.services.DiscordServerRoleGroupEntity? {
+    /** Looks up a Discord role group by the id of the ExternalGroup it backs (not its own row id). */
+    suspend fun getDiscordServerRoleGroupById(externalGroupId: String): com.example.services.DiscordServerRoleGroupEntity? {
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("external_group_id", "eq.$externalGroupId")
             parameter("limit", "1")
         }
         return json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
@@ -1297,7 +1298,7 @@ class AuthenticatedSupabaseClient internal constructor(
         }
         val details = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText())
         return details.mapNotNull { detail ->
-            val group = getExternalGroupById(detail.id)
+            val group = getExternalGroupById(detail.external_group_id)
             group?.let { it to detail }
         }
     }
@@ -1309,7 +1310,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
+            setBody("""{"external_group_id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
         }
         val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).first()
         return group to detail
@@ -1569,7 +1570,7 @@ class AuthenticatedSupabaseClient internal constructor(
                 header("Authorization", "Bearer $accessToken")
                 header("apikey", supabaseKey)
                 parameter("select", "server_id")
-                parameter("id", "eq.$roleGroupId")
+                parameter("external_group_id", "eq.$roleGroupId")
                 parameter("limit", "1")
             }
             json.decodeFromString<List<Map<String, String>>>(roleResponse.bodyAsText())

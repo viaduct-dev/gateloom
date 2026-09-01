@@ -4,6 +4,7 @@ import com.example.resolvers.resolverbases.NodeResolvers
 import dev.viaduct.persistence.runtime.SubtreeClient
 import viaduct.api.FieldValue
 import viaduct.api.grts.AccessRequest
+import viaduct.api.grts.DiscordServerRoleGroup
 import viaduct.api.grts.ExternalGroup
 import viaduct.api.grts.ExternalGroupAccess
 import viaduct.api.grts.ExternalIdentity
@@ -25,6 +26,20 @@ class AccessRequestNodeResolver(
         subtreeClient.fetchByUuid(
             ctx,
             "accessRequestCollection",
+            ctx.id.internalID,
+            ctx.ownedSelections(),
+            ctx.selections(),
+        )
+}
+
+@Resolver
+class DiscordServerRoleGroupNodeResolver(
+    private val subtreeClient: SubtreeClient,
+) : NodeResolvers.DiscordServerRoleGroup() {
+    override suspend fun resolve(ctx: Context): DiscordServerRoleGroup =
+        subtreeClient.fetchByUuid(
+            ctx,
+            "discordServerRoleGroupCollection",
             ctx.id.internalID,
             ctx.ownedSelections(),
             ctx.selections(),

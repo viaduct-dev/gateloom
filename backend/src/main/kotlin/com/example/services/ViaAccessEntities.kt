@@ -100,7 +100,10 @@ data class DiscordOrgMembershipEntity(
 
 @Serializable
 data class DiscordServerRoleGroupEntity(
-    val id: String,
+    // After V20260901000000, id is a GENERATED TEXT GlobalID. _uuid_id is the actual UUID
+    // PK used for REST API filters — same convention as ExternalGroupAccessEntity.
+    @SerialName("_uuid_id") val id: String,
+    val external_group_id: String,
     val server_id: String,
     val role_id: String,
     val role_name: String,

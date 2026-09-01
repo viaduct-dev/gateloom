@@ -17,7 +17,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
     val productionVersion = "20260730000000"
     val firstUpgradeVersion = "20260807000000"
-    val finalUpgradeVersion = "20260831000500"
+    val finalUpgradeVersion = "20260901000000"
     val databaseUser = System.getenv("MIGRATION_UPGRADE_DATABASE_USER") ?: "postgres"
     val databasePassword = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
     val adminJdbcUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
@@ -148,9 +148,10 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             .migrate()
         // The four subtree/node migrations, Flyway-history security, access-request
         // group visibility, legacy creator repair, schema-backed integrity/RLS
-        // hardening, the parent UPDATE RLS policy, and group ownership actions
-        // apply after the production baseline.
-        upgradeResult.migrationsExecuted shouldBe 10
+        // hardening, the parent UPDATE RLS policy, group ownership actions, and the
+        // discord_server_role_groups external_group_id split apply after the
+        // production baseline.
+        upgradeResult.migrationsExecuted shouldBe 11
         upgradeResult.targetSchemaVersion shouldBe finalUpgradeVersion
 
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
