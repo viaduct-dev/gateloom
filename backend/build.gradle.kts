@@ -98,7 +98,6 @@ dependencies {
 
 viaductPersistence {
     packageName.set("com.example.schema.model")
-    unidirectionalTargetForeignKeyFields.add("Group.members")
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
@@ -257,13 +256,15 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
+val fixtureRelationshipConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence-relationships.yaml")
+
 val generateSchemaGenerationTestModel =
     tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
         dependsOn("assembleViaductCentralSchema")
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
         packageName.set("com.example.schema.fixture")
-        unidirectionalTargetForeignKeyFields.add("Group.members")
+        relationshipConfigFile.from(fixtureRelationshipConfigFile)
     }
 
 sourceSets["test"].kotlin.srcDir(
@@ -289,7 +290,7 @@ val buildSchemaGenerationTestEffectiveModel =
                 task.dependsOn("testClasses")
                 task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
                 task.includedTypeNames.set(emptyList())
-                task.unidirectionalTargetForeignKeyFields.set(listOf("Group.members"))
+                task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
                 task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"
@@ -310,7 +311,7 @@ val buildCustomizedSchemaGenerationTestEffectiveModel =
             task.dependsOn("testClasses")
             task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
             task.includedTypeNames.set(emptyList())
-            task.unidirectionalTargetForeignKeyFields.set(listOf("Group.members"))
+            task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
             task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"
