@@ -3,7 +3,7 @@ A group that contains members and policies granting access to external services.
 Groups serve dual purpose: app-internal access control and external service access.
 Adding a user to a group grants them all the external service access that group's policies define.
 """
-type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true, isBatching: true) {
+type Group implements Node @scope(to: ["default"]) @db @resolver(isSelective: true, isBatching: true) {
   id: ID!
   name: String!
   description: String
@@ -22,7 +22,7 @@ type Group implements Node @scope(to: ["default"]) @subtree @resolver(isSelectiv
 The `nodes` field is retained as a compatibility field for older clients. New clients should use
 `edges` and `pageInfo` so they can page through the result set.
 """
-type GroupCollection @connection @scope(to: ["default"]) @subtree {
+type GroupCollection @connection @scope(to: ["default"]) @db {
   nodes: [Group!]!
   edges: [GroupEdge!]!
   pageInfo: PageInfo!
@@ -33,7 +33,7 @@ type GroupEdge @edge @scope(to: ["default"]) {
   cursor: String!
 }
 
-type GroupMemberCollection @connection @scope(to: ["default"]) @subtree {
+type GroupMemberCollection @connection @scope(to: ["default"]) @db {
   nodes: [GroupMember!]!
   edges: [GroupMemberEdge!]!
   pageInfo: PageInfo!
@@ -50,7 +50,7 @@ enum GroupStatus @scope(to: ["default"]) {
   ARCHIVED
 }
 
-type ExternalGroupAccessCollection @connection @scope(to: ["default"]) @subtree {
+type ExternalGroupAccessCollection @connection @scope(to: ["default"]) @db {
   nodes: [ExternalGroupAccess!]!
   edges: [ExternalGroupAccessEdge!]!
   pageInfo: PageInfo!
@@ -62,7 +62,7 @@ type ExternalGroupAccessEdge @edge @scope(to: ["default"]) {
 }
 
 """A group-to-external-group access grant."""
-type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type ExternalGroupAccess implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   policyType: String!
   group: Group!
@@ -73,7 +73,7 @@ type ExternalGroupAccess implements Node @scope(to: ["default"]) @subtree @resol
 }
 
 """A registered external group managed by a provider integration."""
-type ExternalGroup implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type ExternalGroup implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   groupType: String!
   tenantName: String!
@@ -90,7 +90,7 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
   FAILED
 }
 
-type GroupMember implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type GroupMember implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   person: Person!
   joinedAt: DateTime!

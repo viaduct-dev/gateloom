@@ -1,2 +1,2 @@
-"""Marks a type as entirely owned by the subtree — no @resolver fields allowed."""
-directive @subtree on OBJECT
+"""Marks a type as entirely owned by the db — no @resolver fields allowed."""
+directive @db on OBJECT

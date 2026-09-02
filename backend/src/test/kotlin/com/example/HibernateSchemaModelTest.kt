@@ -11,7 +11,7 @@ import dev.viaduct.persistence.model.PersistenceModelBuilder
 import dev.viaduct.persistence.model.PersistenceToManyAttribute
 import dev.viaduct.persistence.model.PersistenceToOneAttribute
 import dev.viaduct.persistence.model.discoverPersistentTypeNames
-import dev.viaduct.persistence.model.validatePgGraphqlSubtrees
+import dev.viaduct.persistence.model.validatePgGraphqlDbs
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
@@ -35,7 +35,7 @@ class HibernateSchemaModelTest : FunSpec({
     val schema = ViaductSchemaFactory.fromTypeDefinitionRegistry(
         """
         directive @resolver on FIELD_DEFINITION
-        directive @subtree on OBJECT
+        directive @db on OBJECT
 
         interface Node {
           id: ID!
@@ -45,23 +45,23 @@ class HibernateSchemaModelTest : FunSpec({
           group: Group
         }
 
-        type Group implements Node @subtree {
+        type Group implements Node @db {
           id: ID!
           name: String!
           members: GroupMemberCollection!
           computed: String! @resolver
         }
 
-        type GroupMemberCollection @subtree {
+        type GroupMemberCollection @db {
           nodes: [GroupMember!]!
         }
 
-        type GroupMember @subtree {
+        type GroupMember @db {
           id: ID!
           person: Person! @resolver
         }
 
-        type Person implements Node @subtree {
+        type Person implements Node @db {
           id: ID!
           displayName: String
         }
@@ -245,7 +245,7 @@ class HibernateSchemaModelTest : FunSpec({
         persistentTypes.forEach { typeName ->
             val type = productionSchema.types.getValue(typeName) as ViaductSchema.Object
             SchemaAnalysis.isNode(type) shouldBe true
-            type.appliedDirectives.any { it.name == "subtree" } shouldBe true
+            type.appliedDirectives.any { it.name == "db" } shouldBe true
             SchemaAnalysis.isSelectiveResolver(type) shouldBe true
         }
 
@@ -415,17 +415,17 @@ class HibernateSchemaModelTest : FunSpec({
         error.message shouldContain "group/groupId"
     }
 
-    test("rejects resolver-owned fields reachable from a pg_graphql subtree") {
+    test("rejects resolver-owned fields reachable from a pg_graphql db") {
         val invalidSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(
             """
             directive @resolver on FIELD_DEFINITION
-            directive @subtree on OBJECT
+            directive @db on OBJECT
 
             type Query {
               widget: Widget
             }
 
-            type Widget @subtree {
+            type Widget @db {
               child: WidgetChild!
             }
 
@@ -436,7 +436,7 @@ class HibernateSchemaModelTest : FunSpec({
         )
 
         val error = shouldThrow<IllegalStateException> {
-            validatePgGraphqlSubtrees(invalidSchema)
+            validatePgGraphqlDbs(invalidSchema)
         }
         error.message shouldContain "Widget.child.computed"
     }

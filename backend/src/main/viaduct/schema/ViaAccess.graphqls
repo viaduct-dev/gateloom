@@ -2,7 +2,7 @@
 Represents the ability to administer a Viaduct tenant.
 Governance-only — does not produce RECONCILE_ASSET jobs.
 """
-type TenantAsset implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type TenantAsset implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
   policies: [TenantAssetPolicy!]!
@@ -12,7 +12,7 @@ type TenantAsset implements Node @scope(to: ["default"]) @subtree @resolver(isSe
 """
 Grants a group a permission level on a tenant.
 """
-type TenantAssetPolicy implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type TenantAssetPolicy implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   tenantAsset: TenantAsset!
   group: Group!
@@ -30,7 +30,7 @@ enum TenantPermission @scope(to: ["default"]) {
 """
 An async sync/import/preview job for an external asset.
 """
-type SyncJob implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type SyncJob implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   externalGroup: ExternalGroup!
   groupType: String!
@@ -66,7 +66,7 @@ enum SyncJobStatus @scope(to: ["default"]) {
 A person managed by ViaAccess. May or may not have a ViaAccess login.
 Persons can be added to groups and provisioned in external systems before ever signing in.
 """
-type Person implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type Person implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   displayName: String
   email: String
@@ -76,7 +76,7 @@ type Person implements Node @scope(to: ["default"]) @subtree @resolver(isSelecti
 }
 
 """A paginated connection of people."""
-type PersonCollection @connection @scope(to: ["default"]) @subtree {
+type PersonCollection @connection @scope(to: ["default"]) @db {
   nodes: [Person!]!
   edges: [PersonEdge!]!
   pageInfo: PageInfo!
@@ -91,7 +91,7 @@ type PersonEdge @edge @scope(to: ["default"]) {
 A person's mapped identity in an external provider (GitHub, Asana, etc.).
 Multiple identities across different providers can belong to the same person.
 """
-type ExternalIdentity implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type ExternalIdentity implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   person: Person!
   provider: String!
@@ -103,7 +103,7 @@ type ExternalIdentity implements Node @scope(to: ["default"]) @subtree @resolver
 }
 
 """A paginated connection of external identities."""
-type ExternalIdentityCollection @connection @scope(to: ["default"]) @subtree {
+type ExternalIdentityCollection @connection @scope(to: ["default"]) @db {
   nodes: [ExternalIdentity!]!
   edges: [ExternalIdentityEdge!]!
   pageInfo: PageInfo!
@@ -170,7 +170,7 @@ input UpdatePersonInput @scope(to: ["default"]) {
 }
 
 
-type OnboardingRequest implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type OnboardingRequest implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   person: Person!
   status: OnboardingRequestStatus!
