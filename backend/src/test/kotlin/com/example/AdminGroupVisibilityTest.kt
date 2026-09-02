@@ -53,29 +53,12 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API (/auth/v1/admin/*) requires a legacy JWT-shaped Authorization: Bearer
+    // token and rejects the opaque key above outright; PostgREST (/rest/v1/*) requires the
+    // opposite — the opaque key as `apikey` only, with no Authorization header at all. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
     val om = jacksonObjectMapper()
-    data class DiagCase(val endpoint: String, val label: String, val key: String, val useAuth: Boolean)
-    runCatching {
-        val jdkClient = java.net.http.HttpClient.newHttpClient()
-        val legacyJwt = (System.getenv("SERVICE_ROLE_KEY") ?: "unset").trim('"')
-        println("DIAGNOSTIC legacyJwt: envSet=${System.getenv("SERVICE_ROLE_KEY") != null} prefix=${legacyJwt.take(12)}")
-        for (case in listOf(
-            DiagCase("/rest/v1/persons?limit=1", "PostgREST apikey+Bearer opaque", supabaseServiceKey, true),
-            DiagCase("/rest/v1/persons?limit=1", "PostgREST apikey only", supabaseServiceKey, false),
-            DiagCase("/auth/v1/admin/users?per_page=1", "GoTrue admin apikey+Bearer opaque", supabaseServiceKey, true),
-            DiagCase("/auth/v1/admin/users?per_page=1", "GoTrue admin apikey only", supabaseServiceKey, false),
-            DiagCase("/auth/v1/admin/users?per_page=1", "GoTrue admin apikey(opaque)+Bearer legacyJWT", legacyJwt, true),
-        )) {
-            val builder = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create("$supabaseUrl${case.endpoint}"))
-                .header("apikey", supabaseServiceKey)
-                .GET()
-            if (case.useAuth) builder.header("Authorization", "Bearer ${case.key}")
-            val resp = jdkClient.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
-            println("DIAGNOSTIC [${case.label}]: status=${resp.statusCode()} body=${resp.body()}")
-        }
-    }.onFailure { println("DIAGNOSTIC endpoint comparison failed: ${it.message}") }
     val dbUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
@@ -133,7 +116,6 @@ class AdminGroupVisibilityTest : FunSpec({
 
     val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
     fun adminHeaders(builder: HttpRequestBuilder) {
-        builder.header("Authorization", "Bearer $supabaseServiceKey")
         builder.header("apikey", supabaseServiceKey)
         builder.header("Prefer", "return=representation")
         builder.contentType(ContentType.Application.Json)
@@ -152,7 +134,7 @@ class AdminGroupVisibilityTest : FunSpec({
 
             // Promote to isAdmin via Admin API
             val promoteResp = adminHttp.put("$supabaseUrl/auth/v1/admin/users/$adminUserId") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
                 contentType(ContentType.Application.Json)
                 setBody("""{"app_metadata":{"is_admin":true}}""")
@@ -174,7 +156,6 @@ class AdminGroupVisibilityTest : FunSpec({
             suspend fun getOrCreatePerson(authUserId: String, name: String): String {
                 // Try insert first
                 val insertResp = adminHttp.post("$supabaseUrl/rest/v1/persons") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -184,19 +165,10 @@ class AdminGroupVisibilityTest : FunSpec({
                     val node = om.readTree(insertResp.bodyAsText())
                     return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
-                println(
-                    "DIAGNOSTIC getOrCreatePerson insert non-201: status=${insertResp.status.value} " +
-                        "body=${insertResp.bodyAsText()}",
-                )
                 // On conflict (409) fetch the existing record
                 val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                println(
-                    "DIAGNOSTIC getOrCreatePerson fetch: status=${fetchResp.status.value} " +
-                        "body=${fetchResp.bodyAsText()}",
-                )
                 return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
             }
 
@@ -423,7 +395,6 @@ class AdminGroupVisibilityTest : FunSpec({
             }
 
             val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
             val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["_uuid_id"].asText()

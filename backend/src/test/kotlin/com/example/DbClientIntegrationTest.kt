@@ -54,6 +54,9 @@ class DbClientIntegrationTest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
     val dbUpstream = WireMockServer(0).also { it.start() }
 
@@ -95,7 +98,7 @@ class DbClientIntegrationTest : FunSpec({
 
             // Promote to admin so the groups query is unrestricted
             adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
                 contentType(ContentType.Application.Json)
                 setBody("""{"app_metadata":{"is_admin":true}}""")
@@ -106,13 +109,11 @@ class DbClientIntegrationTest : FunSpec({
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
             val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
             val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -123,7 +124,6 @@ class DbClientIntegrationTest : FunSpec({
                 .encodeToString("Group:$groupId".toByteArray())
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -131,13 +131,11 @@ class DbClientIntegrationTest : FunSpec({
             }
 
             val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
             val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -607,7 +605,6 @@ class DbClientIntegrationTest : FunSpec({
         val testGroupUuid = om.readTree(
             runBlocking {
                 adminHttp.post("$supabaseUrl/rest/v1/groups") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)

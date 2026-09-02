@@ -39,6 +39,9 @@ class OnboardingFlowE2ETest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
     val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
     // API calls from the test JVM go direct to the backend (bypasses ngrok rate limiting)
     val apiUrl = System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql"
@@ -58,8 +61,16 @@ class OnboardingFlowE2ETest : FunSpec({
     var newUserAuthId: String? = null
     var newUserPersonId: String? = null
 
-    fun serviceHeaders(builder: HttpRequestBuilder) {
-        builder.header("Authorization", "Bearer $supabaseServiceKey")
+    // For GoTrue admin endpoints (/auth/v1/admin/*), which require a legacy JWT Bearer token.
+    fun goTrueHeaders(builder: HttpRequestBuilder) {
+        builder.header("Authorization", "Bearer $supabaseServiceJwt")
+        builder.header("apikey", supabaseServiceKey)
+        builder.header("Prefer", "return=representation")
+        builder.contentType(ContentType.Application.Json)
+    }
+
+    // For PostgREST endpoints (/rest/v1/*), which reject any Authorization: Bearer value.
+    fun restHeaders(builder: HttpRequestBuilder) {
         builder.header("apikey", supabaseServiceKey)
         builder.header("Prefer", "return=representation")
         builder.contentType(ContentType.Application.Json)
@@ -83,14 +94,14 @@ class OnboardingFlowE2ETest : FunSpec({
         runBlocking {
             // Create admin auth user
             val adminResp = http.post("$supabaseUrl/auth/v1/admin/users") {
-                serviceHeaders(this)
+                goTrueHeaders(this)
                 setBody("""{"email":"$adminEmail","password":"$testPassword","email_confirm":true,"app_metadata":{"is_admin":true}}""")
             }
             adminUserId = om.readTree(adminResp.bodyAsText())["id"].asText()
 
             // Ensure admin person record exists
             http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$adminUserId") {
-                serviceHeaders(this)
+                restHeaders(this)
                 setBody("""{"display_name":"E2E Admin"}""")
             }
 
@@ -104,13 +115,12 @@ class OnboardingFlowE2ETest : FunSpec({
 
             // Create the new user's auth account
             val newUserResp = http.post("$supabaseUrl/auth/v1/admin/users") {
-                serviceHeaders(this)
+                goTrueHeaders(this)
                 setBody("""{"email":"$newUserEmail","email_confirm":true,"app_metadata":{"is_admin":false}}""")
             }
             newUserAuthId = om.readTree(newUserResp.bodyAsText())["id"].asText()
             newUserPersonId = om.readTree(
                 http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&select=_uuid_id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }.bodyAsText()
             ).firstOrNull()?.get("_uuid_id")?.asText()
@@ -125,23 +135,20 @@ class OnboardingFlowE2ETest : FunSpec({
         runBlocking {
             newUserPersonId?.let { personId ->
                 http.delete("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
                 http.delete("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$personId") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
             }
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")
                 }
                 http.delete("$supabaseUrl/auth/v1/admin/users/$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
                 }
             }
@@ -155,7 +162,7 @@ class OnboardingFlowE2ETest : FunSpec({
 
         // Get a valid session for the new user via server-side token exchange
         val linkResp = http.post("$supabaseUrl/auth/v1/admin/generate_link") {
-            serviceHeaders(this)
+            goTrueHeaders(this)
             setBody("""{"type":"magiclink","email":"$newUserEmail","redirect_to":"$appUrl/"}""")
         }
         val hashedToken = om.readTree(linkResp.bodyAsText())["hashed_token"].asText()
