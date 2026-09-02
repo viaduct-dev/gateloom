@@ -62,6 +62,16 @@ class AdminGroupVisibilityTest : FunSpec({
         val decoded = String(java.util.Base64.getUrlDecoder().decode(payloadSegment.padEnd((payloadSegment.length + 3) / 4 * 4, '=')))
         println("DIAGNOSTIC supabaseServiceKey payload: $decoded")
     }.onFailure { println("DIAGNOSTIC supabaseServiceKey payload decode failed: ${it.message}") }
+    runCatching {
+        val jwtSecret = System.getenv("JWT_SECRET")
+        println("DIAGNOSTIC JWT_SECRET: envSet=${jwtSecret != null} value=${jwtSecret}")
+        val parts = supabaseServiceKey.split(".")
+        val signingInput = "${parts[0]}.${parts[1]}"
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(jwtSecret!!.toByteArray(), "HmacSHA256"))
+        val computedSig = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(signingInput.toByteArray()))
+        println("DIAGNOSTIC signature match=${computedSig == parts[2]} computed=$computedSig actual=${parts[2]}")
+    }.onFailure { println("DIAGNOSTIC signature verification failed: ${it.message}") }
 
     val om = jacksonObjectMapper()
     val dbUpstream = WireMockServer(0).also { it.start() }
