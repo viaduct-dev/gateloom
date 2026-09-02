@@ -53,6 +53,10 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    println(
+        "DIAGNOSTIC supabaseServiceKey: envSet=${System.getenv("SUPABASE_SERVICE_ROLE_KEY") != null} " +
+            "prefix=${supabaseServiceKey.take(12)} length=${supabaseServiceKey.length}",
+    )
 
     val om = jacksonObjectMapper()
     val dbUpstream = WireMockServer(0).also { it.start() }
