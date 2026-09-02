@@ -65,6 +65,17 @@ jobs:
           echo "SUPABASE_ANON_KEY=$(sed -n 's/^ANON_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
           echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SERVICE_ROLE_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
 
+      - name: DIAGNOSTIC key smoke test
+        shell: bash
+        run: |
+          echo "service key prefix/length: ${SUPABASE_SERVICE_ROLE_KEY:0:12} / ${#SUPABASE_SERVICE_ROLE_KEY}"
+          echo "anon key prefix/length: ${SUPABASE_ANON_KEY:0:12} / ${#SUPABASE_ANON_KEY}"
+          curl -s -o /tmp/diag_body.txt -w "service key curl status: %{http_code}\n" \
+            "$SUPABASE_URL/rest/v1/" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY"
+          cat /tmp/diag_body.txt
+
       - name: Apply application migrations
         working-directory: backend
         run: ./gradlew migrateLocal
