@@ -62,8 +62,8 @@ jobs:
           echo "$status_env" >> "$GITHUB_ENV"
           echo "SUPABASE_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
           echo "SUPABASE_PUBLIC_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
-          echo "SUPABASE_ANON_KEY=$(sed -n 's/^ANON_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SERVICE_ROLE_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY=$(sed -n 's/^PUBLISHABLE_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SECRET_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
 
       - name: Apply application migrations
         working-directory: backend
