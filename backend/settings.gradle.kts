@@ -9,13 +9,13 @@ pluginManagement {
         if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
             maven(persistenceRepository)
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         if (!remoteRepositoriesOnly) {
             mavenLocal()
         }
         if (viaductVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         gradlePluginPortal()
     }
     plugins {
@@ -38,13 +38,13 @@ dependencyResolutionManagement {
         if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
             maven(persistenceRepository)
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         if (!remoteRepositoriesOnly) {
             mavenLocal()
         }
         if (viaductVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         mavenCentral()
     }
     versionCatalogs {
