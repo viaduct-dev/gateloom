@@ -35,7 +35,7 @@ import org.koin.dsl.module
  * Request-scoped context creation is handled directly by the auth plugin.
  */
 fun appModule(supabaseUrl: String, supabaseKey: String, dbUrl: String? = null) = module {
-    // @subtree types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
+    // @db types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
     // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
     // a separately-hosted service. dbUrl is only overridden by tests (WireMock).
     val resolvedDbUrl = dbUrl ?: "$supabaseUrl/graphql/v1"

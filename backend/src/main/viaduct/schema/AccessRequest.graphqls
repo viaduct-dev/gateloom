@@ -5,7 +5,7 @@ Approval uses CAS (PENDING → APPROVED) followed by idempotent side-effects
 (policy upsert, sync enqueue, audit log). If side-effects fail after the
 status transition commits, re-calling approveAccessRequest replays them.
 """
-type AccessRequest implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
+type AccessRequest implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
   externalGroup: ExternalGroup!
