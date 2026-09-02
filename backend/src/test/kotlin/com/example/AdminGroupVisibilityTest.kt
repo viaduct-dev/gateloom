@@ -57,6 +57,11 @@ class AdminGroupVisibilityTest : FunSpec({
         "DIAGNOSTIC supabaseServiceKey: envSet=${System.getenv("SUPABASE_SERVICE_ROLE_KEY") != null} " +
             "prefix=${supabaseServiceKey.take(12)} length=${supabaseServiceKey.length}",
     )
+    runCatching {
+        val payloadSegment = supabaseServiceKey.split(".")[1]
+        val decoded = String(java.util.Base64.getUrlDecoder().decode(payloadSegment.padEnd((payloadSegment.length + 3) / 4 * 4, '=')))
+        println("DIAGNOSTIC supabaseServiceKey payload: $decoded")
+    }.onFailure { println("DIAGNOSTIC supabaseServiceKey payload decode failed: ${it.message}") }
 
     val om = jacksonObjectMapper()
     val dbUpstream = WireMockServer(0).also { it.start() }
