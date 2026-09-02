@@ -55,21 +55,24 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
     val om = jacksonObjectMapper()
+    data class DiagCase(val endpoint: String, val label: String, val useAuth: Boolean)
     runCatching {
         val jdkClient = java.net.http.HttpClient.newHttpClient()
-        for ((label, authHeader, apikeyHeader) in listOf(
-            Triple("apikey+Bearer opaque (current)", "Bearer $supabaseServiceKey", supabaseServiceKey),
-            Triple("apikey only, no Authorization", null, supabaseServiceKey),
+        for (case in listOf(
+            DiagCase("/rest/v1/persons?limit=1", "PostgREST apikey+Bearer opaque", true),
+            DiagCase("/rest/v1/persons?limit=1", "PostgREST apikey only", false),
+            DiagCase("/auth/v1/admin/users?per_page=1", "GoTrue admin apikey+Bearer opaque", true),
+            DiagCase("/auth/v1/admin/users?per_page=1", "GoTrue admin apikey only", false),
         )) {
             val builder = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create("$supabaseUrl/rest/v1/persons?limit=1"))
-                .header("apikey", apikeyHeader)
+                .uri(java.net.URI.create("$supabaseUrl${case.endpoint}"))
+                .header("apikey", supabaseServiceKey)
                 .GET()
-            if (authHeader != null) builder.header("Authorization", authHeader)
+            if (case.useAuth) builder.header("Authorization", "Bearer $supabaseServiceKey")
             val resp = jdkClient.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
-            println("DIAGNOSTIC persons-endpoint [$label]: status=${resp.statusCode()} body=${resp.body()}")
+            println("DIAGNOSTIC [${case.label}]: status=${resp.statusCode()} body=${resp.body()}")
         }
-    }.onFailure { println("DIAGNOSTIC persons-endpoint comparison failed: ${it.message}") }
+    }.onFailure { println("DIAGNOSTIC endpoint comparison failed: ${it.message}") }
     val dbUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
