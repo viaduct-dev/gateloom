@@ -63,15 +63,21 @@ class AdminGroupVisibilityTest : FunSpec({
         println("DIAGNOSTIC supabaseServiceKey payload: $decoded")
     }.onFailure { println("DIAGNOSTIC supabaseServiceKey payload decode failed: ${it.message}") }
     runCatching {
-        val jwtSecret = System.getenv("JWT_SECRET")
-        println("DIAGNOSTIC JWT_SECRET: envSet=${jwtSecret != null} value=${jwtSecret}")
-        val parts = supabaseServiceKey.split(".")
-        val signingInput = "${parts[0]}.${parts[1]}"
-        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
-        mac.init(javax.crypto.spec.SecretKeySpec(jwtSecret!!.toByteArray(), "HmacSHA256"))
-        val computedSig = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(signingInput.toByteArray()))
-        println("DIAGNOSTIC signature match=${computedSig == parts[2]} computed=$computedSig actual=${parts[2]}")
-    }.onFailure { println("DIAGNOSTIC signature verification failed: ${it.message}") }
+        val jdkClient = java.net.http.HttpClient.newHttpClient()
+        for ((label, key) in listOf(
+            "legacy JWT (SUPABASE_SERVICE_ROLE_KEY)" to supabaseServiceKey,
+            "opaque fallback default" to "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz",
+        )) {
+            val req = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("$supabaseUrl/rest/v1/"))
+                .header("Authorization", "Bearer $key")
+                .header("apikey", key)
+                .GET()
+                .build()
+            val resp = jdkClient.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
+            println("DIAGNOSTIC live curl [$label]: status=${resp.statusCode()} body=${resp.body()}")
+        }
+    }.onFailure { println("DIAGNOSTIC live curl comparison failed: ${it.message}") }
 
     val om = jacksonObjectMapper()
     val dbUpstream = WireMockServer(0).also { it.start() }
