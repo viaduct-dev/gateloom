@@ -55,6 +55,21 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
 
     val om = jacksonObjectMapper()
+    runCatching {
+        val jdkClient = java.net.http.HttpClient.newHttpClient()
+        for ((label, authHeader, apikeyHeader) in listOf(
+            Triple("apikey+Bearer opaque (current)", "Bearer $supabaseServiceKey", supabaseServiceKey),
+            Triple("apikey only, no Authorization", null, supabaseServiceKey),
+        )) {
+            val builder = java.net.http.HttpRequest.newBuilder()
+                .uri(java.net.URI.create("$supabaseUrl/rest/v1/persons?limit=1"))
+                .header("apikey", apikeyHeader)
+                .GET()
+            if (authHeader != null) builder.header("Authorization", authHeader)
+            val resp = jdkClient.send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString())
+            println("DIAGNOSTIC persons-endpoint [$label]: status=${resp.statusCode()} body=${resp.body()}")
+        }
+    }.onFailure { println("DIAGNOSTIC persons-endpoint comparison failed: ${it.message}") }
     val dbUpstream = WireMockServer(0).also { it.start() }
 
     val cracInjector = DelegatingTenantCodeInjector()
