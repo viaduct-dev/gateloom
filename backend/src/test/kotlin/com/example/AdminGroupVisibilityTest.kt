@@ -53,31 +53,6 @@ class AdminGroupVisibilityTest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
-    println(
-        "DIAGNOSTIC supabaseServiceKey: envSet=${System.getenv("SUPABASE_SERVICE_ROLE_KEY") != null} " +
-            "prefix=${supabaseServiceKey.take(12)} length=${supabaseServiceKey.length}",
-    )
-    runCatching {
-        val payloadSegment = supabaseServiceKey.split(".")[1]
-        val decoded = String(java.util.Base64.getUrlDecoder().decode(payloadSegment.padEnd((payloadSegment.length + 3) / 4 * 4, '=')))
-        println("DIAGNOSTIC supabaseServiceKey payload: $decoded")
-    }.onFailure { println("DIAGNOSTIC supabaseServiceKey payload decode failed: ${it.message}") }
-    runCatching {
-        val jdkClient = java.net.http.HttpClient.newHttpClient()
-        for ((label, key) in listOf(
-            "legacy JWT (SUPABASE_SERVICE_ROLE_KEY)" to supabaseServiceKey,
-            "opaque fallback default" to "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz",
-        )) {
-            val req = java.net.http.HttpRequest.newBuilder()
-                .uri(java.net.URI.create("$supabaseUrl/rest/v1/"))
-                .header("Authorization", "Bearer $key")
-                .header("apikey", key)
-                .GET()
-                .build()
-            val resp = jdkClient.send(req, java.net.http.HttpResponse.BodyHandlers.ofString())
-            println("DIAGNOSTIC live curl [$label]: status=${resp.statusCode()} body=${resp.body()}")
-        }
-    }.onFailure { println("DIAGNOSTIC live curl comparison failed: ${it.message}") }
 
     val om = jacksonObjectMapper()
     val dbUpstream = WireMockServer(0).also { it.start() }
@@ -188,19 +163,11 @@ class AdminGroupVisibilityTest : FunSpec({
                     val node = om.readTree(insertResp.bodyAsText())
                     return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
-                println(
-                    "DIAGNOSTIC getOrCreatePerson insert non-201: status=${insertResp.status.value} " +
-                        "body=${insertResp.bodyAsText()}",
-                )
                 // On conflict (409) fetch the existing record
                 val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
                     header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
-                println(
-                    "DIAGNOSTIC getOrCreatePerson fetch: status=${fetchResp.status.value} " +
-                        "body=${fetchResp.bodyAsText()}",
-                )
                 return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
             }
 
