@@ -139,6 +139,11 @@ class AdminGroupVisibilityTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 setBody("""{"app_metadata":{"is_admin":true}}""")
             }
+            println(
+                "DIAGNOSTIC promoteResp: status=${promoteResp.status.value} " +
+                    "jwtPrefix=${supabaseServiceJwt.take(12)} jwtLen=${supabaseServiceJwt.length} " +
+                    "keyPrefix=${supabaseServiceKey.take(12)}",
+            )
 
             // Re-sign in to get a fresh JWT with is_admin=true in the claims
             adminClient.auth.signInWith(Email) { email = adminEmail; password = testPassword }
@@ -165,10 +170,18 @@ class AdminGroupVisibilityTest : FunSpec({
                     val node = om.readTree(insertResp.bodyAsText())
                     return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
+                println(
+                    "DIAGNOSTIC getOrCreatePerson insert non-201: status=${insertResp.status.value} " +
+                        "body=${insertResp.bodyAsText()}",
+                )
                 // On conflict (409) fetch the existing record
                 val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
+                println(
+                    "DIAGNOSTIC getOrCreatePerson fetch: status=${fetchResp.status.value} " +
+                        "body=${fetchResp.bodyAsText()}",
+                )
                 return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
             }
 
