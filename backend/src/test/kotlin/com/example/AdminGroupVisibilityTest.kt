@@ -58,7 +58,7 @@ class AdminGroupVisibilityTest : FunSpec({
     data class DiagCase(val endpoint: String, val label: String, val key: String, val useAuth: Boolean)
     runCatching {
         val jdkClient = java.net.http.HttpClient.newHttpClient()
-        val legacyJwt = System.getenv("SERVICE_ROLE_KEY") ?: "unset"
+        val legacyJwt = (System.getenv("SERVICE_ROLE_KEY") ?: "unset").trim('"')
         println("DIAGNOSTIC legacyJwt: envSet=${System.getenv("SERVICE_ROLE_KEY") != null} prefix=${legacyJwt.take(12)}")
         for (case in listOf(
             DiagCase("/rest/v1/persons?limit=1", "PostgREST apikey+Bearer opaque", supabaseServiceKey, true),
