@@ -96,6 +96,9 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
     // Collection fragments alias pg_graphql's edges field so response restoration can
     // distinguish it from an ordinary domain field named "edges".
@@ -182,14 +185,13 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
                 val om = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
                 val adminHeaders = fun io.ktor.client.request.HttpRequestBuilder.() {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
                 }
 
                 adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"app_metadata":{"is_admin":true}}""")
@@ -203,7 +205,6 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
                 val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
                 val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
@@ -223,7 +224,6 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
                 // Look up the default tenant_asset id
                 val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
                 val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()

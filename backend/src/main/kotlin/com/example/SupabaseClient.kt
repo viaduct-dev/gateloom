@@ -106,6 +106,13 @@ open class SupabaseService(
     private val schemaCapabilities = RestSchemaCapabilities()
     // Read at first use (not at construction) so CRaC restore picks up runtime env vars.
     val serviceRoleKey: String get() = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey
+
+    // GoTrue's admin API (/auth/v1/admin/*) requires a legacy JWT-shaped Authorization: Bearer
+    // token and rejects the newer opaque sb_secret_/sb_publishable_ key format outright, while
+    // PostgREST (/rest/v1/*) requires the opposite: the opaque key as `apikey` only, with no
+    // Authorization header at all (a JWT-shaped Bearer value also fails there). serviceRoleKey
+    // stays the opaque key for PostgREST/apikey use; this is only for GoTrue admin Bearer auth.
+    val serviceRoleJwt: String get() = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: serviceRoleKey
     val publicSupabaseUrl: String get() = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
     // Admin client for token verification only
     // Uses the shared HttpClient injected from Koin for connection pooling
@@ -2277,10 +2284,15 @@ class AuthenticatedSupabaseClient internal constructor(
      * Uses generate_link + verify flow via Supabase Admin API.
      * Returns Pair(accessToken, email).
      */
-    suspend fun generateImpersonationToken(authUserId: String, serviceRoleKey: String, anonKey: String): Pair<String, String?> {
+    suspend fun generateImpersonationToken(
+        authUserId: String,
+        serviceRoleKey: String,
+        anonKey: String,
+        serviceRoleJwt: String = serviceRoleKey,
+    ): Pair<String, String?> {
         // Step 1: fetch the user's email
         val userResp: HttpResponse = httpClient.get("$supabaseUrl/auth/v1/admin/users/$authUserId") {
-            header("Authorization", "Bearer $serviceRoleKey")
+            header("Authorization", "Bearer $serviceRoleJwt")
             header("apikey", serviceRoleKey)
         }
         val userObj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(userResp.bodyAsText())
@@ -2289,7 +2301,7 @@ class AuthenticatedSupabaseClient internal constructor(
 
         // Step 2: generate a magic link token
         val linkResp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/generate_link") {
-            header("Authorization", "Bearer $serviceRoleKey")
+            header("Authorization", "Bearer $serviceRoleJwt")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
             setBody("""{"type":"magiclink","email":"$email"}""")
@@ -2311,9 +2323,9 @@ class AuthenticatedSupabaseClient internal constructor(
         return Pair(accessToken, email)
     }
 
-    suspend fun inviteUserByEmail(email: String, serviceRoleKey: String): String {
+    suspend fun inviteUserByEmail(email: String, serviceRoleKey: String, serviceRoleJwt: String = serviceRoleKey): String {
         val response: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/users") {
-            header("Authorization", "Bearer $serviceRoleKey")
+            header("Authorization", "Bearer $serviceRoleJwt")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
             setBody("""{"email":"$email","email_confirm":false,"send_invitation":true}""")
@@ -2382,9 +2394,14 @@ class AuthenticatedSupabaseClient internal constructor(
         return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
     }
 
-    suspend fun createAuthUserForPerson(email: String, personId: String, serviceRoleKey: String) {
+    suspend fun createAuthUserForPerson(
+        email: String,
+        personId: String,
+        serviceRoleKey: String,
+        serviceRoleJwt: String = serviceRoleKey,
+    ) {
         val response: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/users") {
-            header("Authorization", "Bearer $serviceRoleKey")
+            header("Authorization", "Bearer $serviceRoleJwt")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
             setBody("""{"email":"$email","email_confirm":true,"app_metadata":{"is_admin":false}}""")
@@ -2397,8 +2414,9 @@ class AuthenticatedSupabaseClient internal constructor(
         // The create_person_for_new_user trigger fires and creates a blank person for this auth user.
         // Delete that blank so the unique constraint on auth_user_id doesn't block linking the real person.
         val idColumn = idColumn("persons")
+        // PostgREST rejects any Authorization: Bearer value with the opaque key (it's not
+        // JWT-shaped) — apikey alone is both necessary and sufficient here.
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
-            header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             parameter("auth_user_id", "eq.$authId")
             parameter("_uuid_id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
@@ -2406,7 +2424,6 @@ class AuthenticatedSupabaseClient internal constructor(
 
         // Link the real person to this auth user
         httpClient.patch("$supabaseUrl/rest/v1/persons") {
-            header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
             parameter("_uuid_id", "eq.$personId")
@@ -2414,14 +2431,20 @@ class AuthenticatedSupabaseClient internal constructor(
         }
     }
 
-    suspend fun sendMagicLinkInvite(email: String, redirectTo: String, serviceRoleKey: String, anonKey: String) {
+    suspend fun sendMagicLinkInvite(
+        email: String,
+        redirectTo: String,
+        serviceRoleKey: String,
+        anonKey: String,
+        serviceRoleJwt: String = serviceRoleKey,
+    ) {
         val smtpHost = System.getenv("SMTP_HOST")
 
         if (smtpHost != null) {
             // SMTP configured: generate link via admin API, rewrite internal URL to public proxy,
             // then send via SMTP (Mailpit locally, Resend in prod — same code path).
             val resp: HttpResponse = httpClient.post("$supabaseUrl/auth/v1/admin/generate_link") {
-                header("Authorization", "Bearer $serviceRoleKey")
+                header("Authorization", "Bearer $serviceRoleJwt")
                 header("apikey", serviceRoleKey)
                 contentType(ContentType.Application.Json)
                 setBody("""{"type":"magiclink","email":"$email","redirect_to":"$redirectTo"}""")

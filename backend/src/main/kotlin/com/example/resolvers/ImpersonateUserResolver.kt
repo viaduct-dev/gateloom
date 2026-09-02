@@ -32,7 +32,7 @@ class ImpersonateUserResolver(
             val anonKey = supabaseService.supabaseKey
 
             val (accessToken, email) = ctx.authenticatedClient.generateImpersonationToken(
-                authUserId, serviceRoleKey, anonKey
+                authUserId, serviceRoleKey, anonKey, supabaseService.serviceRoleJwt
             )
 
             impersonationToken = viaduct.api.grts.ImpersonationToken.Builder(ctx)

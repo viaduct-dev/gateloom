@@ -124,7 +124,6 @@ class Phase4AccessRequestTest : FunSpec({
 
             suspend fun adminPost(path: String, body: String): io.ktor.client.statement.HttpResponse =
                 adminHttp.post("$supabaseUrl$path") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -141,7 +140,6 @@ class Phase4AccessRequestTest : FunSpec({
             // trigger-inserted row is treated as success.
             suspend fun adminAddMember(groupId: String, personId: String) {
                 adminHttp.post("$supabaseUrl/rest/v1/group_members") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation,resolution=ignore-duplicates")
                     contentType(ContentType.Application.Json)
@@ -155,7 +153,6 @@ class Phase4AccessRequestTest : FunSpec({
 
             suspend fun adminGet(path: String): io.ktor.client.statement.HttpResponse =
                 adminHttp.get("$supabaseUrl$path") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }.also { resp ->
                     check(resp.status.value in 200..299) {
@@ -376,7 +373,6 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("GraphQL approval rejects a legacy request with an unsupported permission") {
         val seed = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
-            header("Authorization", "Bearer $supabaseServiceKey")
             header("apikey", supabaseServiceKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
@@ -417,7 +413,6 @@ class Phase4AccessRequestTest : FunSpec({
         objectMapper.readTree(request.bodyAsText())[0]["status"].asText() shouldBe "PENDING"
 
         rlsHttp.delete("$supabaseUrl/rest/v1/access_requests") {
-            header("Authorization", "Bearer $supabaseServiceKey")
             header("apikey", supabaseServiceKey)
             parameter("_uuid_id", "eq.$legacyRequestUuid")
         }

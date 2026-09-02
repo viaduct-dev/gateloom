@@ -40,6 +40,9 @@ class InviteUserTest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
     val om = jacksonObjectMapper()
     val ts = System.currentTimeMillis()
@@ -100,7 +103,6 @@ class InviteUserTest : FunSpec({
     var preOnboardedToken: String? = null
 
     fun serviceHeaders(builder: HttpRequestBuilder) {
-        builder.header("Authorization", "Bearer $supabaseServiceKey")
         builder.header("apikey", supabaseServiceKey)
         builder.header("Prefer", "return=representation")
         builder.contentType(ContentType.Application.Json)
@@ -117,7 +119,7 @@ class InviteUserTest : FunSpec({
             createdAuthUserIds.add(adminUserId!!)
 
             http.put("$supabaseUrl/auth/v1/admin/users/$adminUserId") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
                 contentType(ContentType.Application.Json)
                 setBody("""{"app_metadata":{"is_admin":true}}""")
@@ -147,7 +149,6 @@ class InviteUserTest : FunSpec({
                 setBody("""{"display_name":"Pre Onboarded","email":"$preOnboardedEmail"}""")
             }
             val personResp = http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$preAuthId&select=_uuid_id") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
             preOnboardedPersonId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
@@ -167,19 +168,18 @@ class InviteUserTest : FunSpec({
             for (uid in createdAuthUserIds) {
                 // Unlink person first (SET NULL on auth_user_id) before deleting auth user
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")
                 }
                 http.delete("$supabaseUrl/auth/v1/admin/users/$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
                 }
             }
             // The invitee is created by the inviteUser mutation — track their auth ID too
             val inviteeUsersResp = http.get("$supabaseUrl/auth/v1/admin/users") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
             }
             // Only delete users whose email matches the timestamp-scoped test emails
@@ -191,13 +191,12 @@ class InviteUserTest : FunSpec({
                     val uid = user["id"].asText()
                     if (uid !in createdAuthUserIds) {  // not already cleaned up above
                         http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
-                            header("Authorization", "Bearer $supabaseServiceKey")
                             header("apikey", supabaseServiceKey)
                             contentType(ContentType.Application.Json)
                             setBody("""{"auth_user_id":null}""")
                         }
                         http.delete("$supabaseUrl/auth/v1/admin/users/$uid") {
-                            header("Authorization", "Bearer $supabaseServiceKey")
+                            header("Authorization", "Bearer $supabaseServiceJwt")
                             header("apikey", supabaseServiceKey)
                         }
                     }
@@ -206,19 +205,16 @@ class InviteUserTest : FunSpec({
             // Clean up persons by the timestamp-scoped test emails
             for (email in testEmails) {
                 val personsResp = http.get("$supabaseUrl/rest/v1/persons?email=eq.$email&select=_uuid_id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
                 for (person in om.readTree(personsResp.bodyAsText())) {
                     val personId = person["_uuid_id"].asText()
                     for (table in listOf("onboarding_requests", "external_identities", "group_members")) {
                         http.delete("$supabaseUrl/rest/v1/$table?person_id=eq.$personId") {
-                            header("Authorization", "Bearer $supabaseServiceKey")
                             header("apikey", supabaseServiceKey)
                         }
                     }
                     http.delete("$supabaseUrl/rest/v1/persons?_uuid_id=eq.$personId") {
-                        header("Authorization", "Bearer $supabaseServiceKey")
                         header("apikey", supabaseServiceKey)
                     }
                 }
@@ -250,7 +246,6 @@ class InviteUserTest : FunSpec({
                 // Decode GlobalID to get the person UUID
                 String(java.util.Base64.getDecoder().decode(person["id"].asText())).substringAfter(":")
             }&select=*") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
             val requests = om.readTree(requestsResp.bodyAsText())
@@ -283,7 +278,7 @@ class InviteUserTest : FunSpec({
         // inviteUser creates the auth user without a password — look them up and set one
         val inviteeAuthId = runBlocking {
             val usersResp = http.get("$supabaseUrl/auth/v1/admin/users") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
             }
             val users = om.readTree(usersResp.bodyAsText())["users"]
@@ -293,7 +288,7 @@ class InviteUserTest : FunSpec({
 
         runBlocking {
             http.put("$supabaseUrl/auth/v1/admin/users/$inviteeAuthId") {
-                header("Authorization", "Bearer $supabaseServiceKey")
+                header("Authorization", "Bearer $supabaseServiceJwt")
                 header("apikey", supabaseServiceKey)
                 contentType(ContentType.Application.Json)
                 setBody("""{"password":"TestPassword123!"}""")
@@ -356,7 +351,6 @@ class InviteUserTest : FunSpec({
 
         val requestsResp = runBlocking {
             http.get("$supabaseUrl/rest/v1/onboarding_requests?_uuid_id=eq.$requestId&select=_uuid_id,person_id") {
-                header("Authorization", "Bearer $supabaseServiceKey")
                 header("apikey", supabaseServiceKey)
             }
         }
@@ -381,7 +375,6 @@ class InviteUserTest : FunSpec({
             // Verify external identity was created on the person
             val identitiesResp = runBlocking {
                 http.get("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId&provider=eq.github&select=*") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
             }
@@ -409,7 +402,6 @@ class InviteUserTest : FunSpec({
             // Verify no onboarding request was created for this person
             val requestsResp = runBlocking {
                 http.get("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$preOnboardedPersonId&select=*") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                 }
             }
