@@ -60,18 +60,16 @@ jobs:
         run: |
           status_env="$(supabase status --workdir supabase -o env)"
           echo "$status_env" >> "$GITHUB_ENV"
-          echo "::group::DIAGNOSTIC raw status_env lines (hexdump, first 40 bytes each)"
-          grep -n "^SECRET_KEY=\|^SERVICE_ROLE_KEY=\|^PUBLISHABLE_KEY=\|^ANON_KEY=" <<< "$status_env" | while IFS= read -r line; do
-            printf '%s\n' "$line" | head -c 40 | od -An -c
-          done
-          echo "::endgroup::"
           echo "SUPABASE_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
           echo "SUPABASE_PUBLIC_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
-          echo "SUPABASE_ANON_KEY=$(sed -n 's/^PUBLISHABLE_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
-          echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SECRET_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
+          # supabase status -o env quotes every value (KEY="value"), and $GITHUB_ENV's simple
+          # KEY=value format does no shell-style unquoting, so extracting with a plain
+          # 's/^FIELD=//' left the surrounding quotes embedded in the exported value. Strip them.
+          echo "SUPABASE_ANON_KEY=$(sed -n 's/^PUBLISHABLE_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SECRET_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
           # GoTrue's admin API needs a legacy JWT-shaped Authorization: Bearer token and rejects
           # the opaque key above outright, while PostgREST needs the opposite (see KAN-16).
-          echo "SUPABASE_SERVICE_ROLE_JWT=$(sed -n 's/^SERVICE_ROLE_KEY=//p' <<< "$status_env")" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_JWT=$(sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
 
       - name: Apply application migrations
         working-directory: backend
