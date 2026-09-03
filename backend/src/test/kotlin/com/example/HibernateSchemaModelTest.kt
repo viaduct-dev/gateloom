@@ -164,13 +164,17 @@ class HibernateSchemaModelTest : FunSpec({
         val schemaDirectory = Files.createTempDirectory("persistent-type-discovery").toFile()
         try {
             val persistent = schemaDirectory.resolve("Local.graphqls").apply {
-                writeText("type LocalRecord { id: ID!, name: String! }")
+                writeText("interface Node { id: ID! }\ntype LocalRecord implements Node { id: ID!, name: String! }")
             }
             val external = schemaDirectory.resolve("Provider.notable.graphqls").apply {
                 writeText("type ProviderRecord { id: ID!, name: String! }")
             }
+            val schemaFiles = listOf(persistent, external)
 
-            discoverPersistentTypeNames(listOf(persistent, external)) shouldBe setOf("LocalRecord")
+            discoverPersistentTypeNames(
+                schemaFiles,
+                ViaductSchemaFactory.fromTypeDefinitionRegistry(schemaFiles),
+            ) shouldBe setOf("LocalRecord")
         } finally {
             schemaDirectory.deleteRecursively()
         }
@@ -189,7 +193,10 @@ class HibernateSchemaModelTest : FunSpec({
             }
 
             val error = shouldThrow<IllegalArgumentException> {
-                discoverPersistentTypeNames(listOf(notable))
+                discoverPersistentTypeNames(
+                    listOf(notable),
+                    ViaductSchemaFactory.fromTypeDefinitionRegistry("type Query { ping: String }"),
+                )
             }
             error.message shouldContain "${notable.path}:2:1"
             error.message shouldContain "extensions are not allowed"
@@ -209,7 +216,10 @@ class HibernateSchemaModelTest : FunSpec({
             }
 
             val error = shouldThrow<IllegalArgumentException> {
-                discoverPersistentTypeNames(listOf(notable, ordinary))
+                discoverPersistentTypeNames(
+                    listOf(notable, ordinary),
+                    ViaductSchemaFactory.fromTypeDefinitionRegistry("type Query { ping: String }"),
+                )
             }
             error.message shouldContain "${ordinary.path}:1:1"
             error.message shouldContain "defined in notable file ${notable.path}"
@@ -224,7 +234,8 @@ class HibernateSchemaModelTest : FunSpec({
             .filter { it.isFile && it.extension == "graphqls" }
             .sortedBy { it.relativeTo(centralSchemaDirectory).path }
             .toList()
-        val persistentTypes = discoverPersistentTypeNames(schemaFiles)
+        val productionSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(schemaFiles)
+        val persistentTypes = discoverPersistentTypeNames(schemaFiles, productionSchema)
         persistentTypes shouldBe setOf(
             "AccessRequest",
             "DiscordServerRoleGroup",
@@ -241,7 +252,6 @@ class HibernateSchemaModelTest : FunSpec({
             "TenantAssetPolicy",
         )
 
-        val productionSchema = ViaductSchemaFactory.fromTypeDefinitionRegistry(schemaFiles)
         persistentTypes.forEach { typeName ->
             val type = productionSchema.types.getValue(typeName) as ViaductSchema.Object
             SchemaAnalysis.isNode(type) shouldBe true
