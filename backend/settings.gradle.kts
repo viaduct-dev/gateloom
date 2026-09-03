@@ -29,6 +29,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "viaduct-backend"
 
+include(":libs:resolver-support")
+
 includeViaductApplication {
     project(":")
     modulePackagePrefix("com.example")
