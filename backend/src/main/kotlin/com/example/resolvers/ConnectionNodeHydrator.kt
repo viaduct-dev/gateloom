@@ -39,7 +39,7 @@ internal class ConnectionNodeHydrator(
             .forEach { group ->
                 val first = group.first()
                 val selections = requireNotNull(first.selections.single())
-                hydrated += dbClient.fetchByUuids(
+                hydrated += dbClient.fetchByInternalIds(
                     ctx = first.context,
                     collectionField = collectionField,
                     ids = group.flatMap(NodeHydrationRequest<T>::ids).distinct(),

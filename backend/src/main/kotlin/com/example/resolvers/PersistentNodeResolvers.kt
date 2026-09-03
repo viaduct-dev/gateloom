@@ -23,7 +23,7 @@ class AccessRequestNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.AccessRequest() {
     override suspend fun resolve(ctx: Context): AccessRequest =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "accessRequestCollection",
             ctx.id.internalID,
@@ -37,7 +37,7 @@ class DiscordServerRoleGroupNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.DiscordServerRoleGroup() {
     override suspend fun resolve(ctx: Context): DiscordServerRoleGroup =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "discordServerRoleGroupCollection",
             ctx.id.internalID,
@@ -51,7 +51,7 @@ class ExternalGroupNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.ExternalGroup() {
     override suspend fun resolve(ctx: Context): ExternalGroup =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "externalGroupCollection",
             ctx.id.internalID,
@@ -65,7 +65,7 @@ class ExternalGroupAccessNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.ExternalGroupAccess() {
     override suspend fun resolve(ctx: Context): ExternalGroupAccess =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "externalGroupAccessCollection",
             ctx.id.internalID,
@@ -79,7 +79,7 @@ class ExternalIdentityNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.ExternalIdentity() {
     override suspend fun resolve(ctx: Context): ExternalIdentity =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "externalIdentityCollection",
             ctx.id.internalID,
@@ -99,7 +99,7 @@ class GroupNodeResolver(
             .flatMap { batch ->
                 val representative = batch.first()
                 val groups =
-                    dbClient.fetchByUuids(
+                    dbClient.fetchByInternalIds(
                         ctx = representative,
                         collectionField = "groupCollection",
                         ids = batch.map { it.id.internalID }.distinct(),
@@ -135,7 +135,7 @@ class GroupMemberNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.GroupMember() {
     override suspend fun resolve(ctx: Context): GroupMember =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "groupMemberCollection",
             ctx.id.internalID,
@@ -149,7 +149,7 @@ class ImportRequestNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.ImportRequest() {
     override suspend fun resolve(ctx: Context): ImportRequest =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "importRequestCollection",
             ctx.id.internalID,
@@ -163,7 +163,7 @@ class OnboardingRequestNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.OnboardingRequest() {
     override suspend fun resolve(ctx: Context): OnboardingRequest =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "onboardingRequestCollection",
             ctx.id.internalID,
@@ -177,7 +177,7 @@ class PersonNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.Person() {
     override suspend fun resolve(ctx: Context): Person =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "personCollection",
             ctx.id.internalID,
@@ -191,7 +191,7 @@ class SyncJobNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.SyncJob() {
     override suspend fun resolve(ctx: Context): SyncJob =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "syncJobCollection",
             ctx.id.internalID,
@@ -205,7 +205,7 @@ class TenantAssetNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.TenantAsset() {
     override suspend fun resolve(ctx: Context): TenantAsset =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "tenantAssetCollection",
             ctx.id.internalID,
@@ -219,7 +219,7 @@ class TenantAssetPolicyNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.TenantAssetPolicy() {
     override suspend fun resolve(ctx: Context): TenantAssetPolicy =
-        dbClient.fetchByUuid(
+        dbClient.fetchByInternalId(
             ctx,
             "tenantAssetPolicyCollection",
             ctx.id.internalID,
