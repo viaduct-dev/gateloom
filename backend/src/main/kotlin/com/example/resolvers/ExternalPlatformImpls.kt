@@ -128,41 +128,7 @@ class GooglePlatform(private val svc: ViaAccessService) :
     }
 }
 
-// ── Asana ─────────────────────────────────────────────────────────────────────
-
-class AsanaPlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<AsanaProject, AsanaProjectMembership> {
-
-    override val tenantName = "asana"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getAsanaProjectGroups(client).map { (group, project) -> project.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getAsanaProjectMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createAsanaProjectMembership(client, externalGroupId, groupId, permission).toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getAsanaProjectMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteAsanaProjectMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
+// AsanaPlatform moved to tenants:asana's own AsanaPlatforms.kt when tenants:asana was stood up.
 
 // ── Helper ────────────────────────────────────────────────────────────────────
 

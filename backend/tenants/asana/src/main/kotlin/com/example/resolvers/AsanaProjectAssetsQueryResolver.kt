@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.asana.resolverbases.QueryResolvers
 import com.example.services.AsanaProjectGroupEntity
 import com.example.services.ExternalGroupEntity
 import viaduct.api.resolver.Resolver

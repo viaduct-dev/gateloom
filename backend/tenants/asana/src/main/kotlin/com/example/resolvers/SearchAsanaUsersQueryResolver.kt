@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.asana.resolverbases.QueryResolvers
 import com.example.sync.AsanaWorkspaceClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AsanaProviderUser
