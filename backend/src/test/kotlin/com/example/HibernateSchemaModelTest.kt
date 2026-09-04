@@ -4,7 +4,6 @@ import dev.viaduct.persistence.hibernate.HibernateMetadataBootstrap
 import dev.viaduct.persistence.hibernate.HibernateMetadataConfiguration
 import dev.viaduct.persistence.hibernate.HibernateMetadataCustomizer
 import dev.viaduct.persistence.hibernate.HibernateSchemaModelWriter
-import dev.viaduct.persistence.hibernate.ViaductImplicitNamingStrategy
 import dev.viaduct.persistence.hibernate.ViaductPhysicalNamingStrategy
 import dev.viaduct.persistence.liquibase.ViaductHibernateDatabase
 import dev.viaduct.persistence.model.PersistenceModelBuilder
@@ -464,15 +463,9 @@ private fun customizedMetadataConfiguration(): HibernateMetadataConfiguration =
 
 private fun metadataConfigurationFor(
     mappingFile: File,
-    physicalNamingStrategyClassName: String,
+    physicalNamingStrategyClassName: String = ViaductPhysicalNamingStrategy::class.java.name,
     metadataCustomizerClassNames: List<String> = emptyList(),
 ): HibernateMetadataConfiguration {
-    val managedClassNames =
-        Regex("""class=\"([^\"]+)\"""")
-            .findAll(mappingFile.readText())
-            .map { it.groupValues[1] }
-            .distinct()
-            .toList()
     val classpath =
         (
             System.getProperty("java.class.path")
@@ -486,12 +479,9 @@ private fun metadataConfigurationFor(
     return HibernateMetadataConfiguration(
         mappingFile = mappingFile,
         classpath = classpath,
-        managedClassNames = managedClassNames,
-        implicitNamingStrategyClassName = ViaductImplicitNamingStrategy::class.java.name,
+        managedClassNames = HibernateMetadataConfiguration.managedClassNamesIn(mappingFile),
         physicalNamingStrategyClassName = physicalNamingStrategyClassName,
         metadataCustomizerClassNames = metadataCustomizerClassNames,
-        dialectClassName = HibernateMetadataConfiguration.DEFAULT_DIALECT,
-        hibernateSettings = HibernateMetadataConfiguration.defaultSettings(),
     )
 }
 
