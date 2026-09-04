@@ -14,6 +14,8 @@ plugins {
 
 dependencies {
     implementation(project(":tenants:db"))
+    implementation(project(":tenants:auth"))
+    implementation(project(":tenants:buffer"))
 
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).

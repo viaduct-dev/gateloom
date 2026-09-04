@@ -75,3 +75,9 @@ type SupabaseConfig @scope(to: ["public"]) {
   """
   anonKey: String!
 }
+
+"""Payload for mutations that return an AuthSession."""
+type AuthSessionPayload implements MutationPayload @scope(to: ["public"]) {
+  userErrors: [UserError!]!
+  session: AuthSession
+}

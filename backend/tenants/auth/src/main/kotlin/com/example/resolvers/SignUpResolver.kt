@@ -1,27 +1,27 @@
 package com.example.resolvers
 
 import com.example.buildUserError
-import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.auth.resolverbases.MutationResolvers
 import com.example.services.AuthService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AuthSessionPayload
 import viaduct.api.grts.AuthUser
 
 /**
- * Resolver for the refreshToken mutation.
- * Refreshes an access token using a refresh token.
+ * Resolver for the signUp mutation.
+ * Creates a new user account with email and password.
  * This is a public endpoint - no authentication required.
  */
 @Resolver
-class RefreshTokenResolver(
+class SignUpResolver(
     private val authService: AuthService
-) : MutationResolvers.RefreshToken() {
+) : MutationResolvers.SignUp() {
     override suspend fun resolve(ctx: Context): AuthSessionPayload {
         var session: viaduct.api.grts.AuthSession? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
-            val response = authService.refreshToken(input.refreshToken)
+            val response = authService.signUp(input.email, input.password)
 
             val user = AuthUser.Builder(ctx)
                 .id(response.user.id)

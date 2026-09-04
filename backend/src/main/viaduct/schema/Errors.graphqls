@@ -1,17 +1,11 @@
 # MutationPayload/UserError/UserErrorCode/VoidPayload/SyncJobPayload (shared) and
 # AccessRequestPayload/PersonPayload/OnboardingRequestPayload/ExternalIdentityPayload/
 # ProviderUserViewPayload (db-exclusive) moved to tenants:db's schema when tenants:db was stood
-# up. ImportRequestPayload and AuthSessionPayload stay here until the github/auth tenants
-# they belong to are split out.
+# up. AuthSessionPayload moved to tenants:auth's schema when auth was split out.
+# ImportRequestPayload stays here until the github tenant is split out.
 
 """Payload for mutations that return an ImportRequest."""
 type ImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
   userErrors: [UserError!]!
   importRequest: ImportRequest
-}
-
-"""Payload for mutations that return an AuthSession."""
-type AuthSessionPayload implements MutationPayload @scope(to: ["public"]) {
-  userErrors: [UserError!]!
-  session: AuthSession
 }

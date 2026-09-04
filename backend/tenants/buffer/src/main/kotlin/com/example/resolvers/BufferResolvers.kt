@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.buffer.resolverbases.QueryResolvers
 import com.example.sync.BufferClient
 import viaduct.api.grts.BufferPost
 import viaduct.api.grts.BufferProfile

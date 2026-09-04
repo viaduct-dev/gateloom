@@ -16,17 +16,15 @@ dependencies {
 
     implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
 
-    // Supabase Kotlin client (version 3.x uses BOM) — needed by AuthenticatedSupabaseClient.
-    implementation(platform("io.github.jan-tennert.supabase:bom:3.2.5"))
-    implementation("io.github.jan-tennert.supabase:postgrest-kt")
-    implementation("io.github.jan-tennert.supabase:auth-kt")
-    implementation(libs.ktor.client.cio)
+    // AuthenticatedSupabaseClient/SupabaseService/GraphQLRequestContext moved to libs:db-shared
+    // (a plain, non-Viaduct-module library) when tenants:auth was split out — the Viaduct module
+    // plugin forbids one module depending directly on another. api(...) so app, which already
+    // depends on tenants:db, keeps resolving these types without an extra explicit dependency.
+    api(project(":libs:db-shared"))
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     // Logging (AccessRequestService).
     implementation("ch.qos.logback:logback-classic:1.5.21")
-
-    // Jakarta Mail for SMTP email sending (SmtpMailer, used by ApproveOnboardingRequestResolver).
-    implementation("org.eclipse.angus:angus-mail:2.0.3")
 }
 
 // A bare module project's own local `src/main/viaduct/schema` has no `assembleViaductCentralSchema`

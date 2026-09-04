@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.auth.resolverbases.QueryResolvers
 import com.example.services.AuthService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.SupabaseConfig

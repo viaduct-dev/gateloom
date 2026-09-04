@@ -83,7 +83,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "viaduct-backend"
 
+include(":libs:db-shared")
 include(":tenants:db")
+include(":tenants:auth")
+include(":tenants:buffer")
 
 includeViaductApplication {
     project(":")
@@ -97,5 +100,15 @@ includeViaductApplication {
     includeModule {
         project(":tenants:db")
         modulePackageSuffix("db")
+    }
+
+    includeModule {
+        project(":tenants:auth")
+        modulePackageSuffix("auth")
+    }
+
+    includeModule {
+        project(":tenants:buffer")
+        modulePackageSuffix("buffer")
     }
 }

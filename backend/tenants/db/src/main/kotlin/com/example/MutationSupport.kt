@@ -4,6 +4,10 @@ import viaduct.api.grts.UserError
 import viaduct.api.grts.UserErrorCode
 import viaduct.api.context.ExecutionContext
 
+// Duplicated (not shared) in tenants:auth's own MutationSupport.kt — this touches GRT types,
+// which aren't reachable from a plain shared library, and modules can't depend on each other
+// directly. Keep both copies in sync if the error-code heuristic changes.
+
 /**
  * Maps a caught exception to a [UserError] GRT, inferring the appropriate [UserErrorCode]
  * from the message text. Used by mutation resolvers to convert in-resolver failures
