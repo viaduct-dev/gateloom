@@ -4,6 +4,10 @@ plugins {
 }
 
 dependencies {
+    // ExternalPlatform.kt/ContextExtensions.kt use viaduct.api.context.ExecutionContext, part of
+    // the stable published API jar — not a per-app generated GRT, so a plain library can use it.
+    compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
+
     implementation(platform("io.github.jan-tennert.supabase:bom:3.2.5"))
     implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.github.jan-tennert.supabase:auth-kt")

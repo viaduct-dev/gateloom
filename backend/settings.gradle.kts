@@ -87,6 +87,7 @@ include(":libs:db-shared")
 include(":tenants:db")
 include(":tenants:auth")
 include(":tenants:buffer")
+include(":tenants:github")
 
 includeViaductApplication {
     project(":")
@@ -110,5 +111,10 @@ includeViaductApplication {
     includeModule {
         project(":tenants:buffer")
         modulePackageSuffix("buffer")
+    }
+
+    includeModule {
+        project(":tenants:github")
+        modulePackageSuffix("github")
     }
 }
