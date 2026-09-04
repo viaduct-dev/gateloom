@@ -1,21 +1,21 @@
 package com.example.resolvers
 
 import com.example.buildUserError
-import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.user.resolverbases.MutationResolvers
 import com.example.services.UserService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.VoidPayload
 
 @Resolver
-class SetUserAdminResolver(
+class DeleteUserResolver(
     private val userService: UserService
-) : MutationResolvers.SetUserAdmin() {
+) : MutationResolvers.DeleteUser() {
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
-            userService.setUserAdmin(ctx.authenticatedClient, input.userId, input.isAdmin)
+            userService.deleteUser(ctx.authenticatedClient, input.userId)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

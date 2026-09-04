@@ -90,6 +90,8 @@ include(":tenants:buffer")
 include(":tenants:github")
 include(":tenants:asana")
 include(":tenants:google")
+include(":tenants:admin")
+include(":tenants:user")
 
 includeViaductApplication {
     project(":")
@@ -128,5 +130,15 @@ includeViaductApplication {
     includeModule {
         project(":tenants:google")
         modulePackageSuffix("google")
+    }
+
+    includeModule {
+        project(":tenants:admin")
+        modulePackageSuffix("admin")
+    }
+
+    includeModule {
+        project(":tenants:user")
+        modulePackageSuffix("user")
     }
 }

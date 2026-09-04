@@ -1,0 +1,25 @@
+# searchUsers/users moved here from the old generic Query.graphqls when the Query.graphqls
+# straddle was resolved during the admin/user tenant split — they predate setUserAdmin/deleteUser
+# being split into their own file but are the same `user` domain.
+
+extend type Query @scope(to: ["default"]) {
+  """
+  Search for users by email. Returns up to 10 matching users.
+  """
+  searchUsers(query: String!): [User!]! @resolver
+}
+
+extend type Query @scope(to: ["admin"]) {
+  """
+  Get all users in the system. Only admins can view all users.
+  """
+  users: [User!]! @resolver
+}
+
+extend type Mutation @scope(to: ["admin"]) {
+  """Set a user's admin status. Only admins can set admin status."""
+  setUserAdmin(input: SetUserAdminInput!): VoidPayload! @resolver
+
+  """Delete a user from the system. Only admins can delete users."""
+  deleteUser(input: DeleteUserInput!): VoidPayload! @resolver
+}

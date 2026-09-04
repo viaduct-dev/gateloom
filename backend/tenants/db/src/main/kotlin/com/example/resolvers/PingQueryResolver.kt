@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.db.resolverbases.QueryResolvers
 import viaduct.api.resolver.Resolver
 import java.time.Instant
 

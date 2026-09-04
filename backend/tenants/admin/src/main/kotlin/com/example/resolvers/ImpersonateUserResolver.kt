@@ -2,7 +2,7 @@ package com.example.resolvers
 
 import com.example.buildUserError
 import com.example.SupabaseService
-import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.admin.resolverbases.MutationResolvers
 import com.example.services.ViaAccessService
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.ImpersonateUserPayload
