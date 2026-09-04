@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "RequestGroupAccessResolver",
+    "fieldName" : "requestGroupAccess",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.RequestGroupAccessResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RequestGroupAccess",
+    "returnTypeName" : "AccessRequestPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

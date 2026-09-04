@@ -37,15 +37,31 @@ dependencies {
 // Gradle build, no Kotlin-level dependency implied), restricted to just this module's own types so
 // it doesn't also model whatever's still left in the app project (currently DiscordServerRoleGroup).
 val dbPersistentTypeNames = listOf(
-    "AccessRequest", "ExternalGroup", "ExternalGroupAccess", "ExternalIdentity", "Group",
-    "GroupMember", "ImportRequest", "OnboardingRequest", "Person", "SyncJob", "TenantAsset",
-    "TenantAssetPolicy",
+    "AccessRequest", "DiscordServerRoleGroup", "ExternalGroup", "ExternalGroupAccess",
+    "ExternalIdentity", "Group", "GroupMember", "ImportRequest", "OnboardingRequest", "Person",
+    "SyncJob", "TenantAsset", "TenantAssetPolicy",
 )
 
 viaductPersistence {
     packageName.set("com.example.db.persistence.generated")
     centralSchemaDirectory.set(rootProject.layout.buildDirectory.dir("viaduct/centralSchema"))
     includedTypeNames.set(dbPersistentTypeNames)
+    // Schema-diff stays with db: it's the only tenant that owns @db schema/persistence.
+    schemaDiffUrl.set(
+        providers.gradleProperty("schemaDiffUrl")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
+            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
+    )
+    schemaDiffUser.set(
+        providers.gradleProperty("schemaDiffUser")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
+            .orElse("postgres")
+    )
+    schemaDiffPassword.set(
+        providers.gradleProperty("schemaDiffPassword")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
+            .orElse("postgres")
+    )
 }
 
 tasks.matching {

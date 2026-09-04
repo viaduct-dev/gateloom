@@ -1,0 +1,710 @@
+{
+  "apiName" : "kotlin",
+  "executorFactory" : "viaduct.tenant.runtime.bootstrap.ViaductModernExecutorFactory",
+  "fields" : [ {
+    "attribution" : "AddGroupMemberResolver",
+    "fieldName" : "addGroupMember",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.AddGroupMemberResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$AddGroupMember",
+      "returnTypeName" : "AddGroupMemberPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "ApproveAccessRequestResolver",
+    "fieldName" : "approveAccessRequest",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ApproveAccessRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$ApproveAccessRequest",
+      "returnTypeName" : "AccessRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "ApproveOnboardingRequestResolver",
+    "fieldName" : "approveOnboardingRequest",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ApproveOnboardingRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$ApproveOnboardingRequest",
+      "returnTypeName" : "OnboardingRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "ArchiveGroupResolver",
+    "fieldName" : "archiveGroup",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ArchiveGroupResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$ArchiveGroup",
+      "returnTypeName" : "ArchiveGroupPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "AssetsByTenantResolver",
+    "fieldName" : "externalGroupsByTenant",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.AssetsByTenantResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$ExternalGroupsByTenant",
+      "returnTypeName" : "TenantAssetSummary",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "CancelAccessRequestResolver",
+    "fieldName" : "cancelAccessRequest",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.CancelAccessRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$CancelAccessRequest",
+      "returnTypeName" : "AccessRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "ClearGroupResolver",
+    "fieldName" : "clearGroup",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ClearGroupResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$ClearGroup",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "CreateGroupResolver",
+    "fieldName" : "createGroup",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.CreateGroupResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$CreateGroup",
+      "returnTypeName" : "CreateGroupPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "CreatePersonResolver",
+    "fieldName" : "createPerson",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.CreatePersonResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$CreatePerson",
+      "returnTypeName" : "PersonPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "DashboardSummaryResolver",
+    "fieldName" : "dashboardSummary",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.DashboardSummaryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$DashboardSummary",
+      "returnTypeName" : "DashboardSummary",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "DeleteGroupResolver",
+    "fieldName" : "deleteGroup",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.DeleteGroupResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$DeleteGroup",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "DeletePersonResolver",
+    "fieldName" : "deletePerson",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.DeletePersonResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$DeletePerson",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "ExternalIdentitiesQueryResolver",
+    "fieldName" : "externalIdentities",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ExternalIdentitiesQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$ExternalIdentities",
+      "returnTypeName" : "ExternalIdentityCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "GrantGroupAccessResolver",
+    "fieldName" : "grantGroupAccess",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GrantGroupAccessResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$GrantGroupAccess",
+      "returnTypeName" : "GrantGroupAccessPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "GrantTenantAccessResolver",
+    "fieldName" : "grantTenantAccess",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GrantTenantAccessResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$GrantTenantAccess",
+      "returnTypeName" : "GrantTenantAccessPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "GroupExternalAccessesConnectionResolver",
+    "fieldName" : "externalAccesses",
+    "isBatching" : true,
+    "isSelective" : true,
+    "objectSelections" : {
+      "selections" : "fragment _ on Group { id }",
+      "variablesProviders" : [ ]
+    },
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupExternalAccessesConnectionResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.GroupResolvers$ExternalAccesses",
+      "returnTypeName" : "ExternalGroupAccessCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Group"
+  }, {
+    "attribution" : "GroupMembersConnectionResolver",
+    "fieldName" : "members",
+    "isBatching" : true,
+    "isSelective" : true,
+    "objectSelections" : {
+      "selections" : "fragment _ on Group { id }",
+      "variablesProviders" : [ ]
+    },
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupMembersConnectionResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.GroupResolvers$Members",
+      "returnTypeName" : "GroupMemberCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Group"
+  }, {
+    "attribution" : "GroupQueryResolver",
+    "fieldName" : "group",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$Group",
+      "returnTypeName" : "Group",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "GroupsQueryResolver",
+    "fieldName" : "groups",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupsQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$Groups",
+      "returnTypeName" : "GroupCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "HasTenantPermissionResolver",
+    "fieldName" : "hasTenantPermission",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.HasTenantPermissionResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$HasTenantPermission",
+      "returnTypeName" : "Boolean",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "InviteUserResolver",
+    "fieldName" : "inviteUser",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.InviteUserResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$InviteUser",
+      "returnTypeName" : "PersonPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "MergePersonsResolver",
+    "fieldName" : "mergePersons",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.MergePersonsResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$MergePersons",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "MyExternalIdentitiesResolver",
+    "fieldName" : "myExternalIdentities",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.MyExternalIdentitiesResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$MyExternalIdentities",
+      "returnTypeName" : "ExternalIdentity",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "MyGroupsQueryResolver",
+    "fieldName" : "myGroups",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.MyGroupsQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$MyGroups",
+      "returnTypeName" : "GroupCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "MyOnboardingRequestResolver",
+    "fieldName" : "myOnboardingRequest",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.MyOnboardingRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$MyOnboardingRequest",
+      "returnTypeName" : "OnboardingRequest",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "MyPersonQueryResolver",
+    "fieldName" : "myPerson",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.MyPersonQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$MyPerson",
+      "returnTypeName" : "Person",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "PendingAccessRequestsResolver",
+    "fieldName" : "pendingAccessRequests",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.PendingAccessRequestsResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$PendingAccessRequests",
+      "returnTypeName" : "AccessRequest",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "PendingOnboardingRequestsResolver",
+    "fieldName" : "pendingOnboardingRequests",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.PendingOnboardingRequestsResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$PendingOnboardingRequests",
+      "returnTypeName" : "OnboardingRequest",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "PersonExternalIdentitiesResolver",
+    "fieldName" : "personExternalIdentities",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.PersonExternalIdentitiesResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$PersonExternalIdentities",
+      "returnTypeName" : "ExternalIdentity",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "PersonsQueryResolver",
+    "fieldName" : "persons",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.PersonsQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$Persons",
+      "returnTypeName" : "PersonCollection",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "RejectAccessRequestResolver",
+    "fieldName" : "rejectAccessRequest",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RejectAccessRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RejectAccessRequest",
+      "returnTypeName" : "AccessRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "RejectOnboardingRequestResolver",
+    "fieldName" : "rejectOnboardingRequest",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RejectOnboardingRequestResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RejectOnboardingRequest",
+      "returnTypeName" : "OnboardingRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "RemoveExternalIdentityResolver",
+    "fieldName" : "removeExternalIdentity",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RemoveExternalIdentityResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RemoveExternalIdentity",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "RemoveGroupMemberResolver",
+    "fieldName" : "removeGroupMember",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RemoveGroupMemberResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RemoveGroupMember",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "RequestGroupAccessResolver",
+    "fieldName" : "requestGroupAccess",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RequestGroupAccessResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RequestGroupAccess",
+      "returnTypeName" : "AccessRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "RequestableAssetsResolver",
+    "fieldName" : "requestableAssets",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RequestableAssetsResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$RequestableAssets",
+      "returnTypeName" : "RequestableAsset",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "RevokeTenantAccessResolver",
+    "fieldName" : "revokeTenantAccess",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.RevokeTenantAccessResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RevokeTenantAccess",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "SetAssetRequestableResolver",
+    "fieldName" : "setAssetRequestable",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.SetAssetRequestableResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$SetAssetRequestable",
+      "returnTypeName" : "VoidPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "SetIdentityResolver",
+    "fieldName" : "setIdentity",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.SetIdentityResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$SetIdentity",
+      "returnTypeName" : "ExternalIdentityPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "SubmitOnboardingIdentitiesResolver",
+    "fieldName" : "submitOnboardingIdentities",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.SubmitOnboardingIdentitiesResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$SubmitOnboardingIdentities",
+      "returnTypeName" : "OnboardingRequestPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "SyncJobQueryResolver",
+    "fieldName" : "syncJob",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.SyncJobQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$SyncJob",
+      "returnTypeName" : "SyncJob",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "TenantAssetQueryResolver",
+    "fieldName" : "tenantAsset",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.TenantAssetQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$TenantAsset",
+      "returnTypeName" : "TenantAsset",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "TenantAssetsQueryResolver",
+    "fieldName" : "tenantAssets",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.TenantAssetsQueryResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$TenantAssets",
+      "returnTypeName" : "TenantAsset",
+      "hasArguments" : false,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Query"
+  }, {
+    "attribution" : "UpdateGroupResolver",
+    "fieldName" : "updateGroup",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.UpdateGroupResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$UpdateGroup",
+      "returnTypeName" : "UpdateGroupPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  }, {
+    "attribution" : "UpdatePersonResolver",
+    "fieldName" : "updatePerson",
+    "isBatching" : false,
+    "isSelective" : false,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.UpdatePersonResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$UpdatePerson",
+      "returnTypeName" : "PersonPayload",
+      "hasArguments" : true,
+      "queryTypeName" : "Query"
+    },
+    "typeName" : "Mutation"
+  } ],
+  "namedFragments" : [ ],
+  "nodes" : [ {
+    "attribution" : "AccessRequestNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.AccessRequestNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$AccessRequest"
+    },
+    "typeName" : "AccessRequest"
+  }, {
+    "attribution" : "ExternalGroupNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ExternalGroupNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$ExternalGroup"
+    },
+    "typeName" : "ExternalGroup"
+  }, {
+    "attribution" : "ExternalGroupAccessNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ExternalGroupAccessNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$ExternalGroupAccess"
+    },
+    "typeName" : "ExternalGroupAccess"
+  }, {
+    "attribution" : "ExternalIdentityNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ExternalIdentityNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$ExternalIdentity"
+    },
+    "typeName" : "ExternalIdentity"
+  }, {
+    "attribution" : "GroupNodeResolver",
+    "isBatching" : true,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$Group"
+    },
+    "typeName" : "Group"
+  }, {
+    "attribution" : "GroupMemberNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.GroupMemberNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$GroupMember"
+    },
+    "typeName" : "GroupMember"
+  }, {
+    "attribution" : "ImportRequestNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.ImportRequestNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$ImportRequest"
+    },
+    "typeName" : "ImportRequest"
+  }, {
+    "attribution" : "OnboardingRequestNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.OnboardingRequestNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$OnboardingRequest"
+    },
+    "typeName" : "OnboardingRequest"
+  }, {
+    "attribution" : "PersonNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.PersonNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$Person"
+    },
+    "typeName" : "Person"
+  }, {
+    "attribution" : "SyncJobNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.SyncJobNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$SyncJob"
+    },
+    "typeName" : "SyncJob"
+  }, {
+    "attribution" : "TenantAssetNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.TenantAssetNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$TenantAsset"
+    },
+    "typeName" : "TenantAsset"
+  }, {
+    "attribution" : "TenantAssetPolicyNodeResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "tenantAPIData" : {
+      "resolverClass" : "com.example.resolvers.TenantAssetPolicyNodeResolver",
+      "resolverBaseClass" : "com.example.db.resolverbases.NodeResolvers$TenantAssetPolicy"
+    },
+    "typeName" : "TenantAssetPolicy"
+  } ],
+  "tenantName" : "db",
+  "version" : "1"
+}

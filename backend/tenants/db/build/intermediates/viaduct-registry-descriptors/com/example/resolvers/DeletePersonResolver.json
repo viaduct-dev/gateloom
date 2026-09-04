@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "DeletePersonResolver",
+    "fieldName" : "deletePerson",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.DeletePersonResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$DeletePerson",
+    "returnTypeName" : "VoidPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

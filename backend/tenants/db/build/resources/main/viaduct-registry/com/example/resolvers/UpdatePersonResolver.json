@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "UpdatePersonResolver",
+    "fieldName" : "updatePerson",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.UpdatePersonResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$UpdatePerson",
+    "returnTypeName" : "PersonPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

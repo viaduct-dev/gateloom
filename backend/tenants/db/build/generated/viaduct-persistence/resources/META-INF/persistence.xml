@@ -10,6 +10,7 @@
       <property name="hibernate.physical_naming_strategy" value="dev.viaduct.persistence.hibernate.ViaductPhysicalNamingStrategy"/>
     </properties>
     <class>com.example.db.persistence.generated.AccessRequestEntity</class>
+    <class>com.example.db.persistence.generated.DiscordServerRoleGroupEntity</class>
     <class>com.example.db.persistence.generated.ExternalGroupEntity</class>
     <class>com.example.db.persistence.generated.ExternalGroupAccessEntity</class>
     <class>com.example.db.persistence.generated.ExternalIdentityEntity</class>

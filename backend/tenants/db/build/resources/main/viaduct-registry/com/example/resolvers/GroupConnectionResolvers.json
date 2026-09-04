@@ -1,0 +1,37 @@
+{
+  "fields" : [ {
+    "attribution" : "GroupExternalAccessesConnectionResolver",
+    "fieldName" : "externalAccesses",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.GroupExternalAccessesConnectionResolver",
+    "isBatching" : true,
+    "isSelective" : true,
+    "objectSelections" : {
+      "selections" : "fragment _ on Group { id }",
+      "variablesProviders" : [ ]
+    },
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.GroupResolvers$ExternalAccesses",
+    "returnTypeName" : "ExternalGroupAccessCollection",
+    "typeName" : "Group"
+  }, {
+    "attribution" : "GroupMembersConnectionResolver",
+    "fieldName" : "members",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.GroupMembersConnectionResolver",
+    "isBatching" : true,
+    "isSelective" : true,
+    "objectSelections" : {
+      "selections" : "fragment _ on Group { id }",
+      "variablesProviders" : [ ]
+    },
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.GroupResolvers$Members",
+    "returnTypeName" : "GroupMemberCollection",
+    "typeName" : "Group"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

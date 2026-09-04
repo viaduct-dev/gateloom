@@ -29,6 +29,25 @@ object NodeResolvers {
                 inner.ownedSelections()
         }
     }
+    @NodeResolverFor(typeName = "DiscordServerRoleGroup", isSelective = true, isBatching = false)
+    abstract class DiscordServerRoleGroup : viaduct.api.ResolverBase<viaduct.api.grts.DiscordServerRoleGroup>, NodeResolverBase<viaduct.api.grts.DiscordServerRoleGroup>, viaduct.api.internal.BaseUnbatchedNodeResolver {
+        abstract suspend fun resolve(ctx: Context): viaduct.api.grts.DiscordServerRoleGroup
+
+        @Suppress("UNCHECKED_CAST")
+        final override suspend fun invokeNodeResolver(
+            context: viaduct.api.context.NodeExecutionContext<*>
+        ): Any? = resolve(
+            Context(context as viaduct.api.context.SelectiveNodeExecutionContext<viaduct.api.grts.DiscordServerRoleGroup>)
+        )
+        class Context(
+            @InternalApi internal val inner: viaduct.api.context.SelectiveNodeExecutionContext<viaduct.api.grts.DiscordServerRoleGroup>
+        ) : viaduct.api.context.SelectiveNodeExecutionContext<viaduct.api.grts.DiscordServerRoleGroup> by inner, InternalContext by (inner as InternalContext) {
+            override fun selections(): SelectionSet<viaduct.api.grts.DiscordServerRoleGroup> = inner.selections()
+
+            override fun ownedSelections(): viaduct.api.select.SelectionSet<viaduct.api.grts.DiscordServerRoleGroup> =
+                inner.ownedSelections()
+        }
+    }
     @NodeResolverFor(typeName = "ExternalGroup", isSelective = true, isBatching = false)
     abstract class ExternalGroup : viaduct.api.ResolverBase<viaduct.api.grts.ExternalGroup>, NodeResolverBase<viaduct.api.grts.ExternalGroup>, viaduct.api.internal.BaseUnbatchedNodeResolver {
         abstract suspend fun resolve(ctx: Context): viaduct.api.grts.ExternalGroup

@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "TenantAssetQueryResolver",
+    "fieldName" : "tenantAsset",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.TenantAssetQueryResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$TenantAsset",
+    "returnTypeName" : "TenantAsset",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

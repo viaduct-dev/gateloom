@@ -5,7 +5,7 @@ import com.example.services.ViaAccessService
 import viaduct.api.context.ExecutionContext
 import viaduct.api.grts.ProviderUserView
 
-internal suspend fun buildProviderUserViews(
+suspend fun buildProviderUserViews(
     ctx: ExecutionContext,
     client: AuthenticatedSupabaseClient,
     viaAccessService: ViaAccessService,

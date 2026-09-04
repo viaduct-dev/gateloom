@@ -48,6 +48,29 @@
       </basic>
     </attributes>
   </entity>
+  <entity access="FIELD" class="com.example.db.persistence.generated.DiscordServerRoleGroupEntity" metadata-complete="true">
+    <table name="DiscordServerRoleGroup"/>
+    <attributes>
+      <id name="internalId">
+        <column column-definition="uuid default gen_random_uuid()" name="internalId" nullable="false"/>
+      </id>
+      <basic name="id" optional="false">
+        <column column-definition="text" insertable="false" name="id" nullable="false" updatable="false"/>
+      </basic>
+      <many-to-one fetch="LAZY" name="externalGroup" optional="false" target-entity="com.example.db.persistence.generated.ExternalGroupEntity">
+        <join-column column-definition="uuid" name="externalGroupId" nullable="false"/>
+      </many-to-one>
+      <many-to-one fetch="LAZY" name="server" optional="false" target-entity="com.example.db.persistence.generated.ExternalGroupEntity">
+        <join-column column-definition="uuid" name="serverId" nullable="false"/>
+      </many-to-one>
+      <basic name="roleId" optional="false">
+        <column name="roleId" nullable="false"/>
+      </basic>
+      <basic name="roleName" optional="false">
+        <column name="roleName" nullable="false"/>
+      </basic>
+    </attributes>
+  </entity>
   <entity access="FIELD" class="com.example.db.persistence.generated.ExternalGroupEntity" metadata-complete="true">
     <table name="ExternalGroup"/>
     <attributes>

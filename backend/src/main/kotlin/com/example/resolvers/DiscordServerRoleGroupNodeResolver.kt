@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.NodeResolvers
+import com.example.db.resolverbases.NodeResolvers
 import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.grts.DiscordServerRoleGroup
 import viaduct.api.resolver.Resolver

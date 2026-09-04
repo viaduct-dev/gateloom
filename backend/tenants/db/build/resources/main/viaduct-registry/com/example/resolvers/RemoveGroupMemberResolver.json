@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "RemoveGroupMemberResolver",
+    "fieldName" : "removeGroupMember",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.RemoveGroupMemberResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RemoveGroupMember",
+    "returnTypeName" : "VoidPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

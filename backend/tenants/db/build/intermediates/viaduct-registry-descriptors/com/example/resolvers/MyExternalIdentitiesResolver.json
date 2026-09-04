@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "MyExternalIdentitiesResolver",
+    "fieldName" : "myExternalIdentities",
+    "hasArguments" : false,
+    "implFqn" : "com.example.resolvers.MyExternalIdentitiesResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$MyExternalIdentities",
+    "returnTypeName" : "ExternalIdentity",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

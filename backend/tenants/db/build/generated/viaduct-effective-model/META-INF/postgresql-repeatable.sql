@@ -1,0 +1,13 @@
+ALTER TABLE "public"."access_requests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."discord_server_role_groups" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."external_groups" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."external_group_accesses" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."external_identities" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."groups" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."group_members" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."import_requests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."onboarding_requests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."persons" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."sync_jobs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."tenant_assets" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."tenant_asset_policies" ENABLE ROW LEVEL SECURITY;

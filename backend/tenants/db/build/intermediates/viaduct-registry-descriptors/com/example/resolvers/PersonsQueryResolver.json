@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "PersonsQueryResolver",
+    "fieldName" : "persons",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.PersonsQueryResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$Persons",
+    "returnTypeName" : "PersonCollection",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}
