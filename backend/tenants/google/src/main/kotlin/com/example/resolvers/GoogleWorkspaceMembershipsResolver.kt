@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.GoogleWorkspaceResolvers
+import com.example.google.resolverbases.GoogleWorkspaceResolvers
 import com.example.services.GoogleOrgMembershipEntity
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GoogleWorkspaceMembership

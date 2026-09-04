@@ -92,41 +92,7 @@ class DiscordServerRolePlatform(private val svc: ViaAccessService) :
     }
 }
 
-// ── Google ────────────────────────────────────────────────────────────────────
-
-class GooglePlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<GoogleWorkspace, GoogleWorkspaceMembership> {
-
-    override val tenantName = "google"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getGoogleOrgGroups(client).map { (group, google) -> google.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getGoogleOrgMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createGoogleOrgMembership(client, externalGroupId, groupId, "MEMBER").toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getGoogleOrgMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteGoogleOrgMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
+// GooglePlatform moved to tenants:google's own GooglePlatforms.kt when tenants:google was stood up.
 
 // AsanaPlatform moved to tenants:asana's own AsanaPlatforms.kt when tenants:asana was stood up.
 

@@ -18,6 +18,7 @@ dependencies {
     implementation(project(":tenants:buffer"))
     implementation(project(":tenants:github"))
     implementation(project(":tenants:asana"))
+    implementation(project(":tenants:google"))
 
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).

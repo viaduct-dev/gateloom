@@ -1,6 +1,6 @@
 package com.example.resolvers
 
-import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.google.resolverbases.QueryResolvers
 import com.example.services.ExternalGroupEntity
 import com.example.services.GoogleOrgGroupEntity
 import viaduct.api.resolver.Resolver

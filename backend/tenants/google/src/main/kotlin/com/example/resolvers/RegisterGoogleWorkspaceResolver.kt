@@ -1,7 +1,7 @@
 package com.example.resolvers
 
 import com.example.buildUserError
-import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.google.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
