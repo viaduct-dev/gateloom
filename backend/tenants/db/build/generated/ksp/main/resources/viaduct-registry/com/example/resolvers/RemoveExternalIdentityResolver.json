@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "RemoveExternalIdentityResolver",
+    "fieldName" : "removeExternalIdentity",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.RemoveExternalIdentityResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$RemoveExternalIdentity",
+    "returnTypeName" : "VoidPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

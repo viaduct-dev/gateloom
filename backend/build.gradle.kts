@@ -13,6 +13,8 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":tenants:db"))
+
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).
     compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
@@ -98,6 +100,11 @@ dependencies {
 
 viaductPersistence {
     packageName.set("com.example.schema.model")
+    // Everything else @db-tagged now lives in tenants:db, which generates its own persistence
+    // model from its own local schema. Restrict this app-level generation to the one @db type
+    // still owned here (DiscordServerRoleGroup, deferred with the undivided discord tenant) so
+    // the two don't both model the same tables and produce duplicate Hibernate mappings.
+    includedTypeNames.set(listOf("DiscordServerRoleGroup"))
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))

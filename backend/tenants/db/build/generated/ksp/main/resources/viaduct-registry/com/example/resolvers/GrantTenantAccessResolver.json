@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "GrantTenantAccessResolver",
+    "fieldName" : "grantTenantAccess",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.GrantTenantAccessResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$GrantTenantAccess",
+    "returnTypeName" : "GrantTenantAccessPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

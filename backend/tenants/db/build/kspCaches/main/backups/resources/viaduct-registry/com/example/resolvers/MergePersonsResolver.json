@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "MergePersonsResolver",
+    "fieldName" : "mergePersons",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.MergePersonsResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$MergePersons",
+    "returnTypeName" : "VoidPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

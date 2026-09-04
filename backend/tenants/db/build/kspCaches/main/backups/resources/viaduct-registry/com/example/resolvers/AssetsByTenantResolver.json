@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "AssetsByTenantResolver",
+    "fieldName" : "externalGroupsByTenant",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.AssetsByTenantResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$ExternalGroupsByTenant",
+    "returnTypeName" : "TenantAssetSummary",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

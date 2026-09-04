@@ -83,6 +83,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "viaduct-backend"
 
+include(":tenants:db")
+
 includeViaductApplication {
     project(":")
     modulePackagePrefix("com.example")
@@ -90,5 +92,10 @@ includeViaductApplication {
     includeModule {
         project(":")
         modulePackageSuffix("resolvers")
+    }
+
+    includeModule {
+        project(":tenants:db")
+        modulePackageSuffix("db")
     }
 }

@@ -1,55 +1,8 @@
-"""Base interface for all mutation payload types."""
-interface MutationPayload @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
-  userErrors: [UserError!]!
-}
-
-"""Represents a user-facing error returned by a mutation."""
-type UserError @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
-  """Human-readable description of the error."""
-  message: String!
-  """Machine-readable error code."""
-  code: UserErrorCode!
-  """The input field path that caused this error, if applicable."""
-  field: String
-}
-
-"""Machine-readable error codes for mutation failures."""
-enum UserErrorCode @scope(to: ["default", "github", "asana", "discord", "google", "admin", "public"]) {
-  PERMISSION_DENIED
-  NOT_FOUND
-  VALIDATION_ERROR
-  ALREADY_EXISTS
-  INTERNAL_ERROR
-}
-
-"""Payload for mutations that return no data."""
-type VoidPayload implements MutationPayload @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
-  userErrors: [UserError!]!
-}
-
-"""Payload for mutations that return a SyncJob."""
-type SyncJobPayload implements MutationPayload @scope(to: ["default", "github", "asana", "discord", "google"]) {
-  userErrors: [UserError!]!
-  syncJob: SyncJob
-}
-
-"""Payload for mutations that return an AccessRequest."""
-type AccessRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  accessRequest: AccessRequest
-}
-
-"""Payload for mutations that return a Person."""
-type PersonPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  person: Person
-}
-
-"""Payload for mutations that return an OnboardingRequest."""
-type OnboardingRequestPayload implements MutationPayload @scope(to: ["default"]) {
-  userErrors: [UserError!]!
-  onboardingRequest: OnboardingRequest
-}
+# MutationPayload/UserError/UserErrorCode/VoidPayload/SyncJobPayload (shared) and
+# AccessRequestPayload/PersonPayload/OnboardingRequestPayload/ExternalIdentityPayload/
+# ProviderUserViewPayload (db-exclusive) moved to tenants:db's schema when tenants:db was stood
+# up. ImportRequestPayload and AuthSessionPayload stay here until the github/auth tenants
+# they belong to are split out.
 
 """Payload for mutations that return an ImportRequest."""
 type ImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
@@ -61,16 +14,4 @@ type ImportRequestPayload implements MutationPayload @scope(to: ["default"]) {
 type AuthSessionPayload implements MutationPayload @scope(to: ["public"]) {
   userErrors: [UserError!]!
   session: AuthSession
-}
-
-"""Payload for mutations that return an ExternalIdentity."""
-type ExternalIdentityPayload implements MutationPayload @scope(to: ["default", "github", "asana"]) {
-  userErrors: [UserError!]!
-  externalIdentity: ExternalIdentity
-}
-
-"""Payload for mutations that return a ProviderUserView."""
-type ProviderUserViewPayload implements MutationPayload @scope(to: ["admin"]) {
-  userErrors: [UserError!]!
-  providerUserView: ProviderUserView
 }

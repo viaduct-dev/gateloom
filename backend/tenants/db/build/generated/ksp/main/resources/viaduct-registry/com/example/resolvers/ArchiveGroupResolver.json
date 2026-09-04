@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "ArchiveGroupResolver",
+    "fieldName" : "archiveGroup",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.ArchiveGroupResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.MutationResolvers$ArchiveGroup",
+    "returnTypeName" : "ArchiveGroupPayload",
+    "typeName" : "Mutation"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

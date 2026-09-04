@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "RequestableAssetsResolver",
+    "fieldName" : "requestableAssets",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.RequestableAssetsResolver",
+    "isBatching" : false,
+    "isSelective" : false,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$RequestableAssets",
+    "returnTypeName" : "RequestableAsset",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

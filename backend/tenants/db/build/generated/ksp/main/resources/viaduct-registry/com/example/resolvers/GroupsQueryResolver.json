@@ -1,0 +1,18 @@
+{
+  "fields" : [ {
+    "attribution" : "GroupsQueryResolver",
+    "fieldName" : "groups",
+    "hasArguments" : true,
+    "implFqn" : "com.example.resolvers.GroupsQueryResolver",
+    "isBatching" : false,
+    "isSelective" : true,
+    "queryTypeName" : "Query",
+    "resolverBaseClass" : "com.example.db.resolverbases.QueryResolvers$Groups",
+    "returnTypeName" : "GroupCollection",
+    "typeName" : "Query"
+  } ],
+  "grtPackagePrefix" : "viaduct.api.grts",
+  "namedFragments" : [ ],
+  "namedOperations" : [ ],
+  "nodes" : [ ]
+}

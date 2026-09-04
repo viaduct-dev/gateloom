@@ -1,0 +1,36 @@
+"""
+A request to import a GitHub team as a ViaAccess group.
+Submitted by an EDITOR; approved or rejected by another EDITOR.
+Approval executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
+"""
+type ImportRequest implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
+  id: ID!
+  tenantName: String!
+  teamSlug: String!
+  teamName: String!
+  org: String!
+  groupName: String!
+  status: ImportRequestStatus!
+  requestedBy: ID!
+  reviewedBy: ID
+  requestedAt: DateTime!
+  reviewedAt: DateTime
+  reviewerNote: String
+  resultGroup: Group
+  resultImported: Int
+  resultAlreadyMember: Int
+}
+
+enum ImportRequestStatus @scope(to: ["default"]) {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+input SubmitImportRequestInput @scope(to: ["default"]) {
+  tenantName: String!
+  teamSlug: String!
+  teamName: String!
+  org: String!
+  groupName: String!
+}

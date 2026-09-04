@@ -1,0 +1,38 @@
+package com.example.resolvers
+
+import com.example.buildUserError
+import com.example.db.resolverbases.MutationResolvers
+import com.example.services.AccessRequestService
+import com.example.services.TenantPermission
+import com.example.services.ViaAccessAuthorizationService
+import com.example.db.accessRequestRef
+import viaduct.api.resolver.Resolver
+import viaduct.api.grts.AccessRequestPayload
+
+@Resolver
+class RejectAccessRequestResolver(
+    private val authService: ViaAccessAuthorizationService,
+    private val accessRequestService: AccessRequestService,
+) : MutationResolvers.RejectAccessRequest() {
+    override suspend fun resolve(ctx: Context): AccessRequestPayload {
+        var accessRequest: viaduct.api.grts.AccessRequest? = null
+        val errors = mutableListOf<viaduct.api.grts.UserError>()
+        try {
+            val requestId = ctx.arguments.id.internalID
+            val request = ctx.authenticatedClient.getAccessRequestById(requestId)
+                ?: error("Access request not found: $requestId")
+            ctx.requireTenantPermission(authService, request.tenant_name, TenantPermission.EDITOR)
+            val entity =
+                accessRequestService.reject(
+                    ctx.authenticatedClient,
+                    requestId,
+                    ctx.userId,
+                    ctx.arguments.note,
+                )
+            accessRequest = ctx.accessRequestRef(entity.id)
+        } catch (e: Exception) {
+            errors.add(ctx.buildUserError(e))
+        }
+        return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
+    }
+}
