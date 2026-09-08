@@ -16,25 +16,33 @@ const GROUPS = [
     id: "grp-1",
     name: "Engineering",
     status: "ACTIVE",
-    members: [{ id: "m1" }, { id: "m2" }],
-    accessSummary: [
-      { id: "ms-1", groupType: "GITHUB_TEAM", groupName: "eng-team", externalId: "org/eng-team", permission: "MEMBER", syncStatus: "HEALTHY" },
-      { id: "ms-2", groupType: "ASANA_PROJECT", groupName: "design-project", externalId: "1234567890", permission: "MEMBER", syncStatus: "HEALTHY" },
-    ],
+    members: { nodes: [{ id: "m1" }, { id: "m2" }] },
+    externalAccesses: {
+      nodes: [
+        { id: "ms-1", externalGroup: { groupType: "GITHUB_TEAM", name: "eng-team" }, syncStatus: "HEALTHY" },
+        { id: "ms-2", externalGroup: { groupType: "ASANA_PROJECT", name: "design-project" }, syncStatus: "HEALTHY" },
+      ],
+    },
   },
   {
     id: "grp-2",
     name: "Design",
     status: "ACTIVE",
-    members: [{ id: "m3" }],
-    accessSummary: [],
+    members: { nodes: [{ id: "m3" }] },
+    externalAccesses: { nodes: [] },
   },
 ];
 
 beforeEach(() => {
   mockExecuteGraphQL.mockImplementation((query: string) => {
     if (query.includes("GetGroupsWithSummary")) {
-      return Promise.resolve({ groups: GROUPS });
+      return Promise.resolve({
+        groups: { nodes: GROUPS },
+        githubTeams: [{ id: "gh-1" }],
+        githubOrgs: [],
+        discordServers: [],
+        googleWorkspaces: [],
+      });
     }
     return Promise.resolve({});
   });
@@ -61,7 +69,7 @@ describe("Dashboard", () => {
   it("shows connected provider names", async () => {
     renderWithProviders(<Dashboard />);
     await waitFor(() =>
-      expect(screen.getByText(/github.*asana/i)).toBeInTheDocument()
+      expect(screen.getByText("GitHub")).toBeInTheDocument()
     );
   });
 
@@ -75,7 +83,15 @@ describe("Dashboard", () => {
 
   it("shows placeholder subtitle when no providers configured", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetGroupsWithSummary")) return Promise.resolve({ groups: [] });
+      if (query.includes("GetGroupsWithSummary")) {
+        return Promise.resolve({
+          groups: { nodes: [] },
+          githubTeams: [],
+          githubOrgs: [],
+          discordServers: [],
+          googleWorkspaces: [],
+        });
+      }
       return Promise.resolve({});
     });
 

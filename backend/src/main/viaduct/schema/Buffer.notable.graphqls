@@ -1,0 +1,16 @@
+"""A social media profile connected via Buffer."""
+type BufferProfile @scope(to: ["default"]) {
+  id: ID!
+  service: String!
+  formattedUsername: String!
+}
+
+"""A post queued or published via Buffer."""
+type BufferPost @scope(to: ["default"]) {
+  id: ID!
+  text: String!
+  status: String!
+  scheduledAt: String
+  createdAt: String!
+  profileId: String!
+}

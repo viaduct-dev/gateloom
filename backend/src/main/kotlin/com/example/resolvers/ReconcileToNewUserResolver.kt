@@ -30,10 +30,9 @@ class ReconcileToNewUserResolver(
                 .linkedUserEmail(input.email)
                 .verified(false)
                 .build()
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return ProviderUserViewPayload.Builder(ctx).userErrors(errors).build()
         }
+        return ProviderUserViewPayload.Builder(ctx).userErrors(errors).providerUserView(providerUserView).build()
     }
 }

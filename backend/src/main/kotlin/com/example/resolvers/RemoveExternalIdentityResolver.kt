@@ -12,10 +12,9 @@ class RemoveExternalIdentityResolver : MutationResolvers.RemoveExternalIdentity(
         try {
             require(ctx.isAdmin) { "Admin required" }
             ctx.authenticatedClient.removeExternalIdentity(ctx.arguments.identityId.internalID)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

@@ -24,10 +24,9 @@ class RegisterGoogleWorkspaceResolver(
                 ctx.authenticatedClient, input.domain, input.name
             )
             googleWorkspace = google.toGrt(ctx, group)
-            return RegisterGoogleWorkspacePayload.Builder(ctx).userErrors(errors).googleWorkspace(googleWorkspace).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return RegisterGoogleWorkspacePayload.Builder(ctx).userErrors(errors).build()
         }
+        return RegisterGoogleWorkspacePayload.Builder(ctx).userErrors(errors).googleWorkspace(googleWorkspace).build()
     }
 }

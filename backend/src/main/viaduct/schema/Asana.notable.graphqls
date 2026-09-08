@@ -1,0 +1,74 @@
+"""An Asana project managed by ViaAccess."""
+type AsanaProject implements Node @scope(to: ["asana"]) {
+  id: ID!
+  name: String!
+  gid: String!
+  memberships: [AsanaProjectMembership!]! @resolver
+  """Users with access to this project (via group memberships), with reconciliation status."""
+  providerUsers: [ProviderUserView!]! @resolver
+  createdAt: String!
+}
+
+"""Grants a ViaAccess group a permission level on an Asana project."""
+type AsanaProjectMembership implements Node @scope(to: ["asana"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  permission: AsanaPermission!
+  syncStatus: PolicySyncStatus!
+}
+
+enum AsanaPermission @scope(to: ["asana"]) {
+  COMMENTER
+  EDITOR
+  MANAGER
+}
+
+"""A user found in the Asana workspace, with optional ViaAccess match."""
+type AsanaProviderUser @scope(to: ["asana"]) {
+  externalUserId: String!
+  externalUsername: String!
+  email: String
+  matchedUserId: String
+}
+
+type AsanaIdentityImportSummary @scope(to: ["asana"]) {
+  imported: Int!
+  alreadyMapped: Int!
+  unmatched: Int!
+  unmatchedUsernames: [String!]!
+}
+
+input RegisterAsanaProjectInput @scope(to: ["asana"]) {
+  gid: String!
+  name: String!
+}
+
+input CreateAsanaProjectMembershipInput @scope(to: ["asana"]) {
+  externalGroupId: ID! @idOf(type: "AsanaProject")
+  groupId: ID! @idOf(type: "Group")
+  permission: AsanaPermission!
+}
+
+input DeleteAsanaProjectMembershipInput @scope(to: ["asana"]) {
+  membershipId: ID! @idOf(type: "AsanaProjectMembership")
+}
+
+input SetAsanaIdentityInput @scope(to: ["asana"]) {
+  personId: String!
+  externalUserId: String!
+  externalUsername: String!
+}
+
+type RegisterAsanaProjectPayload implements MutationPayload @scope(to: ["asana"]) {
+  userErrors: [UserError!]!
+  asanaProject: AsanaProject
+}
+type CreateAsanaProjectMembershipPayload implements MutationPayload @scope(to: ["asana"]) {
+  userErrors: [UserError!]!
+  asanaProjectMembership: AsanaProjectMembership
+}
+type ImportAsanaIdentitiesPayload implements MutationPayload @scope(to: ["asana"]) {
+  userErrors: [UserError!]!
+  importSummary: AsanaIdentityImportSummary
+}

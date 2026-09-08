@@ -24,10 +24,9 @@ class RegisterAsanaProjectResolver(
                 ctx.authenticatedClient, input.gid, input.name
             )
             asanaProject = project.toGrt(ctx, group)
-            return RegisterAsanaProjectPayload.Builder(ctx).userErrors(errors).asanaProject(asanaProject).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return RegisterAsanaProjectPayload.Builder(ctx).userErrors(errors).build()
         }
+        return RegisterAsanaProjectPayload.Builder(ctx).userErrors(errors).asanaProject(asanaProject).build()
     }
 }

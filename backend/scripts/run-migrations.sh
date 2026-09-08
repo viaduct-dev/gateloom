@@ -81,6 +81,12 @@ run_module() {
 # Core always runs first
 run_module "core"
 
+# Flyway keeps a lock on its history table until migrate() returns, so the
+# RLS change for that table must be applied in a separate connection.
+echo "[Migrations] Securing flyway_schema_history..."
+java -cp "/app/build/install/viaduct-backend/lib/*" com.example.FlywayHistorySecurityKt
+echo "[Migrations] flyway_schema_history secured."
+
 # Auto-discover all other modules
 for conf_file in "$FLYWAY_CONF_DIR"/*.conf; do
     module=$(basename "$conf_file" .conf)

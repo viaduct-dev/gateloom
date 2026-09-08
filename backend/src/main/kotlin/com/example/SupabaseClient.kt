@@ -435,7 +435,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$memberId")
+            parameter("_uuid_id", "eq.$memberId")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
@@ -545,7 +545,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "eq.$personId")
+            parameter("_uuid_id", "eq.$personId")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).firstOrNull()
@@ -558,7 +558,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "in.($inClause)")
+            parameter("_uuid_id", "in.($inClause)")
             parameter("select", "*")
         }
         return json.decodeFromString(response.bodyAsText())
@@ -608,7 +608,7 @@ class AuthenticatedSupabaseClient internal constructor(
                 header("apikey", supabaseKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
-                parameter(idColumn, "eq.${existingList.first().id}")
+                parameter("_uuid_id", "eq.${existingList.first().id}")
                 setBody("""{"display_name":${json.encodeToString(displayName)}}""")
             }
             return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.bodyAsText()).first()
@@ -652,7 +652,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter(idColumn, "eq.$personId")
+            parameter("_uuid_id", "eq.$personId")
             parameter("select", "*")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -667,7 +667,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "eq.$personId")
+            parameter("_uuid_id", "eq.$personId")
         }
         return true
     }
@@ -677,7 +677,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/external_identities") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "eq.$identityId")
+            parameter("_uuid_id", "eq.$identityId")
         }
         return true
     }
@@ -698,7 +698,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter(idColumn, "eq.$personId")
+            parameter("_uuid_id", "eq.$personId")
             contentType(ContentType.Application.Json)
             setBody("""{"auth_user_id":"$authUserId"}""")
         }
@@ -727,7 +727,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/persons") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "eq.$sourcePersonId")
+            parameter("_uuid_id", "eq.$sourcePersonId")
         }
         return true
     }
@@ -784,7 +784,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter(idColumn, "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -810,7 +810,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/external_groups") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter(idColumn, "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
     }
 
@@ -820,7 +820,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter(idColumn, "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             contentType(ContentType.Application.Json)
             setBody("""{"requestable":$requestable}""")
         }
@@ -865,7 +865,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -885,7 +885,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -933,7 +933,7 @@ class AuthenticatedSupabaseClient internal constructor(
         httpClient.delete("$supabaseUrl/rest/v1/tenant_asset_policies") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return true
     }
@@ -1514,14 +1514,14 @@ class AuthenticatedSupabaseClient internal constructor(
         val selectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("select", idColumn)
+            parameter("select", "_uuid_id")
             parameter("status", "in.(PENDING,FAILED)")
             parameter("or", "(next_retry_at.is.null,next_retry_at.lte.$now)")
             parameter("order", "created_at.asc")
             parameter("limit", "1")
         }
         val candidateId = json.decodeFromString<List<Map<String, String>>>(selectResponse.bodyAsText())
-            .firstOrNull()?.get(idColumn) ?: return null
+            .firstOrNull()?.get("_uuid_id") ?: return null
 
         // Step 2: atomically claim by patching status=RUNNING where id=<id> AND status IN (PENDING,FAILED).
         // If another worker already claimed it the status won't match and we get an empty result.
@@ -1529,7 +1529,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter(idColumn, "eq.$candidateId")
+            parameter("_uuid_id", "eq.$candidateId")
             parameter("status", "in.(PENDING,FAILED)")
             contentType(ContentType.Application.Json)
             setBody("""{"status":"RUNNING","next_retry_at":null}""")
@@ -1543,7 +1543,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter(idColumn, "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -1666,7 +1666,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter(idColumn, "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             contentType(ContentType.Application.Json)
             setBody(body)
         }
@@ -1978,6 +1978,26 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     /**
+     * Checks whether the caller is a member of the given group by calling the same
+     * `is_group_member` Postgres function the RLS policies on groups/group_members use —
+     * rather than re-deriving membership in application code — so there is exactly one
+     * definition of "is a member" to keep consistent. Uses this client's own access token
+     * (not a service-role key) so `auth.uid()` inside the function resolves to the caller.
+     */
+    suspend fun isGroupMember(groupId: String): Boolean {
+        val body = """{"group_uuid":"$groupId"}"""
+        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/is_group_member") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        val responseBody = response.bodyAsText()
+        if (!response.status.isSuccess()) return false
+        return json.decodeFromString<Boolean>(responseBody)
+    }
+
+    /**
      * Returns all external groups that have a membership referencing the given ViaAccess group.
      * Queries github_team_memberships and asana_project_memberships for the group,
      * then resolves each external group.
@@ -2168,7 +2188,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             parameter("select", "*")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
         }
         return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
     }
@@ -2200,7 +2220,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("status", "eq.PENDING")  // Only update if still PENDING — concurrent reviewer gets empty response
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -2242,6 +2262,18 @@ class AuthenticatedSupabaseClient internal constructor(
         return json.decodeFromString(response.bodyAsText())
     }
 
+    suspend fun getImportRequestById(id: String): com.example.services.ImportRequestEntity? {
+        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/import_requests") {
+            header("Authorization", "Bearer $accessToken")
+            header("apikey", supabaseKey)
+            parameter("_uuid_id", "eq.$id")
+            parameter("select", "*")
+        }
+        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(
+            response.bodyAsText()
+        ).firstOrNull()
+    }
+
     suspend fun updateImportRequest(
         id: String,
         status: String,
@@ -2261,7 +2293,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("status", "eq.PENDING")
             contentType(ContentType.Application.Json)
             setBody(body)
@@ -2347,7 +2379,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("apikey", supabaseKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             setBody(body)
         }
         return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
@@ -2378,7 +2410,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
             header("Authorization", "Bearer $accessToken")
             header("apikey", supabaseKey)
-            parameter("id", "eq.$id")
+            parameter("_uuid_id", "eq.$id")
             parameter("select", "*")
         }
         return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
@@ -2403,7 +2435,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             parameter("auth_user_id", "eq.$authId")
-            parameter(idColumn, "neq.$personId")  // don't delete the real person if trigger somehow linked it
+            parameter("_uuid_id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
         }
 
         // Link the real person to this auth user
@@ -2411,7 +2443,7 @@ class AuthenticatedSupabaseClient internal constructor(
             header("Authorization", "Bearer $serviceRoleKey")
             header("apikey", serviceRoleKey)
             contentType(ContentType.Application.Json)
-            parameter(idColumn, "eq.$personId")
+            parameter("_uuid_id", "eq.$personId")
             setBody("""{"auth_user_id":"$authId"}""")
         }
     }

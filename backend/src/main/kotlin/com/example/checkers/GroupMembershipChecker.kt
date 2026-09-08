@@ -1,7 +1,6 @@
 package com.example.checkers
 
 import com.example.config.RequestContext
-import com.example.services.GroupService
 import viaduct.engine.api.CheckerResult
 import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.api.EngineExecutionContext
@@ -22,12 +21,13 @@ private const val GROUP_ID_KEY = "groupId"
 /**
  * Enforces group membership: the requesting user must be a member of the Group being resolved.
  *
- * Uses a RequiredSelectionSet to read the resolved `id` field from the Group object, then
- * queries Supabase to verify membership. This replaces what @requiresGroupMembership expressed
- * as a schema directive in Viaduct versions prior to 0.28.0.
+ * Uses a RequiredSelectionSet to read the resolved `id` field from the Group object, then calls
+ * the same `is_group_member` Postgres function the RLS policies on groups/group_members use —
+ * rather than re-deriving membership in application code — so there's exactly one definition of
+ * "is a member" for both layers to agree on. This replaces what @requiresGroupMembership
+ * expressed as a schema directive in Viaduct versions prior to 0.28.0.
  */
 class GroupMembershipCheckerExecutor(
-    private val groupService: GroupService,
     groupTypeName: String,
 ) : CheckerExecutor {
 
@@ -65,7 +65,7 @@ class GroupMembershipCheckerExecutor(
         val userId = graphQLContext.userId
 
         return try {
-            val isMember = groupService.isUserMemberOfGroup(userId, groupId, requestContext)
+            val isMember = requestContext.authenticatedClient.isGroupMember(groupId)
             if (isMember) CheckerResult.Success
             else GroupMembershipError("User $userId is not a member of group $groupId")
         } catch (e: Exception) {
@@ -86,9 +86,7 @@ class GroupMembershipError(message: String) : CheckerResult.Error {
  * In Viaduct 0.28+ custom schema directives are not allowed, so the set of protected
  * types is declared here in code rather than via a @requiresGroupMembership directive.
  */
-class GroupMembershipCheckerExecutorFactory(
-    private val groupService: GroupService,
-) : CheckerExecutorFactory {
+class GroupMembershipCheckerExecutorFactory : CheckerExecutorFactory {
 
     override fun checkerExecutorForField(
         schema: ViaductSchema,
@@ -101,6 +99,6 @@ class GroupMembershipCheckerExecutorFactory(
         typeName: String,
     ): CheckerExecutor? {
         if (typeName != "Group") return null
-        return GroupMembershipCheckerExecutor(groupService, typeName)
+        return GroupMembershipCheckerExecutor(typeName)
     }
 }

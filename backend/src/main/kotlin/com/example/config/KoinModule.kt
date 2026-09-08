@@ -18,6 +18,8 @@ import com.example.sync.BufferClient
 import com.example.sync.DiscordClient
 import com.example.sync.GitHubOrgClient
 import com.example.sync.GitHubSyncExecutor
+import dev.viaduct.persistence.runtime.SubtreeClient
+import dev.viaduct.persistence.runtime.SubtreeRequestHeaders
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
@@ -32,7 +34,11 @@ import org.koin.dsl.module
  * can survive CRaC checkpoint/restore independently of the server.
  * Request-scoped context creation is handled directly by the auth plugin.
  */
-fun appModule(supabaseUrl: String, supabaseKey: String) = module {
+fun appModule(supabaseUrl: String, supabaseKey: String, subtreeUrl: String? = null) = module {
+    // @subtree types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
+    // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
+    // a separately-hosted service. subtreeUrl is only overridden by tests (WireMock).
+    val resolvedSubtreeUrl = subtreeUrl ?: "$supabaseUrl/graphql/v1"
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -46,8 +52,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
 
     // Database (lazy DataSource — credentials read after CRaC restore)
     single { DatabaseConfig() }
-    // DSLContext is a factory: each call creates a new context backed by the shared pool
-    factory { get<DatabaseConfig>().dslContext() }
 
     // Core services (singletons)
     single { SupabaseService(supabaseUrl, supabaseKey, get()) }
@@ -60,6 +64,18 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
+    single {
+        SubtreeClient(
+            httpClient = get(),
+            endpoint = resolvedSubtreeUrl,
+            requestHeaders = SubtreeRequestHeaders { ctx ->
+                mapOf(
+                    "Authorization" to "Bearer ${ctx.graphQLContext.accessToken}",
+                    "apikey" to supabaseKey,
+                )
+            },
+        )
+    }
     single<ViaAccessAuthorizationService> { PostgresAuthorizationService() }
     // These are factories (not singletons) so that env vars are read at request
     // time rather than at Koin init. This keeps CRaC checkpoints clean — no
@@ -93,8 +109,20 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     singleOf(::GroupQueryResolver)
     singleOf(::MyGroupsQueryResolver)
     singleOf(::MyPersonQueryResolver)
-    singleOf(::GroupMembersResolver)
-    singleOf(::GroupMemberPersonResolver)
+
+    // Selective Node resolvers for every locally persisted GraphQL type.
+    singleOf(::AccessRequestNodeResolver)
+    singleOf(::ExternalGroupNodeResolver)
+    singleOf(::ExternalGroupAccessNodeResolver)
+    singleOf(::ExternalIdentityNodeResolver)
+    singleOf(::GroupNodeResolver)
+    singleOf(::GroupMemberNodeResolver)
+    singleOf(::ImportRequestNodeResolver)
+    singleOf(::OnboardingRequestNodeResolver)
+    singleOf(::PersonNodeResolver)
+    singleOf(::SyncJobNodeResolver)
+    singleOf(::TenantAssetNodeResolver)
+    singleOf(::TenantAssetPolicyNodeResolver)
 
     // Resolvers - Group Mutations
     singleOf(::CreateGroupResolver)
@@ -108,9 +136,6 @@ fun appModule(supabaseUrl: String, supabaseKey: String) = module {
     // Resolvers - TenantAsset (default tenant)
     singleOf(::TenantAssetsQueryResolver)
     singleOf(::TenantAssetQueryResolver)
-    singleOf(::TenantAssetPoliciesResolver)
-    singleOf(::TenantAssetPolicyTenantAssetResolver)
-    singleOf(::TenantAssetPolicyGroupResolver)
     singleOf(::GrantTenantAccessResolver)
     singleOf(::RevokeTenantAccessResolver)
     singleOf(::GrantGroupAccessResolver)

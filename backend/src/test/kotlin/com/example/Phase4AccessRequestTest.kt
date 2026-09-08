@@ -24,9 +24,9 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 /**
  * Integration tests for Phase 4: approval workflow, requestable assets, and access request state machine.
@@ -66,7 +66,7 @@ class Phase4AccessRequestTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
@@ -156,12 +156,12 @@ class Phase4AccessRequestTest : FunSpec({
                 }
 
             suspend fun lookupPersonId(authUserId: String): String {
-                val body = adminGet("/rest/v1/persons?auth_user_id=eq.$authUserId&select=id").bodyAsText()
+                val body = adminGet("/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id").bodyAsText()
                 val node = objectMapper.readTree(body)
                 check(node.isArray && node.size() > 0) {
                     "No person row found for auth_user_id=$authUserId — run `supabase db reset` to apply the person-model migration. body=$body"
                 }
-                return node[0]["id"].asText()
+                return node[0]["_uuid_id"].asText()
             }
 
             // Create editor user
@@ -179,28 +179,28 @@ class Phase4AccessRequestTest : FunSpec({
             val requesterPersonId = lookupPersonId(requesterUserId)
 
             // Get default tenant_asset id
-            val taBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.default&select=id").bodyAsText()
-            val defaultTenantAssetId = objectMapper.readTree(taBody)[0]["id"].asText()
+            val taBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id").bodyAsText()
+            val defaultTenantAssetId = objectMapper.readTree(taBody)[0]["_uuid_id"].asText()
 
             // Grant EDITOR on default to editorUser (via group)
             val editorGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"editor-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(editorGroupId, editorPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on default to requesterUser (via group)
             val requesterGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"requester-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(requesterGroupId, requesterPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$requesterGroupId","permission":"REQUESTER"}""")
 
             // Create a GitHub tenant_asset row (needed for assets.tenant_name FK)
-            val githubTaBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.github&select=id").bodyAsText()
+            val githubTaBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id").bodyAsText()
             val githubTenantAssetId = objectMapper.readTree(githubTaBody).let {
-                if (it.size() > 0) it[0]["id"].asText()
-                else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["id"].asText()
+                if (it.size() > 0) it[0]["_uuid_id"].asText()
+                else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["_uuid_id"].asText()
             }
 
             // Create a test external group (GitHub team, not yet requestable)
@@ -208,28 +208,29 @@ class Phase4AccessRequestTest : FunSpec({
                 adminPost("/rest/v1/external_groups", """{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"test-org/test-team-$ts","name":"test-team-$ts","requestable":false}""").bodyAsText()
             )
             testAssetId = assetBody[0]["id"].asText()
+            val testAssetUuid = assetBody[0]["_uuid_id"].asText()
 
             // Also insert a github_team_groups row required by the schema
-            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetId","org":"test-org","slug":"test-team-$ts"}""")
+            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetUuid","org":"test-org","slug":"test-team-$ts"}""")
 
             // Grant EDITOR on github tenant to editorUser (needed for setAssetRequestable)
             val editorGitHubGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"editor-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(editorGitHubGroupId, editorPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGitHubGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on github tenant to requesterUser (requestGroupAccess checks asset.tenant_name)
             val githubRequesterGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"requester-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(githubRequesterGroupId, requesterPersonId)
             adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$githubRequesterGroupId","permission":"REQUESTER"}""")
 
             // Create a group for the requester to request access with
             testGroupId = objectMapper.readTree(
                 adminPost("/rest/v1/groups", """{"name":"access-test-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
-            )[0]["id"].asText()
+            )[0]["_uuid_id"].asText()
             adminAddMember(testGroupId, requesterPersonId)
 
             println("Phase4 setup: editor=$editorEmail requester=$requesterEmail asset=$testAssetId group=$testGroupId")
@@ -310,12 +311,23 @@ class Phase4AccessRequestTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $editorToken")
                 setBody(gql(editorToken,
-                    """{ pendingAccessRequests(tenantName: "github") { id status requestedBy } }"""))
+                    """{ pendingAccessRequests(tenantName: "github") {
+                        id
+                        status
+                        requestedBy
+                        externalGroup { id }
+                        group { id }
+                    } }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
             val body = resp.bodyAsText()
             body shouldContainJsonKey "data.pendingAccessRequests"
             body shouldContain "PENDING"
+            val request = objectMapper.readTree(body)["data"]["pendingAccessRequests"]
+                .first { it["id"].asText() == accessRequestId }
+            request["externalGroup"]["id"].asText() shouldBe testAssetId
+            request["group"]["id"].asText() shouldBe java.util.Base64.getEncoder()
+                .encodeToString("Group:$testGroupId".toByteArray())
         }
     }
 

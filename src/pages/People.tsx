@@ -18,7 +18,7 @@ const PENDING_ONBOARDING_REQUESTS = `
   query PendingOnboardingRequests {
     pendingOnboardingRequests {
       id
-      personId
+      person { id }
       githubUsername
       discordUsername
       googleEmail
@@ -47,7 +47,7 @@ const REJECT_ONBOARDING = `
 
 interface OnboardingRequest {
   id: string;
-  personId: string;
+  person: Pick<Person, "id">;
   githubUsername?: string;
   discordUsername?: string;
   googleEmail?: string;
@@ -73,7 +73,7 @@ interface Person {
 
 interface ExternalIdentity {
   id: string;
-  personId: string;
+  person: Pick<Person, "id">;
   provider: string;
   externalUserId: string;
   externalUsername: string;
@@ -268,10 +268,7 @@ export default function People() {
 
       <div className="space-y-3">
         {persons.map((person) => {
-          // Match person GlobalID → raw UUID to find their onboarding request
-          const personUuid = (() => { try { return atob(person.id).split(":").slice(1).join(":"); } catch { return person.id; } })();
-          const allRequests = [...pendingRequests, ...(onboardingData?.pendingOnboardingRequests ?? [])];
-          const onboardingReq = allRequests.find((r) => r.personId === personUuid);
+          const onboardingReq = pendingRequests.find((request) => request.person.id === person.id);
           return (
             <PersonRow
               key={person.id}

@@ -23,9 +23,9 @@ import io.ktor.server.engine.*
 import org.crac.Core
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
-import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 
 private val logger = org.slf4j.LoggerFactory.getLogger("CracMain")
 
@@ -70,13 +70,11 @@ fun main() {
         logger.warn("SUPABASE_ANON_KEY is not set — GraphQL queries will fail")
     }
 
-    // Start Koin first so GroupService is available before Viaduct calls the
-    // CheckerExecutorFactoryCreator lambda during build().
     logger.info("Initializing Koin container...")
     val cracInjector = DelegatingTenantCodeInjector()
     val koin = koinApplication {
         slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"), com.example.resolvers.generatedCrudModule)
+        modules(appModule(supabaseUrl, supabaseKey ?: "NOT_CONFIGURED"))
     }.koin
 
     // Eagerly resolve all singletons to force class loading and object creation
@@ -84,7 +82,7 @@ fun main() {
     koin.get<SupabaseService>()
     koin.get<AuthService>()
     koin.get<UserService>()
-    val groupService = koin.get<GroupService>()
+    koin.get<GroupService>()
 
     // Wire the delegating injector to the live Koin instance
     cracInjector.delegate = KoinTenantCodeInjector(koin)
@@ -117,10 +115,7 @@ fun main() {
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped(
-            "admin",
-            setOf("default", "github", "asana", "discord", "google", "admin", "public"),
-        ),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaAccessService = koin.get<ViaAccessService>()
@@ -130,7 +125,7 @@ fun main() {
         .withScopedSchemas(scopes)
         .withCheckerExecutorFactoryCreator { _ ->
             object : CheckerExecutorFactory {
-                private val groupChecker = GroupMembershipCheckerExecutorFactory(groupService)
+                private val groupChecker = GroupMembershipCheckerExecutorFactory()
                 private val tenantChecker = TenantAccessCheckerExecutorFactory(viaAccessService)
                 override fun checkerExecutorForField(schema: ViaductSchema, typeName: String, fieldName: String): CheckerExecutor? =
                     groupChecker.checkerExecutorForField(schema, typeName, fieldName)

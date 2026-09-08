@@ -3,12 +3,17 @@ package com.example.resolvers
 import com.example.resolvers.resolverbases.QueryResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.subtree.accessRequestRef
+import dev.viaduct.persistence.runtime.SubtreeClient
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequest
 
 @Resolver
 class PendingAccessRequestsResolver(
     private val authService: ViaAccessAuthorizationService,
+    private val subtreeClient: SubtreeClient,
 ) : QueryResolvers.PendingAccessRequests() {
     override suspend fun resolve(ctx: Context): List<AccessRequest> {
         val tenantName = ctx.arguments.tenantName
@@ -23,9 +28,20 @@ class PendingAccessRequestsResolver(
             false
         }
 
-        val requests = ctx.authenticatedClient.getPendingAccessRequests(tenantName)
-        val visible = if (isEditor) requests else requests.filter { it.requested_by == ctx.userId }
-
-        return visible.map { it.toGrt(ctx) }
+        val requesterFilter = if (isEditor) "" else ", requestedBy: {eq: \$requestedBy}"
+        val variableDefinitions =
+            if (isEditor) "\$tenantName: String!" else "\$tenantName: String!, \$requestedBy: UUID!"
+        val variables = buildJsonObject {
+            put("tenantName", tenantName)
+            if (!isEditor) put("requestedBy", ctx.userId)
+        }
+        return subtreeClient.fetchUuidIds(
+            ctx = ctx,
+            collectionField = "accessRequestCollection",
+            arguments =
+                "(filter: {tenantName: {eq: \$tenantName}, status: {eq: PENDING}$requesterFilter})",
+            variableDefinitions = variableDefinitions,
+            variables = variables,
+        ).map(ctx::accessRequestRef)
     }
 }

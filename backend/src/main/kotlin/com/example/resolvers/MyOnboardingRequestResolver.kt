@@ -2,6 +2,7 @@ package com.example.resolvers
 
 import com.example.AuthenticatedSupabaseClient
 import com.example.resolvers.resolverbases.QueryResolvers
+import com.example.subtree.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequest
 
@@ -14,7 +15,9 @@ class MyOnboardingRequestResolver(
         val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
 
         val existing = svc.getOnboardingRequestByPerson(person.id)
-        if (existing != null) return existing.toGrt(ctx)
+        if (existing != null) {
+            return ctx.onboardingRequestRef(existing.id)
+        }
 
         // New OAuth signup — if they have no admin-set identities, create a pending
         // onboarding request so they get gated to /onboard to fill in their details.
@@ -22,6 +25,6 @@ class MyOnboardingRequestResolver(
         if (identities.isNotEmpty()) return null
 
         val request = svc.createOnboardingRequest(person.id)
-        return request.toGrt(ctx)
+        return ctx.onboardingRequestRef(request.id)
     }
 }

@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
-import { executeGraphQL, GET_GROUPS_WITH_SUMMARY } from "@/lib/graphql";
+import { executeGraphQL, GET_GROUPS_WITH_SUMMARY, type NodeCollection } from "@/lib/graphql";
 
 interface GroupMember {
   id: string;
@@ -12,7 +12,15 @@ interface AccessSummaryEntry {
   groupType: string;
   groupName: string;
   syncStatus: string;
-  lastError?: string;
+}
+
+interface ExternalGroupAccessResponse {
+  id: string;
+  externalGroup: {
+    groupType: string;
+    name: string;
+  };
+  syncStatus: string;
 }
 
 interface Group {
@@ -21,6 +29,11 @@ interface Group {
   status: string;
   members: GroupMember[];
   accessSummary: AccessSummaryEntry[];
+}
+
+interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
+  members: NodeCollection<GroupMember>;
+  externalAccesses: NodeCollection<ExternalGroupAccessResponse>;
 }
 
 function groupSyncHealth(group: Group): SyncHealth {
@@ -41,7 +54,7 @@ export default function Dashboard() {
   const { data } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => executeGraphQL<{
-      groups: Group[];
+      groups: NodeCollection<GroupResponse>;
       githubTeams: { id: string }[];
       githubOrgs: { id: string }[];
       discordServers: { id: string }[];
@@ -49,7 +62,16 @@ export default function Dashboard() {
     }>(GET_GROUPS_WITH_SUMMARY),
   });
 
-  const groups = data?.groups ?? [];
+  const groups = (data?.groups.nodes ?? []).map((group) => ({
+    ...group,
+    members: group.members.nodes,
+    accessSummary: group.externalAccesses.nodes.map((access) => ({
+      id: access.id,
+      groupType: access.externalGroup.groupType,
+      groupName: access.externalGroup.name,
+      syncStatus: access.syncStatus,
+    })),
+  }));
   const health = computeSyncHealth(groups);
 
   const totalMembers = groups.reduce((sum, g) => sum + g.members.length, 0);
@@ -142,9 +164,6 @@ export default function Dashboard() {
                       {unhealthyEntries.map((e) => (
                         <div key={e.id} className="rounded-lg bg-slate-900 px-3 py-2 text-xs">
                           <span className="text-slate-400">{e.groupName}</span>
-                          {e.lastError && (
-                            <p className="mt-0.5 text-orange-300/80 break-words">{e.lastError}</p>
-                          )}
                         </div>
                       ))}
                     </div>

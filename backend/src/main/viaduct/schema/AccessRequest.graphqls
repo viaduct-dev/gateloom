@@ -5,31 +5,18 @@ Approval uses CAS (PENDING → APPROVED) followed by idempotent side-effects
 (policy upsert, sync enqueue, audit log). If side-effects fail after the
 status transition commits, re-calling approveAccessRequest replays them.
 """
-type AccessRequest implements Node @scope(to: ["default"]) {
+type AccessRequest implements Node @scope(to: ["default"]) @subtree @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
-  externalGroupId: String!
-  groupId: String!
+  externalGroup: ExternalGroup!
+  group: Group!
   requestedPermission: String!
   status: AccessRequestStatus!
-  requestedBy: String!
-  reviewedBy: String
-  requestedAt: String!
-  reviewedAt: String
+  requestedBy: ID!
+  reviewedBy: ID
+  requestedAt: DateTime!
+  reviewedAt: DateTime
   reviewerNote: String
-}
-
-"""
-A discoverable external group that a REQUESTER can ask for access to.
-Deliberately does not expose membership state, group grants, or sync health.
-"""
-type RequestableAsset @scope(to: ["default"]) {
-  id: ID!
-  tenantName: String!
-  groupType: String!
-  name: String!
-  externalId: String!
-  availablePermissions: [String!]!
 }
 
 enum AccessRequestStatus @scope(to: ["default"]) {
@@ -40,7 +27,7 @@ enum AccessRequestStatus @scope(to: ["default"]) {
 }
 
 input RequestGroupAccessInput @scope(to: ["default"]) {
-  assetId: ID!
+  assetId: ID! @idOf(type: "ExternalGroup")
   groupId: ID! @idOf(type: "Group")
   requestedPermission: String!
 }
@@ -58,7 +45,7 @@ extend type Query @scope(to: ["default"]) {
   Requires TenantAsset(tenantName) EDITOR or higher.
   Requesters can also see their own past requests here.
   """
-  pendingAccessRequests(tenantName: String!): [AccessRequest!]! @resolver
+  pendingAccessRequests(tenantName: String!): [AccessRequest!]! @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {

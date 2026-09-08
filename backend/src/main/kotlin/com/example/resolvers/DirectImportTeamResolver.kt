@@ -6,10 +6,10 @@ import com.example.services.GroupService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
+import com.example.subtree.groupRef
 import com.example.sync.GitHubOrgClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.DirectImportTeamPayload
-import viaduct.api.grts.GroupStatus
 
 @Resolver
 class DirectImportTeamResolver(
@@ -42,21 +42,11 @@ class DirectImportTeamResolver(
                 ctx.authenticatedClient, externalGroup.id, viaGroup.id, "MEMBER"
             )
 
-            group = viaduct.api.grts.Group.Builder(ctx)
-                .id(ctx.globalIDFor(viaduct.api.grts.Group.Reflection, viaGroup.id))
-                .name(viaGroup.name)
-                .description(viaGroup.description)
-                .createdBy(viaGroup.created_by)
-                .status(GroupStatus.ACTIVE)
-                .members(emptyList())
-                .accessSummary(emptyList())
-                .createdAt(viaGroup.created_at)
-                .updatedAt(viaGroup.updated_at)
-                .build()
+            group = ctx.groupRef(viaGroup.id)
             return DirectImportTeamPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return DirectImportTeamPayload.Builder(ctx).userErrors(errors).build()
         }
+        return DirectImportTeamPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }
