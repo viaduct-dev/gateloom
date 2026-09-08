@@ -1,6 +1,5 @@
 package com.example.services
 
-import com.example.schemaIdColumn
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpStatusCode
@@ -9,7 +8,7 @@ import kotlinx.serialization.json.Json
 class EncodedIdCompatibilityTest : FunSpec({
     val json = Json { ignoreUnknownKeys = true }
 
-    test("group REST payload uses the UUID column as the application ID") {
+    test("group database payload uses the UUID column as the application ID") {
         val group = json.decodeFromString<CheckboxGroupEntity>(
             """
             {
@@ -28,7 +27,7 @@ class EncodedIdCompatibilityTest : FunSpec({
         group.id shouldBe "367db2b5-7beb-4951-be0d-b60ef84d72be"
     }
 
-    test("external access REST payload uses the UUID column as the application ID") {
+    test("external access database payload uses the UUID column as the application ID") {
         val access = json.decodeFromString<ExternalGroupAccessEntity>(
             """
             {
@@ -101,10 +100,4 @@ class EncodedIdCompatibilityTest : FunSpec({
         externalGroup.id shouldBe "0b2312b7-da85-4d73-8a10-eeb2747e4356"
     }
 
-    test("REST schema detection only falls back for an undefined column") {
-        schemaIdColumn(HttpStatusCode.OK, null) shouldBe "_uuid_id"
-        schemaIdColumn(HttpStatusCode.BadRequest, "42703") shouldBe "id"
-        schemaIdColumn(HttpStatusCode.BadRequest, "42501") shouldBe null
-        schemaIdColumn(HttpStatusCode.Unauthorized, null) shouldBe null
-    }
 })

@@ -97,7 +97,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
     // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
-    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    // pg_graphql needs the opposite — apikey only, no Authorization header. See KAN-16.
     val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
     // Collection fragments alias pg_graphql's edges field so response restoration can
@@ -204,32 +204,32 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
+                val personResp = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
                 val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Create a bootstrap group for this test user
-                val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                val groupResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
                     adminHeaders()
                     setBody("""{"name":"test-editor-group","created_by":"$userId"}""")
                 }
                 val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Add person to group
-                adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                adminHttp.databasePost("$supabaseUrl/database/group_members") {
                     adminHeaders()
                     setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
                 }
 
                 // Look up the default tenant_asset id
-                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
+                val taResp = adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
                 val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Grant EDITOR on default tenant to the group
-                adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+                adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
                     adminHeaders()
                     setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"EDITOR"}""")
                 }

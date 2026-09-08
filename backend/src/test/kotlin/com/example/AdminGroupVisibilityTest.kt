@@ -54,7 +54,7 @@ class AdminGroupVisibilityTest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
     // GoTrue's admin API (/auth/v1/admin/*) requires a legacy JWT-shaped Authorization: Bearer
-    // token and rejects the opaque key above outright; PostgREST (/rest/v1/*) requires the
+    // token and rejects the opaque key above outright; pg_graphql requires the
     // opposite — the opaque key as `apikey` only, with no Authorization header at all. See KAN-16.
     val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
 
@@ -155,7 +155,7 @@ class AdminGroupVisibilityTest : FunSpec({
             // ── Create person records ─────────────────────────────────────────
             suspend fun getOrCreatePerson(authUserId: String, name: String): String {
                 // Try insert first
-                val insertResp = adminHttp.post("$supabaseUrl/rest/v1/persons") {
+                val insertResp = adminHttp.databasePost("$supabaseUrl/database/persons") {
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -166,7 +166,7 @@ class AdminGroupVisibilityTest : FunSpec({
                     return if (node.isArray) node[0]["_uuid_id"].asText() else node["_uuid_id"].asText()
                 }
                 // On conflict (409) fetch the existing record
-                val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
+                val fetchResp = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
                 return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
@@ -176,25 +176,25 @@ class AdminGroupVisibilityTest : FunSpec({
             memberPersonId = getOrCreatePerson(memberUserId!!, "Member Test $ts")
 
             // ── Create a group the admin IS a member of ────────────────────────
-            val adminGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+            val adminGroupResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"admin-owned-group-$ts","created_by":"$adminUserId"}""")
             }
             adminGroupId = om.readTree(adminGroupResp.bodyAsText())[0]["_uuid_id"].asText()
-            adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+            adminHttp.databasePost("$supabaseUrl/database/group_members") {
                 adminHeaders(this)
                 setBody("""{"group_id":"$adminGroupId","person_id":"$adminPersonId"}""")
             }
             adminMembershipId = java.util.UUID.randomUUID().toString()
 
             // ── Create a group the admin is NOT a member of ────────────────────
-            val outsiderResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+            val outsiderResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"member-only-group-$ts","created_by":"$memberUserId"}""")
             }
             outsiderGroupId = om.readTree(outsiderResp.bodyAsText())[0]["_uuid_id"].asText()
             // Only the member user is in this group
-            adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+            adminHttp.databasePost("$supabaseUrl/database/group_members") {
                 adminHeaders(this)
                 setBody("""{"group_id":"$outsiderGroupId","person_id":"$memberPersonId"}""")
             }
@@ -384,27 +384,27 @@ class AdminGroupVisibilityTest : FunSpec({
         runBlocking {
             // Bootstrap group that only grants github-tenant EDITOR — memberToken's user is a
             // member of THIS group, not of nonMemberGroupId.
-            val editorGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+            val editorGroupResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"member-github-editor-group-$ts","created_by":"$memberUserId"}""")
             }
             editorGroupId = om.readTree(editorGroupResp.bodyAsText())[0]["_uuid_id"].asText()
-            adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+            adminHttp.databasePost("$supabaseUrl/database/group_members") {
                 adminHeaders(this)
                 setBody("""{"group_id":"$editorGroupId","person_id":"$memberPersonId"}""")
             }
 
-            val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id") {
+            val githubTaResp = adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.github&select=_uuid_id") {
                 header("apikey", supabaseServiceKey)
             }
             val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["_uuid_id"].asText()
-            adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+            adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
                 adminHeaders(this)
                 setBody("""{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
             }
 
             // An external group the mutation will grant access to — any real GITHUB_TEAM row works.
-            val externalGroupResp = adminHttp.post("$supabaseUrl/rest/v1/external_groups") {
+            val externalGroupResp = adminHttp.databasePost("$supabaseUrl/database/external_groups") {
                 adminHeaders(this)
                 setBody("""{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"team-$ts","name":"team-$ts"}""")
             }

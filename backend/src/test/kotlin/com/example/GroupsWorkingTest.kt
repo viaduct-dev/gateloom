@@ -62,35 +62,35 @@ class GroupsWorkingTest : FunSpec({
                 builder.contentType(ContentType.Application.Json)
             }
             // Look up the person created by the auto-trigger
-            val personBody = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
+            val personBody = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                 header("apikey", supabaseServiceRoleKey)
             }.bodyAsText()
             val personId = om.readTree(personBody)[0]["_uuid_id"].asText()
 
             // Create a bootstrap group owned by this user, then grant EDITOR
-            val groupId = om.readTree(adminHttp.post("$supabaseUrl/rest/v1/groups") {
+            val groupId = om.readTree(adminHttp.databasePost("$supabaseUrl/database/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"bootstrap-editor-group","created_by":"$userId"}""")
             }.bodyAsText())[0]["_uuid_id"].asText()
 
-            adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+            adminHttp.databasePost("$supabaseUrl/database/group_members") {
                 header("apikey", supabaseServiceRoleKey)
                 header("Prefer", "return=representation,resolution=ignore-duplicates")
                 contentType(ContentType.Application.Json)
                 setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
             }
-            val taId = om.readTree(adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
+            val taId = om.readTree(adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                 header("apikey", supabaseServiceRoleKey)
             }.bodyAsText())[0]["_uuid_id"].asText()
 
-            adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+            adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
                 adminHeaders(this)
                 setBody("""{"tenant_asset_id":"$taId","group_id":"$groupId","permission":"EDITOR"}""")
             }
             println("✓ Granted TenantAsset(default): EDITOR via group $groupId")
         }
 
-        // 2. Create a group via REST client
+        // 2. Create a group via the pg_graphql-backed client
         val httpClient = HttpClient(CIO) {
             install(HttpTimeout) {
                 requestTimeoutMillis = 60_000
