@@ -13,9 +13,22 @@ pluginManagement {
             mavenLocal()
         }
         if (viaductVersion.endsWith("-SNAPSHOT")) {
-            maven("https://central.sonatype.com/repository/maven-snapshots/")
+            maven("https://central.sonatype.com/repository/maven-snapshots/") {
+                // dev.viaduct.persistence is under active local development; resolve it
+                // only from mavenLocal/persistenceRepository above, never a remote snapshot
+                // that can drift out from under a local build mid-session.
+                content {
+                    excludeGroup("dev.viaduct.persistence")
+                    excludeGroup("dev.viaduct.graphql-persistence")
+                }
+            }
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/") {
+            content {
+                excludeGroup("dev.viaduct.persistence")
+                excludeGroup("dev.viaduct.graphql-persistence")
+            }
+        }
         gradlePluginPortal()
     }
     plugins {
@@ -42,9 +55,22 @@ dependencyResolutionManagement {
             mavenLocal()
         }
         if (viaductVersion.endsWith("-SNAPSHOT")) {
-            maven("https://central.sonatype.com/repository/maven-snapshots/")
+            maven("https://central.sonatype.com/repository/maven-snapshots/") {
+                // dev.viaduct.persistence is under active local development; resolve it
+                // only from mavenLocal/persistenceRepository above, never a remote snapshot
+                // that can drift out from under a local build mid-session.
+                content {
+                    excludeGroup("dev.viaduct.persistence")
+                    excludeGroup("dev.viaduct.graphql-persistence")
+                }
+            }
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/") {
+            content {
+                excludeGroup("dev.viaduct.persistence")
+                excludeGroup("dev.viaduct.graphql-persistence")
+            }
+        }
         mavenCentral()
     }
     versionCatalogs {
@@ -57,6 +83,16 @@ dependencyResolutionManagement {
 
 rootProject.name = "viaduct-backend"
 
+include(":libs:db-shared")
+include(":tenants:db")
+include(":tenants:auth")
+include(":tenants:buffer")
+include(":tenants:github")
+include(":tenants:asana")
+include(":tenants:google")
+include(":tenants:admin")
+include(":tenants:user")
+
 includeViaductApplication {
     project(":")
     modulePackagePrefix("com.example")
@@ -64,5 +100,45 @@ includeViaductApplication {
     includeModule {
         project(":")
         modulePackageSuffix("resolvers")
+    }
+
+    includeModule {
+        project(":tenants:db")
+        modulePackageSuffix("db")
+    }
+
+    includeModule {
+        project(":tenants:auth")
+        modulePackageSuffix("auth")
+    }
+
+    includeModule {
+        project(":tenants:buffer")
+        modulePackageSuffix("buffer")
+    }
+
+    includeModule {
+        project(":tenants:github")
+        modulePackageSuffix("github")
+    }
+
+    includeModule {
+        project(":tenants:asana")
+        modulePackageSuffix("asana")
+    }
+
+    includeModule {
+        project(":tenants:google")
+        modulePackageSuffix("google")
+    }
+
+    includeModule {
+        project(":tenants:admin")
+        modulePackageSuffix("admin")
+    }
+
+    includeModule {
+        project(":tenants:user")
+        modulePackageSuffix("user")
     }
 }

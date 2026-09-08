@@ -13,6 +13,15 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":tenants:db"))
+    implementation(project(":tenants:auth"))
+    implementation(project(":tenants:buffer"))
+    implementation(project(":tenants:github"))
+    implementation(project(":tenants:asana"))
+    implementation(project(":tenants:google"))
+    implementation(project(":tenants:admin"))
+    implementation(project(":tenants:user"))
+
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).
     compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
@@ -98,22 +107,19 @@ dependencies {
 
 viaductPersistence {
     packageName.set("com.example.schema.model")
-    schemaDiffUrl.set(
-        providers.gradleProperty("schemaDiffUrl")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
-            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
-    )
-    schemaDiffUser.set(
-        providers.gradleProperty("schemaDiffUser")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
-            .orElse("postgres")
-    )
-    schemaDiffPassword.set(
-        providers.gradleProperty("schemaDiffPassword")
-            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
-            .orElse("postgres")
-    )
 }
+
+// DiscordServerRoleGroup (the one @db type that used to live here) moved into tenants:db's own
+// schema alongside the ExternalGroup it relates to — a Node type and its relationship targets have
+// to share one persistence-model generation pass, and tenants:db now owns every other @db type too.
+// The app project has zero @db types of its own left, so its own generateViaductPersistenceModel/
+// validateViaductPersistenceSchema would otherwise fall back to auto-discovering (and re-modeling)
+// everything in the aggregated central schema — including tenants:db's own types a second time,
+// producing duplicate Hibernate mappings/generated classes. Disable them; the plugin still needs to
+// be applied here for the GenerateHibernateSchemaModelTask/BuildEffectiveHibernateModelTask classes
+// used by the synthetic-fixture test tasks below.
+tasks.named("generateViaductPersistenceModel") { enabled = false }
+tasks.named("validateViaductPersistenceSchema") { enabled = false }
 
 application {
     mainClass.set("com.example.CracMainKt")

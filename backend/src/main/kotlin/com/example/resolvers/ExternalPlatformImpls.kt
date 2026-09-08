@@ -8,77 +8,8 @@ import viaduct.api.grts.*
 
 private val log = LoggerFactory.getLogger("ExternalPlatform")
 
-// ── GitHub Team ───────────────────────────────────────────────────────────────
-
-class GitHubTeamPlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<GitHubTeam, GitHubTeamMembership> {
-
-    override val tenantName = "github"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getGitHubTeamGroups(client).map { (group, team) -> team.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getGitHubTeamMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createGitHubTeamMembership(client, externalGroupId, groupId, permission).toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getGitHubTeamMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteGitHubTeamMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
-
-// ── GitHub Org ────────────────────────────────────────────────────────────────
-
-class GitHubOrgPlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<GitHubOrg, GitHubOrgMembership> {
-
-    override val tenantName = "github"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getGitHubOrgGroups(client).map { (group, org) -> org.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getGitHubOrgMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createGitHubOrgMembership(client, externalGroupId, groupId, permission).toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getGitHubOrgMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteGitHubOrgMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
+// GitHubTeamPlatform/GitHubOrgPlatform moved to tenants:github's own GitHubPlatforms.kt when
+// tenants:github was stood up.
 
 // ── Discord ───────────────────────────────────────────────────────────────────
 
@@ -161,77 +92,9 @@ class DiscordServerRolePlatform(private val svc: ViaAccessService) :
     }
 }
 
-// ── Google ────────────────────────────────────────────────────────────────────
+// GooglePlatform moved to tenants:google's own GooglePlatforms.kt when tenants:google was stood up.
 
-class GooglePlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<GoogleWorkspace, GoogleWorkspaceMembership> {
-
-    override val tenantName = "google"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getGoogleOrgGroups(client).map { (group, google) -> google.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getGoogleOrgMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createGoogleOrgMembership(client, externalGroupId, groupId, "MEMBER").toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getGoogleOrgMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteGoogleOrgMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
-
-// ── Asana ─────────────────────────────────────────────────────────────────────
-
-class AsanaPlatform(private val svc: ViaAccessService) :
-    ExternalPlatform<AsanaProject, AsanaProjectMembership> {
-
-    override val tenantName = "asana"
-
-    override suspend fun listAssets(client: AuthenticatedSupabaseClient, ctx: ExecutionContext) =
-        svc.getAsanaProjectGroups(client).map { (group, project) -> project.toGrt(ctx, group) }
-
-    override suspend fun listMemberships(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-    ) = svc.getAsanaProjectMembershipsByGroup(client, externalGroupId).map { it.toGrt(ctx) }
-
-    override suspend fun createMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        externalGroupId: String,
-        groupId: String,
-        permission: String,
-    ) = svc.createAsanaProjectMembership(client, externalGroupId, groupId, permission).toGrt(ctx)
-
-    override suspend fun deleteMembership(
-        client: AuthenticatedSupabaseClient,
-        ctx: ExecutionContext,
-        membershipId: String,
-    ): Boolean {
-        val externalGroupId = client.getAsanaProjectMembershipById(membershipId)?.external_group_id
-        val result = svc.deleteAsanaProjectMembership(client, membershipId)
-        if (externalGroupId != null) enqueueReconcile(client, externalGroupId)
-        return result
-    }
-}
+// AsanaPlatform moved to tenants:asana's own AsanaPlatforms.kt when tenants:asana was stood up.
 
 // ── Helper ────────────────────────────────────────────────────────────────────
 

@@ -1,15 +1,3 @@
-"""
-A Discord role registered as an external group, scoped to the Discord server (also an
-ExternalGroup) it belongs to. Persistence-only: the client-facing shape is DiscordServerRole.
-"""
-type DiscordServerRoleGroup implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
-  id: ID!
-  externalGroup: ExternalGroup!
-  server: ExternalGroup!
-  roleId: String!
-  roleName: String!
-}
-
 extend type Query @scope(to: ["discord"]) {
   """List all registered Discord servers."""
   discordServers: [DiscordServer!]! @resolver

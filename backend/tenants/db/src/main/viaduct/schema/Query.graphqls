@@ -1,0 +1,9 @@
+# The one truly domain-neutral operation in the old Query.graphqls, moved here (simplest
+# home) when the Query.graphqls straddle was resolved during the admin/user tenant split.
+
+extend type Query @scope(to: ["default"]) {
+  """
+  Returns the current server time. Used to verify the API is accessible.
+  """
+  ping: String! @resolver
+}

@@ -1,0 +1,33 @@
+# The `ImportRequest` type itself (plus ImportRequestStatus/SubmitImportRequestInput) moved to
+# tenants:db's schema when tenants:db was stood up: it's a persisted, @db-tagged type, and every
+# module already depends on db. Only these operations, which stay GitHub-specific until a
+# `github` tenant is split out, remain here.
+
+extend type Query @scope(to: ["default"]) {
+  """
+  List pending import requests for a tenant.
+  Requires EDITOR on that tenant.
+  """
+  pendingImportRequests(tenantName: String!): [ImportRequest!]! @resolver(isSelective: true)
+}
+
+extend type Mutation @scope(to: ["default"]) {
+  """
+  Submit a request to import a GitHub team as a ViaAccess group.
+  Requires EDITOR on the tenant.
+  """
+  submitImportRequest(input: SubmitImportRequestInput!): ImportRequestPayload! @resolver
+
+  """
+  Approve a pending import request.
+  Executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
+  Requires EDITOR on the tenant.
+  """
+  approveImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequestPayload! @resolver
+
+  """
+  Reject a pending import request.
+  Requires EDITOR on the tenant.
+  """
+  rejectImportRequest(id: ID! @idOf(type: "ImportRequest"), note: String): ImportRequestPayload! @resolver
+}
