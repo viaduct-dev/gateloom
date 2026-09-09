@@ -105,11 +105,6 @@ open class GroupService(
         return authenticatedClient.addGroupMember(groupId, personId)
     }
 
-    suspend fun addGroupMember(
-        authenticatedClient: AuthenticatedSupabaseClient,
-        input: viaduct.api.grts.AddGroupMemberInput,
-    ): GroupMemberEntity = authenticatedClient.addGroupMember(input)
-
     /**
      * Remove a member from a group.
      */

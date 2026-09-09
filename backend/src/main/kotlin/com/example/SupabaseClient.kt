@@ -462,14 +462,6 @@ class AuthenticatedSupabaseClient internal constructor(
         return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).first()
     }
 
-    suspend fun addGroupMember(input: viaduct.api.grts.AddGroupMemberInput): com.example.services.GroupMemberEntity {
-        val response = databaseClient.insert("group_members", input) {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-        }
-        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).first()
-    }
-
     suspend fun removeGroupMember(groupId: String, personId: String): Boolean {
         databaseClient.delete("group_members") {
             header("Authorization", "Bearer $accessToken")
