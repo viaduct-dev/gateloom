@@ -1,18 +1,13 @@
 package com.example
 
+import dev.viaduct.persistence.runtime.db.PgGraphqlClient
 import dev.viaduct.persistence.runtime.db.PgGraphqlEntity
 import dev.viaduct.persistence.runtime.db.PgGraphqlMutationClient
 import dev.viaduct.persistence.runtime.db.UpstreamGraphqlException
 import io.ktor.client.HttpClient
 import io.ktor.client.request.HttpRequestBuilder
-import io.ktor.client.request.header
-import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
-import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
-import io.ktor.http.contentType
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,13 +26,14 @@ import viaduct.api.types.Input
 
 /** GraphQL-backed compatibility boundary while Gateloom's domain services retain their API. */
 internal class PgGraphqlDatabase(
-    private val httpClient: HttpClient,
+    httpClient: HttpClient,
     supabaseUrl: String,
     private val accessToken: String,
     private val apiKey: String,
 ) {
     private val endpoint = "$supabaseUrl/graphql/v1"
     private val json = Json { ignoreUnknownKeys = true }
+    private val graphqlClient = PgGraphqlClient(httpClient, endpoint)
     private val mutationClient = PgGraphqlMutationClient(httpClient, endpoint)
 
     /** Executes an application-owned pg_graphql operation with this client's credentials. */
@@ -46,11 +42,11 @@ internal class PgGraphqlDatabase(
         variables: JsonObject = buildJsonObject {},
         responseKey: String,
     ): JsonElement =
-        executeElement(
+        graphqlClient.execute(
             document = document,
             variables = variables,
             responseKey = responseKey,
-            credentials = Credentials(accessToken, apiKey),
+            headers = Credentials(accessToken, apiKey).headers,
         )
 
     /** Extracts and maps nodes from a pg_graphql Relay collection response. */
@@ -138,19 +134,14 @@ internal class PgGraphqlDatabase(
         credentials: Credentials,
     ): String {
         val first = parameters["limit"]?.toIntOrNull() ?: 10_000
-        val order = parameters["order"]?.let(::orderLiteral)
-        val orderArgument = order?.let { ", orderBy: [$it]" }.orEmpty()
-        val document =
-            "query Read(\$filter: ${table.type}Filter, \$first: Int) { " +
-                "${table.collection}(filter: \$filter, first: \$first$orderArgument) { " +
-                "edges { node { ${selection(table, parameters["select"])} } } } }"
-        val root = executeElement(
-            document = document,
-            variables = buildJsonObject { put("filter", filter); put("first", first) },
-            responseKey = table.collection,
-            credentials = credentials,
+        val nodes = graphqlClient.select(
+            entity = PgGraphqlEntity(table.type),
+            selection = selection(table, parameters["select"]),
+            filter = filter,
+            first = first,
+            orderBy = parameters["order"]?.let(::orderValues) ?: JsonArray(emptyList()),
+            headers = credentials.headers,
         )
-        val nodes = root.jsonObject["edges"]?.jsonArray.orEmpty().map { it.jsonObject.getValue("node") }
         return json.encodeToString(JsonArray(nodes.map(::toDatabaseNames)))
     }
 
@@ -211,19 +202,6 @@ internal class PgGraphqlDatabase(
             "records { ${table.fields} }",
             credentials.headers,
         ))
-    }
-
-    private suspend fun executeElement(document: String, variables: JsonObject, responseKey: String, credentials: Credentials): JsonElement {
-        val response = httpClient.post(endpoint) {
-            header("Authorization", "Bearer ${credentials.accessToken}")
-            header("apikey", credentials.apiKey)
-            contentType(ContentType.Application.Json)
-            setBody(buildJsonObject { put("query", document); put("variables", variables) }.toString())
-        }
-        val envelope = json.parseToJsonElement(response.bodyAsText()).jsonObject
-        val errors = envelope["errors"] as? JsonArray
-        check(errors.isNullOrEmpty()) { errors?.joinToString { it.jsonObject["message"].toString() }.orEmpty() }
-        return envelope.getValue("data").jsonObject.getValue(responseKey)
     }
 
     private fun credentials(builder: HttpRequestBuilder): Credentials = Credentials(
@@ -308,11 +286,15 @@ internal class PgGraphqlDatabase(
         else -> name.replace(Regex("([A-Z])"), "_$1").lowercase()
     }
 
-    private fun orderLiteral(value: String): String = value.split(',').joinToString(", ") { item ->
-        val (column, direction) = item.split('.', limit = 2)
-        val graphqlDirection = if (direction.equals("desc", ignoreCase = true)) "DescNullsLast" else "AscNullsFirst"
-        "{ ${graphqlName(column)}: $graphqlDirection }"
-    }
+    private fun orderValues(value: String): JsonArray =
+        buildJsonArray {
+            value.split(',').forEach { item ->
+                val (column, direction) = item.split('.', limit = 2)
+                val graphqlDirection =
+                    if (direction.equals("desc", ignoreCase = true)) "DescNullsLast" else "AscNullsFirst"
+                add(buildJsonObject { put(graphqlName(column), graphqlDirection) })
+            }
+        }
 
     private fun parseList(value: String): List<String> =
         value.removePrefix("(").removeSuffix(")").split(',').map { it.trim('"') }
