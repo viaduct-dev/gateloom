@@ -16,6 +16,12 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.put
 
 @Serializable
 data class UserEntity(
@@ -238,6 +244,9 @@ open class SupabaseService(
     }
 }
 
+private const val GROUP_FIELDS = "uuidId name description createdBy createdAt updatedAt status"
+private const val GROUP_MEMBER_FIELDS = "uuidId groupId personId joinedAt"
+
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
     private val accessToken: String,
@@ -249,20 +258,47 @@ class AuthenticatedSupabaseClient internal constructor(
 
     private fun idColumn(@Suppress("UNUSED_PARAMETER") table: String): String = "_uuid_id"
 
+    private fun equalityFilter(field: String, value: String) =
+        buildJsonObject { put(field, buildJsonObject { put("eq", value) }) }
+
+    private fun mutationFilter(filter: kotlinx.serialization.json.JsonObject) =
+        buildJsonObject {
+            put("filter", filter)
+            put("atMost", 1_000_000)
+        }
+
+    private suspend fun groupMembers(
+        filter: kotlinx.serialization.json.JsonObject,
+        first: Int = 10_000,
+    ) =
+        databaseClient.queryRecords(
+            document =
+                "query GroupMembers(\$filter: GroupMemberFilter, \$first: Int) { " +
+                    "groupMemberCollection(filter: \$filter, first: \$first) { " +
+                    "edges { node { $GROUP_MEMBER_FIELDS } } } }",
+            variables = buildJsonObject {
+                put("filter", filter)
+                put("first", first)
+            },
+            responseKey = "groupMemberCollection",
+        )
+
     /**
      * Set a user's admin status
      * Calls the set_user_admin PostgreSQL function
      * Only admins can call this (enforced by the database function)
      */
     suspend fun callSetUserAdmin(userId: String, isAdmin: Boolean) {
-        // Call the PostgreSQL RPC function via HTTP
-        val input = SetUserAdminInput(target_user_id = userId, is_admin = isAdmin)
-        databaseClient.post("rpc/set_user_admin") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(SetUserAdminInput.serializer(), input))
-        }
+        databaseClient.execute(
+            document =
+                "mutation SetUserAdmin(\$targetUserId: UUID!, \$isAdmin: Boolean!) { " +
+                    "setUserAdmin(targetUserId: \$targetUserId, isAdmin: \$isAdmin) }",
+            variables = buildJsonObject {
+                put("targetUserId", userId)
+                put("isAdmin", isAdmin)
+            },
+            responseKey = "setUserAdmin",
+        )
     }
 
     /**
@@ -270,16 +306,14 @@ class AuthenticatedSupabaseClient internal constructor(
      * Available to all authenticated users
      */
     suspend fun getUserById(userId: String): UserEntity? {
-        // Call the PostgreSQL RPC function via HTTP
-        val response: DatabaseResponse = databaseClient.post("rpc/get_user_by_id") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody("""{"user_id":"$userId"}""")
-        }
-        val jsonString = response.bodyAsText()
+        val value =
+            databaseClient.execute(
+                document = "query GetUserById(\$userId: UUID!) { getUserByIdJson(userId: \$userId) }",
+                variables = buildJsonObject { put("userId", userId) },
+                responseKey = "getUserByIdJson",
+            )
         // The RPC function returns a single user or empty array
-        val users = json.decodeFromString<List<UserEntity>>(jsonString)
+        val users = json.decodeFromJsonElement<List<UserEntity>>(value)
         return users.firstOrNull()
     }
 
@@ -288,14 +322,12 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this
      */
     suspend fun getAllUsers(): List<UserEntity> {
-        // Call the PostgreSQL RPC function via HTTP
-        val response: DatabaseResponse = databaseClient.post("rpc/get_all_users") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-        }
-        val jsonString = response.bodyAsText()
-        return json.decodeFromString(jsonString)
+        val value =
+            databaseClient.execute(
+                document = "query GetAllUsers { getAllUsersJson }",
+                responseKey = "getAllUsersJson",
+            )
+        return json.decodeFromJsonElement(value)
     }
 
     /**
@@ -304,15 +336,13 @@ class AuthenticatedSupabaseClient internal constructor(
      */
     suspend fun searchUsers(query: String): List<UserEntity> {
         // Call the PostgreSQL RPC function via HTTP
-        val input = SearchUsersInput(search_query = query)
-        val response: DatabaseResponse = databaseClient.post("rpc/search_users") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(SearchUsersInput.serializer(), input))
-        }
-        val jsonString = response.bodyAsText()
-        return json.decodeFromString(jsonString)
+        val value =
+            databaseClient.execute(
+                document = "query SearchUsers(\$searchQuery: String!) { searchUsersJson(searchQuery: \$searchQuery) }",
+                variables = buildJsonObject { put("searchQuery", query) },
+                responseKey = "searchUsersJson",
+            )
+        return json.decodeFromJsonElement(value)
     }
 
     /**
@@ -320,45 +350,44 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this
      */
     suspend fun deleteUser(userId: String): Boolean {
-        // Call the PostgreSQL RPC function via HTTP
-        val input = DeleteUserInput(user_id = userId)
-        databaseClient.post("rpc/delete_user_by_id") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(DeleteUserInput.serializer(), input))
-        }
+        databaseClient.execute(
+            document = "mutation DeleteUser(\$userId: UUID!) { deleteUserById(userId: \$userId) }",
+            variables = buildJsonObject { put("userId", userId) },
+            responseKey = "deleteUserById",
+        )
         return true
     }
 
     suspend fun getGroups(): List<com.example.services.CheckboxGroupEntity> {
-        val response: DatabaseResponse = databaseClient.get("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val records =
+            databaseClient.queryRecords(
+                document = "query Groups { groupCollection(first: 10000) { edges { node { $GROUP_FIELDS } } } }",
+                responseKey = "groupCollection",
+            )
+        return json.decodeFromJsonElement(records)
     }
 
     suspend fun getVisibleGroupIds(): Set<String> {
-        val response: DatabaseResponse = databaseClient.get("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "_uuid_id")
-        }
-        return json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+        val records =
+            databaseClient.queryRecords(
+                document = "query VisibleGroups { groupCollection(first: 10000) { edges { node { uuidId } } } }",
+                responseKey = "groupCollection",
+            )
+        return json.decodeFromJsonElement<List<Map<String, String>>>(records)
             .mapNotNull { it["_uuid_id"] }
             .toSet()
     }
 
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
-        val response: DatabaseResponse = databaseClient.get("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$groupId")
-        }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).firstOrNull()
+        val records =
+            databaseClient.queryRecords(
+                document =
+                    "query GroupById(\$filter: GroupFilter) { groupCollection(filter: \$filter, first: 1) { " +
+                        "edges { node { $GROUP_FIELDS } } } }",
+                variables = buildJsonObject { put("filter", equalityFilter("uuidId", groupId)) },
+                responseKey = "groupCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records).firstOrNull()
     }
 
     /**
@@ -369,20 +398,23 @@ class AuthenticatedSupabaseClient internal constructor(
         description: String?,
         createdBy: String
     ): com.example.services.CheckboxGroupEntity {
-        val input = com.example.services.CreateGroupInput(
-            name = name,
-            description = description,
-            created_by = createdBy
-        )
-        val response: DatabaseResponse = databaseClient.post("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(com.example.services.CreateGroupInput.serializer(), input))
-        }
-        val jsonString = response.bodyAsText()
-        val groups = json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(jsonString)
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation CreateGroup(\$objects: [GroupInsertInput!]!) { " +
+                        "insertIntoGroupCollection(objects: \$objects) { records { $GROUP_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("objects", buildJsonArray {
+                        add(buildJsonObject {
+                            put("name", name)
+                            if (description == null) put("description", JsonNull) else put("description", description)
+                            put("createdBy", createdBy)
+                        })
+                    })
+                },
+                responseKey = "insertIntoGroupCollection",
+            )
+        val groups = json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records)
         return groups.first()
     }
 
@@ -390,46 +422,27 @@ class AuthenticatedSupabaseClient internal constructor(
      * Get all members of a group
      */
     suspend fun getGroupMembers(groupId: String): List<com.example.services.GroupMemberEntity> {
-        val response: DatabaseResponse = databaseClient.get("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-            parameter("select", "*")
-        }
-        val jsonString = response.bodyAsText()
-        return json.decodeFromString(jsonString)
+        val records = groupMembers(equalityFilter("groupId", groupId))
+        return json.decodeFromJsonElement(records)
     }
 
     suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
-        val response: DatabaseResponse = databaseClient.get("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$memberId")
-            parameter("select", "*")
-        }
-        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.GroupMemberEntity>>(
+            groupMembers(equalityFilter("uuidId", memberId), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
         if (groupIds.isEmpty()) return emptyList()
-        val inClause = groupIds.joinToString(",") { "\"$it\"" }
-        val response: DatabaseResponse = databaseClient.get("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "in.($inClause)")
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val filter =
+            buildJsonObject {
+                put("groupId", buildJsonObject { put("in", buildJsonArray { groupIds.forEach { add(it) } }) })
+            }
+        return json.decodeFromJsonElement(groupMembers(filter))
     }
 
     suspend fun getGroupMembershipsForPerson(personId: String): List<com.example.services.GroupMemberEntity> {
-        val response: DatabaseResponse = databaseClient.get("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$personId")
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromJsonElement(groupMembers(equalityFilter("personId", personId)))
     }
 
     /**
@@ -440,35 +453,43 @@ class AuthenticatedSupabaseClient internal constructor(
         // Provider memberships are owned by the group and are deleted by the
         // database's FK actions. Keep the external cleanup jobs separate: they
         // describe work for the provider API, not relational ownership.
-        val response = databaseClient.delete("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$groupId")
-        }
-        check(response.status.isSuccess()) {
-            "deleteGroup failed with HTTP ${response.status.value}: ${response.bodyAsText()}"
-        }
+        databaseClient.execute(
+            document =
+                "mutation DeleteGroup(\$filter: GroupFilter!, \$atMost: Int!) { " +
+                    "deleteFromGroupCollection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
+            variables = mutationFilter(equalityFilter("uuidId", groupId)),
+            responseKey = "deleteFromGroupCollection",
+        )
     }
 
     suspend fun addGroupMember(groupId: String, personId: String): com.example.services.GroupMemberEntity {
-        val input = com.example.services.AddMemberInput(group_id = groupId, person_id = personId)
-        val response: DatabaseResponse = databaseClient.post("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(com.example.services.AddMemberInput.serializer(), input))
-        }
-        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).first()
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation AddGroupMember(\$objects: [GroupMemberInsertInput!]!) { " +
+                        "insertIntoGroupMemberCollection(objects: \$objects) { records { $GROUP_MEMBER_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("objects", buildJsonArray {
+                        add(buildJsonObject { put("groupId", groupId); put("personId", personId) })
+                    })
+                },
+                responseKey = "insertIntoGroupMemberCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.GroupMemberEntity>>(records).first()
     }
 
     suspend fun removeGroupMember(groupId: String, personId: String): Boolean {
-        databaseClient.delete("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-            parameter("person_id", "eq.$personId")
+        val filter = buildJsonObject {
+            put("groupId", buildJsonObject { put("eq", groupId) })
+            put("personId", buildJsonObject { put("eq", personId) })
         }
+        databaseClient.execute(
+            document =
+                "mutation RemoveGroupMember(\$filter: GroupMemberFilter!, \$atMost: Int!) { " +
+                    "deleteFromGroupMemberCollection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
+            variables = mutationFilter(filter),
+            responseKey = "deleteFromGroupMemberCollection",
+        )
         return true
     }
 
@@ -1907,16 +1928,20 @@ class AuthenticatedSupabaseClient internal constructor(
         tenantName: String,
         required: com.example.services.TenantPermission
     ): Boolean {
-        val body = """{"p_user_id":"$userId","p_tenant":"$tenantName","p_required_permission":"${required.name}"}"""
-        val response: DatabaseResponse = databaseClient.post("rpc/check_tenant_permission_for_user") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        val responseBody = response.bodyAsText()
-        if (!response.status.isSuccess()) return false
-        return json.decodeFromString<Boolean>(responseBody)
+        val value =
+            databaseClient.execute(
+                document =
+                    "query CheckTenantPermission(\$userId: UUID!, \$tenant: String!, \$permission: String!) { " +
+                        "checkTenantPermissionForUser(pUserId: \$userId, pTenant: \$tenant, " +
+                        "pRequiredPermission: \$permission) }",
+                variables = buildJsonObject {
+                    put("userId", userId)
+                    put("tenant", tenantName)
+                    put("permission", required.name)
+                },
+                responseKey = "checkTenantPermissionForUser",
+            )
+        return json.decodeFromJsonElement(value)
     }
 
     /**

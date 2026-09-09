@@ -40,6 +40,47 @@ internal class PgGraphqlDatabase(
     private val json = Json { ignoreUnknownKeys = true }
     private val mutationClient = PgGraphqlMutationClient(httpClient, endpoint)
 
+    /** Executes an application-owned pg_graphql operation with this client's credentials. */
+    suspend fun execute(
+        document: String,
+        variables: JsonObject = buildJsonObject {},
+        responseKey: String,
+    ): JsonElement =
+        executeElement(
+            document = document,
+            variables = variables,
+            responseKey = responseKey,
+            credentials = Credentials(accessToken, apiKey),
+        )
+
+    /** Extracts and maps nodes from a pg_graphql Relay collection response. */
+    suspend fun queryRecords(
+        document: String,
+        variables: JsonObject = buildJsonObject {},
+        responseKey: String,
+    ): JsonArray =
+        JsonArray(
+            execute(document, variables, responseKey)
+                .jsonObject
+                .getValue("edges")
+                .jsonArray
+                .map { edge -> toDatabaseNames(edge.jsonObject.getValue("node")) },
+        )
+
+    /** Extracts and maps records from a native pg_graphql mutation payload. */
+    suspend fun mutationRecords(
+        document: String,
+        variables: JsonObject,
+        responseKey: String,
+    ): JsonArray =
+        JsonArray(
+            execute(document, variables, responseKey)
+                .jsonObject
+                .getValue("records")
+                .jsonArray
+                .map(::toDatabaseNames),
+        )
+
     suspend fun get(resource: String, block: HttpRequestBuilder.() -> Unit = {}): DatabaseResponse =
         request(resource, Method.READ, block)
 
@@ -73,7 +114,6 @@ internal class PgGraphqlDatabase(
         method: Method,
         block: HttpRequestBuilder.() -> Unit,
     ): DatabaseResponse {
-        if (resource.startsWith("rpc/")) return rpc(resource.removePrefix("rpc/"), block)
         val table = TABLES[resource] ?: error("No pg_graphql mapping for '$resource'")
         val builder = HttpRequestBuilder().apply(block)
         val credentials = credentials(builder)
@@ -171,23 +211,6 @@ internal class PgGraphqlDatabase(
             "records { ${table.fields} }",
             credentials.headers,
         ))
-    }
-
-    private suspend fun rpc(name: String, block: HttpRequestBuilder.() -> Unit): DatabaseResponse {
-        val builder = HttpRequestBuilder().apply(block)
-        val credentials = credentials(builder)
-        val values = toGraphqlNames(requestBody(builder.body)).jsonObject
-        val definition = RPCS[name] ?: error("No pg_graphql function mapping for '$name'")
-        val arguments = definition.arguments.joinToString(", ") { "${it.graphqlName}: \$${it.graphqlName}" }
-        val variables = buildJsonObject {
-            definition.arguments.forEach { argument ->
-                put(argument.graphqlName, values[argument.graphqlName] ?: JsonNull)
-            }
-        }
-        val variableDefinitions = definition.arguments.joinToString(", ") { "\$${it.graphqlName}: ${it.type}" }
-        val document = "${definition.operation} Rpc($variableDefinitions) { ${definition.field}($arguments) }"
-        val value = executeElement(document, variables, definition.field, credentials)
-        return DatabaseResponse(HttpStatusCode.OK, json.encodeToString(value))
     }
 
     private suspend fun executeElement(document: String, variables: JsonObject, responseKey: String, credentials: Credentials): JsonElement {
@@ -297,8 +320,6 @@ internal class PgGraphqlDatabase(
     private enum class Method { READ, INSERT, UPDATE, DELETE }
 
     private data class Table(val type: String, val collection: String, val fields: String)
-    private data class Rpc(val operation: String, val field: String, val arguments: List<RpcArgument> = emptyList())
-    private data class RpcArgument(val graphqlName: String, val type: String)
     private data class Credentials(val accessToken: String, val apiKey: String) {
         val headers: Map<String, String>
             get() = mapOf("Authorization" to "Bearer $accessToken", "apikey" to apiKey)
@@ -307,14 +328,6 @@ internal class PgGraphqlDatabase(
     private companion object {
         val CONTROL_PARAMETERS = setOf("select", "limit", "order", "on_conflict", "or")
         val JSON_SCALAR_COLUMNS = setOf("before", "after")
-        val RPCS = mapOf(
-            "set_user_admin" to Rpc("mutation", "setUserAdmin", listOf(RpcArgument("targetUserId", "UUID!"), RpcArgument("isAdmin", "Boolean!"))),
-            "delete_user_by_id" to Rpc("mutation", "deleteUserById", listOf(RpcArgument("userId", "UUID!"))),
-            "check_tenant_permission_for_user" to Rpc("query", "checkTenantPermissionForUser", listOf(RpcArgument("pUserId", "UUID!"), RpcArgument("pTenant", "String!"), RpcArgument("pRequiredPermission", "String!"))),
-            "get_all_users" to Rpc("query", "getAllUsersJson"),
-            "get_user_by_id" to Rpc("query", "getUserByIdJson", listOf(RpcArgument("userId", "UUID!"))),
-            "search_users" to Rpc("query", "searchUsersJson", listOf(RpcArgument("searchQuery", "String!"))),
-        )
         val TABLES = listOf(
             Table("AccessRequest", "accessRequestCollection", "nodeId uuidId tenantName externalGroupId groupId requestedPermission status requestedBy reviewedBy requestedAt reviewedAt reviewerNote id"),
             Table("AsanaProjectGroups", "asanaProjectGroupsCollection", "nodeId id gid"),
