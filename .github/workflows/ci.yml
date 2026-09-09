@@ -73,7 +73,7 @@ jobs:
 
       - name: Apply application migrations
         working-directory: backend
-        run: ./gradlew migrateLocal
+        run: ./gradlew migrateLocal --refresh-dependencies
 
       - name: Run backend tests
         working-directory: backend
