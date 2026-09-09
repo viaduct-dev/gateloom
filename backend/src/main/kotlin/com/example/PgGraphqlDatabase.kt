@@ -1,6 +1,5 @@
 package com.example
 
-import dev.viaduct.persistence.runtime.db.PgGraphqlClient
 import dev.viaduct.persistence.runtime.db.PgGraphqlEntity
 import dev.viaduct.persistence.runtime.db.PgGraphqlMutationClient
 import dev.viaduct.persistence.runtime.db.UpstreamGraphqlException
@@ -38,7 +37,6 @@ internal class PgGraphqlDatabase(
 ) {
     private val endpoint = "$supabaseUrl/graphql/v1"
     private val json = Json { ignoreUnknownKeys = true }
-    private val queryClient = PgGraphqlClient(httpClient, endpoint)
     private val mutationClient = PgGraphqlMutationClient(httpClient, endpoint)
 
     suspend fun get(resource: String, block: HttpRequestBuilder.() -> Unit = {}): DatabaseResponse =
@@ -89,13 +87,13 @@ internal class PgGraphqlDatabase(
             "query Read(\$filter: ${table.type}Filter, \$first: Int) { " +
                 "${table.collection}(filter: \$filter, first: \$first$orderArgument) { " +
                 "edges { node { ${selection(table, parameters["select"])} } } } }"
-        val root = queryClient.execute(
-            document,
-            table.collection,
-            buildJsonObject { put("filter", filter); put("first", first) },
-            credentials.headers,
+        val root = executeElement(
+            document = document,
+            variables = buildJsonObject { put("filter", filter); put("first", first) },
+            responseKey = table.collection,
+            credentials = credentials,
         )
-        val nodes = root["edges"]?.jsonArray.orEmpty().map { it.jsonObject.getValue("node") }
+        val nodes = root.jsonObject["edges"]?.jsonArray.orEmpty().map { it.jsonObject.getValue("node") }
         return json.encodeToString(JsonArray(nodes.map(::toDatabaseNames)))
     }
 
