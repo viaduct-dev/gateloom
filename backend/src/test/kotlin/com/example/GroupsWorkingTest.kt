@@ -4,7 +4,6 @@ import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
-import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -54,39 +53,18 @@ class GroupsWorkingTest : FunSpec({
         // Grant EDITOR on default tenant so createGroup passes RLS.
         // createGroup requires has_tenant_permission('default', 'EDITOR') which joins through persons.
         if (supabaseServiceRoleKey != null) {
-            val om = jacksonObjectMapper()
             val adminHttp = HttpClient(CIO)
-            fun adminHeaders(builder: HttpRequestBuilder) {
-                builder.header("apikey", supabaseServiceRoleKey)
-                builder.header("Prefer", "return=representation")
-                builder.contentType(ContentType.Application.Json)
-            }
+            val adminClient = SupabaseService(supabaseUrl, supabaseAnonKey, adminHttp)
+                .createServiceClient(adminHttp)
+                ?: error("Service-role client is required")
             // Look up the person created by the auto-trigger
-            val personBody = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$userId&select=_uuid_id") {
-                header("apikey", supabaseServiceRoleKey)
-            }.bodyAsText()
-            val personId = om.readTree(personBody)[0]["_uuid_id"].asText()
+            val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
 
             // Create a bootstrap group owned by this user, then grant EDITOR
-            val groupId = om.readTree(adminHttp.databasePost("$supabaseUrl/database/groups") {
-                adminHeaders(this)
-                setBody("""{"name":"bootstrap-editor-group","created_by":"$userId"}""")
-            }.bodyAsText())[0]["_uuid_id"].asText()
-
-            adminHttp.databasePost("$supabaseUrl/database/group_members") {
-                header("apikey", supabaseServiceRoleKey)
-                header("Prefer", "return=representation,resolution=ignore-duplicates")
-                contentType(ContentType.Application.Json)
-                setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
-            }
-            val taId = om.readTree(adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
-                header("apikey", supabaseServiceRoleKey)
-            }.bodyAsText())[0]["_uuid_id"].asText()
-
-            adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
-                adminHeaders(this)
-                setBody("""{"tenant_asset_id":"$taId","group_id":"$groupId","permission":"EDITOR"}""")
-            }
+            val groupId = adminClient.createGroup("bootstrap-editor-group", null, userId.toString()).id
+            adminClient.addGroupMember(groupId, personId)
+            val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
+            adminClient.createTenantAssetPolicy(tenantAssetId, groupId, "EDITOR")
             println("✓ Granted TenantAsset(default): EDITOR via group $groupId")
         }
 

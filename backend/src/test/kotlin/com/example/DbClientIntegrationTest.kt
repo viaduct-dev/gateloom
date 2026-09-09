@@ -88,6 +88,9 @@ class DbClientIntegrationTest : FunSpec({
     val testEmail = "db-client-test-$ts@example.com"
     val testPassword = "TestPassword123!"
     val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
+    val adminClient = SupabaseService(supabaseUrl, supabaseAnonKey, adminHttp)
+        .createServiceClient(adminHttp)
+        ?: error("Service-role client is required")
 
     beforeSpec {
         runBlocking {
@@ -108,39 +111,14 @@ class DbClientIntegrationTest : FunSpec({
             accessToken shouldNotBe null
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
-            val personResp = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$userId&select=_uuid_id") {
-                header("apikey", supabaseServiceKey)
-            }
-            val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
-
-            val groupResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
-                header("apikey", supabaseServiceKey)
-                header("Prefer", "return=representation")
-                contentType(ContentType.Application.Json)
-                setBody("""{"name":"db-test-bootstrap-$ts","created_by":"$userId"}""")
-            }
-            val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
+            val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
+            val groupId = adminClient.createGroup("db-test-bootstrap-$ts", null, userId.toString()).id
             bootstrapGroupId = java.util.Base64.getEncoder()
                 .encodeToString("Group:$groupId".toByteArray())
 
-            adminHttp.databasePost("$supabaseUrl/database/group_members") {
-                header("apikey", supabaseServiceKey)
-                header("Prefer", "return=representation")
-                contentType(ContentType.Application.Json)
-                setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
-            }
-
-            val taResp = adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
-                header("apikey", supabaseServiceKey)
-            }
-            val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
-
-            adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
-                header("apikey", supabaseServiceKey)
-                header("Prefer", "return=representation")
-                contentType(ContentType.Application.Json)
-                setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"EDITOR"}""")
-            }
+            adminClient.addGroupMember(groupId, personId)
+            val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
+            adminClient.createTenantAssetPolicy(tenantAssetId, groupId, "EDITOR")
         }
     }
 
@@ -602,16 +580,9 @@ class DbClientIntegrationTest : FunSpec({
         // GroupQueryResolver checks the group exists in Postgres before consulting the
         // db, so a real row is required — a fabricated UUID would short-circuit
         // before the db upstream is ever called.
-        val testGroupUuid = om.readTree(
-            runBlocking {
-                adminHttp.databasePost("$supabaseUrl/database/groups") {
-                    header("apikey", supabaseServiceKey)
-                    header("Prefer", "return=representation")
-                    contentType(ContentType.Application.Json)
-                    setBody("""{"name":"groupbyid-test-$ts","created_by":"$userId"}""")
-                }.bodyAsText()
-            }
-        )[0]["_uuid_id"].asText()
+        val testGroupUuid = runBlocking {
+            adminClient.createGroup("groupbyid-test-$ts", null, userId.toString()).id
+        }
         val encodedId = java.util.Base64.getEncoder().encodeToString("Group:$testGroupUuid".toByteArray())
 
         // pg_graphql has no dedicated "by id" field — a single-row lookup is a groupCollection

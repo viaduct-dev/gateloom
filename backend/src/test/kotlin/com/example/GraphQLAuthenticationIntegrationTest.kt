@@ -183,12 +183,9 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
             val userId = supabaseClient.auth.currentUserOrNull()?.id
             if (userId != null) {
                 val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
-                val om = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
-                val adminHeaders = fun io.ktor.client.request.HttpRequestBuilder.() {
-                    header("apikey", supabaseServiceKey)
-                    header("Prefer", "return=representation")
-                    contentType(ContentType.Application.Json)
-                }
+                val adminClient = SupabaseService(supabaseUrl, supabaseAnonKey, adminHttp)
+                    .createServiceClient(adminHttp)
+                    ?: error("Service-role client is required")
 
                 adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
                     header("Authorization", "Bearer $supabaseServiceJwt")
@@ -204,35 +201,19 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personResp = adminHttp.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$userId&select=_uuid_id") {
-                    header("apikey", supabaseServiceKey)
-                }
-                val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
+                val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
 
                 // Create a bootstrap group for this test user
-                val groupResp = adminHttp.databasePost("$supabaseUrl/database/groups") {
-                    adminHeaders()
-                    setBody("""{"name":"test-editor-group","created_by":"$userId"}""")
-                }
-                val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
+                val groupId = adminClient.createGroup("test-editor-group", null, userId.toString()).id
 
                 // Add person to group
-                adminHttp.databasePost("$supabaseUrl/database/group_members") {
-                    adminHeaders()
-                    setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
-                }
+                adminClient.addGroupMember(groupId, personId)
 
                 // Look up the default tenant_asset id
-                val taResp = adminHttp.databaseGet("$supabaseUrl/database/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
-                    header("apikey", supabaseServiceKey)
-                }
-                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
+                val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
 
                 // Grant EDITOR on default tenant to the group
-                adminHttp.databasePost("$supabaseUrl/database/tenant_asset_policies") {
-                    adminHeaders()
-                    setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"EDITOR"}""")
-                }
+                adminClient.createTenantAssetPolicy(tenantAssetId, groupId, "EDITOR")
 
                 println("Test user granted TenantAsset(default): EDITOR via group $groupId")
             }
