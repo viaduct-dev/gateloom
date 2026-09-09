@@ -16,7 +16,9 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -246,6 +248,7 @@ open class SupabaseService(
 
 private const val GROUP_FIELDS = "uuidId name description createdBy createdAt updatedAt status"
 private const val GROUP_MEMBER_FIELDS = "uuidId groupId personId joinedAt"
+private const val PERSON_FIELDS = "id uuidId displayName email authUserId createdAt"
 
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
@@ -282,6 +285,84 @@ class AuthenticatedSupabaseClient internal constructor(
             },
             responseKey = "groupMemberCollection",
         )
+
+    private suspend fun persons(
+        filter: JsonObject = buildJsonObject {},
+        first: Int = 10_000,
+        ordered: Boolean = false,
+    ): JsonArray {
+        val order = if (ordered) ", orderBy: [{ createdAt: AscNullsFirst }]" else ""
+        return databaseClient.queryRecords(
+            document =
+                "query Persons(\$filter: PersonFilter, \$first: Int) { " +
+                    "personCollection(filter: \$filter, first: \$first$order) { " +
+                    "edges { node { $PERSON_FIELDS } } } }",
+            variables = buildJsonObject {
+                put("filter", filter)
+                put("first", first)
+            },
+            responseKey = "personCollection",
+        )
+    }
+
+    private suspend fun insertPerson(values: JsonObject): com.example.services.PersonEntity {
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation InsertPerson(\$objects: [PersonInsertInput!]!) { " +
+                        "insertIntoPersonCollection(objects: \$objects) { records { $PERSON_FIELDS } } }",
+                variables = buildJsonObject { put("objects", buildJsonArray { add(values) }) },
+                responseKey = "insertIntoPersonCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(records).first()
+    }
+
+    private suspend fun updatePersonFields(filter: JsonObject, values: JsonObject): com.example.services.PersonEntity {
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation UpdatePerson(\$set: PersonUpdateInput!, \$filter: PersonFilter!, \$atMost: Int!) { " +
+                        "updatePersonCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
+                        "records { $PERSON_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("set", values)
+                    put("filter", filter)
+                    put("atMost", 1_000_000)
+                },
+                responseKey = "updatePersonCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(records).first()
+    }
+
+    private suspend fun deleteByUuid(type: String, filterType: String, collection: String, id: String) {
+        databaseClient.execute(
+            document =
+                "mutation Delete(\$filter: $filterType!, \$atMost: Int!) { " +
+                    "deleteFrom${type}Collection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
+            variables = mutationFilter(equalityFilter("uuidId", id)),
+            responseKey = "deleteFrom${collection}Collection",
+        )
+    }
+
+    private suspend fun updateGroupFields(
+        groupId: String,
+        values: JsonObject,
+    ): com.example.services.CheckboxGroupEntity {
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation UpdateGroup(\$set: GroupUpdateInput!, \$filter: GroupFilter!, \$atMost: Int!) { " +
+                        "updateGroupCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
+                        "records { $GROUP_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("set", values)
+                    put("filter", equalityFilter("uuidId", groupId))
+                    put("atMost", 1)
+                },
+                responseKey = "updateGroupCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records).first()
+    }
 
     /**
      * Set a user's admin status
@@ -495,38 +576,26 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun getPersonsByAuthUserId(authUserIds: List<String>): List<com.example.services.PersonEntity> {
         if (authUserIds.isEmpty()) return emptyList()
-        val inClause = authUserIds.joinToString(",") { "\"$it\"" }
-        val response: DatabaseResponse = databaseClient.get("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("auth_user_id", "in.($inClause)")
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val filter =
+            buildJsonObject {
+                put("authUserId", buildJsonObject { put("in", buildJsonArray { authUserIds.forEach { add(it) } }) })
+            }
+        return json.decodeFromJsonElement(persons(filter))
     }
 
     suspend fun getPersonById(personId: String): com.example.services.PersonEntity? {
-        val idColumn = idColumn("persons")
-        val response: DatabaseResponse = databaseClient.get("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$personId")
-            parameter("select", "*")
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
+            persons(equalityFilter("uuidId", personId), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun getPersonsByIds(personIds: List<String>): List<com.example.services.PersonEntity> {
         if (personIds.isEmpty()) return emptyList()
-        val inClause = personIds.joinToString(",") { "\"$it\"" }
-        val idColumn = idColumn("persons")
-        val response: DatabaseResponse = databaseClient.get("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "in.($inClause)")
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val filter =
+            buildJsonObject {
+                put("uuidId", buildJsonObject { put("in", buildJsonArray { personIds.forEach { add(it) } }) })
+            }
+        return json.decodeFromJsonElement(persons(filter))
     }
 
     suspend fun upsertPerson(
@@ -534,197 +603,123 @@ class AuthenticatedSupabaseClient internal constructor(
         displayName: String? = null,
         email: String? = null,
     ): com.example.services.PersonEntity {
-        val fields = buildString {
-            append("{")
-            if (authUserId != null) append("\"auth_user_id\":\"$authUserId\",")
-            if (displayName != null) append("\"display_name\":${json.encodeToString(displayName)},")
-            if (email != null) append("\"email\":${json.encodeToString(email)},")
-            if (endsWith(",")) deleteCharAt(length - 1)
-            append("}")
+        val values = buildJsonObject {
+            authUserId?.let { put("authUserId", it) }
+            displayName?.let { put("displayName", it) }
+            email?.let { put("email", it) }
         }
-        val response: DatabaseResponse = databaseClient.post("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            // Upsert on auth_user_id so inviteAndLinkUser doesn't race with the auto-create trigger.
-            header("Prefer", "return=representation,resolution=merge-duplicates")
-            parameter("on_conflict", "auth_user_id")
-            contentType(ContentType.Application.Json)
-            setBody(fields)
+        if (authUserId != null) {
+            val existing =
+                json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
+                    persons(equalityFilter("authUserId", authUserId), first = 1),
+                ).firstOrNull()
+            if (existing != null) return updatePersonFields(equalityFilter("uuidId", existing.id), values)
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return insertPerson(values)
     }
 
     suspend fun upsertPersonByEmail(email: String, displayName: String): com.example.services.PersonEntity {
         // Check if a person already exists for this email
-        val existing: DatabaseResponse = databaseClient.get("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("email", "eq.$email")
-            parameter("select", "*")
-            parameter("limit", "1")
-        }
-        val existingList = json.decodeFromString<List<com.example.services.PersonEntity>>(existing.bodyAsText())
+        val existingList =
+            json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
+                persons(equalityFilter("email", email), first = 1),
+            )
         if (existingList.isNotEmpty()) {
-            // Update display_name if provided
-            val idColumn = idColumn("persons")
-            val patch: DatabaseResponse = databaseClient.patch("persons") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                contentType(ContentType.Application.Json)
-                parameter("_uuid_id", "eq.${existingList.first().id}")
-                setBody("""{"display_name":${json.encodeToString(displayName)}}""")
-            }
-            return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.bodyAsText()).first()
+            return updatePersonFields(
+                equalityFilter("uuidId", existingList.first().id),
+                buildJsonObject { put("displayName", displayName) },
+            )
         }
-        val body = """{"display_name":${json.encodeToString(displayName)},"email":${json.encodeToString(email)}}"""
-        val response: DatabaseResponse = databaseClient.post("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return insertPerson(buildJsonObject { put("displayName", displayName); put("email", email) })
     }
 
     suspend fun createPerson(displayName: String, email: String?): com.example.services.PersonEntity {
-        val body = buildString {
-            append("{\"display_name\":${json.encodeToString(displayName)}")
-            if (email != null) append(",\"email\":${json.encodeToString(email)}")
-            append("}")
-        }
-        val response: DatabaseResponse = databaseClient.post("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return insertPerson(
+            buildJsonObject {
+                put("displayName", displayName)
+                email?.let { put("email", it) }
+            },
+        )
     }
 
     suspend fun updatePerson(personId: String, displayName: String, email: String?): com.example.services.PersonEntity {
-        val body = buildString {
-            append("{\"display_name\":${json.encodeToString(displayName)}")
-            if (email != null) append(",\"email\":${json.encodeToString(email)}")
-            else append(",\"email\":null")
-            append("}")
-        }
-        val idColumn = idColumn("persons")
-        val response: DatabaseResponse = databaseClient.patch("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$personId")
-            parameter("select", "*")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return updatePersonFields(
+            equalityFilter("uuidId", personId),
+            buildJsonObject {
+                put("displayName", displayName)
+                if (email == null) put("email", JsonNull) else put("email", email)
+            },
+        )
     }
 
     suspend fun deletePerson(personId: String): Boolean {
         // Dependent rows (group_members, external_identities, onboarding_requests)
         // are handled by ON DELETE CASCADE on their person_id FK.
-        val idColumn = idColumn("persons")
-        databaseClient.delete("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$personId")
-        }
+        deleteByUuid("Person", "PersonFilter", "Person", personId)
         return true
     }
 
     suspend fun removeExternalIdentity(identityId: String): Boolean {
-        val idColumn = idColumn("external_identities")
-        databaseClient.delete("external_identities") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$identityId")
-        }
+        deleteByUuid("ExternalIdentity", "ExternalIdentityFilter", "ExternalIdentity", identityId)
         return true
     }
 
     suspend fun getAllPersons(): List<com.example.services.PersonEntity> {
-        val response: DatabaseResponse = databaseClient.get("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("order", "created_at.asc")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromJsonElement(persons(ordered = true))
     }
 
     suspend fun linkPersonToAuthUser(personId: String, authUserId: String): com.example.services.PersonEntity {
-        val idColumn = idColumn("persons")
-        val response: DatabaseResponse = databaseClient.patch("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$personId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"auth_user_id":"$authUserId"}""")
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return updatePersonFields(
+            equalityFilter("uuidId", personId),
+            buildJsonObject { put("authUserId", authUserId) },
+        )
     }
 
     suspend fun mergePersons(targetPersonId: String, sourcePersonId: String): Boolean {
         // Re-parent all memberships from source to target
-        databaseClient.patch("group_members") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$sourcePersonId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$targetPersonId"}""")
-        }
+        databaseClient.execute(
+            document =
+                "mutation ReparentMemberships(\$set: GroupMemberUpdateInput!, \$filter: GroupMemberFilter!, " +
+                    "\$atMost: Int!) { updateGroupMemberCollection(set: \$set, filter: \$filter, " +
+                    "atMost: \$atMost) { affectedCount } }",
+            variables = buildJsonObject {
+                put("set", buildJsonObject { put("personId", targetPersonId) })
+                put("filter", equalityFilter("personId", sourcePersonId))
+                put("atMost", 1_000_000)
+            },
+            responseKey = "updateGroupMemberCollection",
+        )
         // Re-parent all external identities from source to target
-        databaseClient.patch("external_identities") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$sourcePersonId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$targetPersonId"}""")
-        }
+        databaseClient.execute(
+            document =
+                "mutation ReparentIdentities(\$set: ExternalIdentityUpdateInput!, " +
+                    "\$filter: ExternalIdentityFilter!, \$atMost: Int!) { " +
+                    "updateExternalIdentityCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
+                    "affectedCount } }",
+            variables = buildJsonObject {
+                put("set", buildJsonObject { put("personId", targetPersonId) })
+                put("filter", equalityFilter("personId", sourcePersonId))
+                put("atMost", 1_000_000)
+            },
+            responseKey = "updateExternalIdentityCollection",
+        )
         // Delete the now-empty source person
-        val idColumn = idColumn("persons")
-        databaseClient.delete("persons") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$sourcePersonId")
-        }
+        deleteByUuid("Person", "PersonFilter", "Person", sourcePersonId)
         return true
     }
 
     suspend fun updateGroupStatus(groupId: String, status: String): com.example.services.CheckboxGroupEntity {
-        val response: DatabaseResponse = databaseClient.patch("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$groupId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"status":"$status"}""")
-        }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
+        return updateGroupFields(groupId, buildJsonObject { put("status", status) })
     }
 
     suspend fun updateGroup(groupId: String, name: String, description: String?): com.example.services.CheckboxGroupEntity {
-        val body = buildString {
-            append("{\"name\":${json.encodeToString(name)}")
-            if (description != null) append(",\"description\":${json.encodeToString(description)}")
-            else append(",\"description\":null")
-            append("}")
-        }
-        val response: DatabaseResponse = databaseClient.patch("groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$groupId")
-            parameter("select", "*")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
+        return updateGroupFields(
+            groupId,
+            buildJsonObject {
+                put("name", name)
+                if (description == null) put("description", JsonNull) else put("description", description)
+            },
+        )
     }
 
     // -------------------------------------------------------------------------
