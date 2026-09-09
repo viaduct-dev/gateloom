@@ -27,6 +27,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import viaduct.api.types.Input
 
 /** GraphQL-backed compatibility boundary while Gateloom's domain services retain their API. */
 internal class PgGraphqlDatabase(
@@ -44,6 +45,22 @@ internal class PgGraphqlDatabase(
 
     suspend fun post(resource: String, block: HttpRequestBuilder.() -> Unit = {}): DatabaseResponse =
         request(resource, Method.INSERT, block)
+
+    suspend fun insert(
+        resource: String,
+        input: Input,
+        block: HttpRequestBuilder.() -> Unit = {},
+    ): DatabaseResponse {
+        val table = TABLES[resource] ?: error("No pg_graphql mapping for '$resource'")
+        val credentials = credentials(HttpRequestBuilder().apply(block))
+        val root = mutationClient.insert(
+            PgGraphqlEntity(table.type),
+            input,
+            "records { ${table.fields} }",
+            credentials.headers,
+        )
+        return DatabaseResponse(HttpStatusCode.Created, records(root))
+    }
 
     suspend fun patch(resource: String, block: HttpRequestBuilder.() -> Unit = {}): DatabaseResponse =
         request(resource, Method.UPDATE, block)

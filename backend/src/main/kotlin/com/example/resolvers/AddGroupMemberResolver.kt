@@ -18,12 +18,10 @@ class AddGroupMemberResolver(
 
             val input = ctx.arguments.input
             val groupId = input.groupId.internalID
-            val personId = input.personId.internalID
 
             val memberEntity = groupService.addGroupMember(
                 authenticatedClient = ctx.authenticatedClient,
-                groupId = groupId,
-                personId = personId
+                input = input,
             )
 
             val affectedAssets = ctx.authenticatedClient.getExternalGroupsAffectedByGroup(groupId)
