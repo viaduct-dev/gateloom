@@ -317,15 +317,6 @@ class AuthenticatedSupabaseClient internal constructor(
 
     private fun idColumn(@Suppress("UNUSED_PARAMETER") table: String): String = "_uuid_id"
 
-    private fun equalityFilter(field: String, value: String) =
-        buildJsonObject { put(field, buildJsonObject { put("eq", value) }) }
-
-    private fun mutationFilter(filter: kotlinx.serialization.json.JsonObject) =
-        buildJsonObject {
-            put("filter", filter)
-            put("atMost", 1_000_000)
-        }
-
     private suspend fun groupMembers(
         filter: PgGraphqlFilter,
         first: Int = 10_000,
@@ -708,12 +699,11 @@ class AuthenticatedSupabaseClient internal constructor(
         // Provider memberships are owned by the group and are deleted by the
         // database's FK actions. Keep the external cleanup jobs separate: they
         // describe work for the provider API, not relational ownership.
-        executeDatabase(
-            document =
-                "mutation DeleteGroup(\$filter: GroupFilter!, \$atMost: Int!) { " +
-                    "deleteFromGroupCollection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
-            variables = mutationFilter(equalityFilter("uuidId", groupId)),
-            responseKey = "deleteFromGroupCollection",
+        pgGraphqlClient.delete(
+            entity = PgGraphqlEntity("Group"),
+            filter = PgGraphqlFilter.eq("uuidId", groupId),
+            atMost = 1,
+            headers = pgGraphqlHeaders,
         )
     }
 
@@ -826,31 +816,14 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun mergePersons(targetPersonId: String, sourcePersonId: String): Boolean {
         // Re-parent all memberships from source to target
-        executeDatabase(
-            document =
-                "mutation ReparentMemberships(\$set: GroupMemberUpdateInput!, \$filter: GroupMemberFilter!, " +
-                    "\$atMost: Int!) { updateGroupMemberCollection(set: \$set, filter: \$filter, " +
-                    "atMost: \$atMost) { affectedCount } }",
-            variables = buildJsonObject {
-                put("set", buildJsonObject { put("personId", targetPersonId) })
-                put("filter", equalityFilter("personId", sourcePersonId))
-                put("atMost", 1_000_000)
-            },
-            responseKey = "updateGroupMemberCollection",
+        updateRecords(
+            "GroupMember", GROUP_MEMBER_FIELDS, com.example.services.GroupMemberEntity.serializer(),
+            PgGraphqlFilter.eq("personId", sourcePersonId), PgGraphqlObject.of("personId" to targetPersonId),
         )
         // Re-parent all external identities from source to target
-        executeDatabase(
-            document =
-                "mutation ReparentIdentities(\$set: ExternalIdentityUpdateInput!, " +
-                    "\$filter: ExternalIdentityFilter!, \$atMost: Int!) { " +
-                    "updateExternalIdentityCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
-                    "affectedCount } }",
-            variables = buildJsonObject {
-                put("set", buildJsonObject { put("personId", targetPersonId) })
-                put("filter", equalityFilter("personId", sourcePersonId))
-                put("atMost", 1_000_000)
-            },
-            responseKey = "updateExternalIdentityCollection",
+        updateRecords(
+            "ExternalIdentity", EXTERNAL_IDENTITY_FIELDS, com.example.services.ExternalIdentityEntity.serializer(),
+            PgGraphqlFilter.eq("personId", sourcePersonId), PgGraphqlObject.of("personId" to targetPersonId),
         )
         // Delete the now-empty source person
         deleteByUuid("Person", sourcePersonId)
