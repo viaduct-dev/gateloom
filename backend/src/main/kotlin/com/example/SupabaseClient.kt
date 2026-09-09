@@ -249,6 +249,9 @@ open class SupabaseService(
 private const val GROUP_FIELDS = "uuidId name description createdBy createdAt updatedAt status"
 private const val GROUP_MEMBER_FIELDS = "uuidId groupId personId joinedAt"
 private const val PERSON_FIELDS = "id uuidId displayName email authUserId createdAt"
+private const val EXTERNAL_GROUP_FIELDS = "id uuidId groupType tenantName externalId name requestable createdAt"
+private const val TENANT_ASSET_FIELDS = "uuidId tenantName createdAt"
+private const val TENANT_ASSET_POLICY_FIELDS = "uuidId tenantAssetId groupId permission createdAt"
 
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
@@ -363,6 +366,42 @@ class AuthenticatedSupabaseClient internal constructor(
             )
         return json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records).first()
     }
+
+    private suspend fun externalGroups(
+        filter: JsonObject = buildJsonObject {},
+        first: Int = 10_000,
+    ): JsonArray =
+        databaseClient.queryRecords(
+            document =
+                "query ExternalGroups(\$filter: ExternalGroupFilter, \$first: Int) { " +
+                    "externalGroupCollection(filter: \$filter, first: \$first, " +
+                    "orderBy: [{ createdAt: AscNullsFirst }]) { edges { node { $EXTERNAL_GROUP_FIELDS } } } }",
+            variables = buildJsonObject { put("filter", filter); put("first", first) },
+            responseKey = "externalGroupCollection",
+        )
+
+    private suspend fun tenantAssets(filter: JsonObject = buildJsonObject {}, first: Int = 10_000): JsonArray =
+        databaseClient.queryRecords(
+            document =
+                "query TenantAssets(\$filter: TenantAssetFilter, \$first: Int) { " +
+                    "tenantAssetCollection(filter: \$filter, first: \$first) { " +
+                    "edges { node { $TENANT_ASSET_FIELDS } } } }",
+            variables = buildJsonObject { put("filter", filter); put("first", first) },
+            responseKey = "tenantAssetCollection",
+        )
+
+    private suspend fun tenantAssetPolicies(
+        filter: JsonObject = buildJsonObject {},
+        first: Int = 10_000,
+    ): JsonArray =
+        databaseClient.queryRecords(
+            document =
+                "query TenantAssetPolicies(\$filter: TenantAssetPolicyFilter, \$first: Int) { " +
+                    "tenantAssetPolicyCollection(filter: \$filter, first: \$first) { " +
+                    "edges { node { $TENANT_ASSET_POLICY_FIELDS } } } }",
+            variables = buildJsonObject { put("filter", filter); put("first", first) },
+            responseKey = "tenantAssetPolicyCollection",
+        )
 
     /**
      * Set a user's admin status
@@ -727,25 +766,14 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalGroups(tenantName: String? = null): List<com.example.services.ExternalGroupEntity> {
-        val response: DatabaseResponse = databaseClient.get("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("order", "created_at.asc")
-            if (tenantName != null) parameter("tenant_name", "eq.$tenantName")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val filter = tenantName?.let { equalityFilter("tenantName", it) } ?: buildJsonObject {}
+        return json.decodeFromJsonElement(externalGroups(filter))
     }
 
     suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
-        val idColumn = idColumn("external_groups")
-        val response: DatabaseResponse = databaseClient.get("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
-        }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(
+            externalGroups(equalityFilter("uuidId", id), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun createExternalGroup(
@@ -754,46 +782,67 @@ class AuthenticatedSupabaseClient internal constructor(
         externalId: String,
         name: String
     ): com.example.services.ExternalGroupEntity {
-        val response: DatabaseResponse = databaseClient.post("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"group_type":"$groupType","tenant_name":"$tenantName","external_id":"$externalId","name":"$name"}""")
-        }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation CreateExternalGroup(\$objects: [ExternalGroupInsertInput!]!) { " +
+                        "insertIntoExternalGroupCollection(objects: \$objects) { " +
+                        "records { $EXTERNAL_GROUP_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("objects", buildJsonArray {
+                        add(buildJsonObject {
+                            put("groupType", groupType)
+                            put("tenantName", tenantName)
+                            put("externalId", externalId)
+                            put("name", name)
+                        })
+                    })
+                },
+                responseKey = "insertIntoExternalGroupCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(records).first()
     }
 
     suspend fun deleteExternalGroup(id: String) {
-        val idColumn = idColumn("external_groups")
-        databaseClient.delete("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-        }
+        deleteByUuid("ExternalGroup", "ExternalGroupFilter", "ExternalGroup", id)
     }
 
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
-        val idColumn = idColumn("external_groups")
-        val response: DatabaseResponse = databaseClient.patch("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            contentType(ContentType.Application.Json)
-            setBody("""{"requestable":$requestable}""")
-        }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation SetExternalGroupRequestable(\$set: ExternalGroupUpdateInput!, " +
+                        "\$filter: ExternalGroupFilter!, \$atMost: Int!) { " +
+                        "updateExternalGroupCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
+                        "records { $EXTERNAL_GROUP_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("set", buildJsonObject { put("requestable", requestable) })
+                    put("filter", equalityFilter("uuidId", id))
+                    put("atMost", 1)
+                },
+                responseKey = "updateExternalGroupCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(records).first()
     }
 
     suspend fun insertAuditEvent(actorId: String, eventType: String, targetType: String, targetId: String, after: String? = null) {
-        val afterJson = if (after != null) after else "null"
-        databaseClient.post("audit_events") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody("""{"actor_id":"$actorId","event_type":"$eventType","target_type":"AccessRequest","target_id":"$targetId","after":$afterJson}""")
-        }
+        databaseClient.execute(
+            document =
+                "mutation InsertAuditEvent(\$objects: [AuditEventsInsertInput!]!) { " +
+                    "insertIntoAuditEventsCollection(objects: \$objects) { affectedCount } }",
+            variables = buildJsonObject {
+                put("objects", buildJsonArray {
+                    add(buildJsonObject {
+                        put("actorId", actorId)
+                        put("eventType", eventType)
+                        put("targetType", targetType)
+                        put("targetId", targetId)
+                        if (after == null) put("after", JsonNull) else put("after", after)
+                    })
+                })
+            },
+            responseKey = "insertIntoAuditEventsCollection",
+        )
     }
 
     // -------------------------------------------------------------------------
@@ -801,52 +850,29 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getTenantAssets(): List<com.example.services.TenantAssetEntity> {
-        val response: DatabaseResponse = databaseClient.get("tenant_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromJsonElement(tenantAssets())
     }
 
     suspend fun getTenantAssetByName(tenantName: String): com.example.services.TenantAssetEntity? {
-        val response: DatabaseResponse = databaseClient.get("tenant_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_name", "eq.$tenantName")
-        }
-        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.TenantAssetEntity>>(
+            tenantAssets(equalityFilter("tenantName", tenantName), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun getTenantAssetById(id: String): com.example.services.TenantAssetEntity? {
-        val response: DatabaseResponse = databaseClient.get("tenant_assets") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
-        }
-        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.TenantAssetEntity>>(
+            tenantAssets(equalityFilter("uuidId", id), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun getTenantAssetPolicies(tenantAssetId: String): List<com.example.services.TenantAssetPolicyEntity> {
-        val response: DatabaseResponse = databaseClient.get("tenant_asset_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_asset_id", "eq.$tenantAssetId")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromJsonElement(tenantAssetPolicies(equalityFilter("tenantAssetId", tenantAssetId)))
     }
 
     suspend fun getTenantAssetPolicyById(id: String): com.example.services.TenantAssetPolicyEntity? {
-        val response: DatabaseResponse = databaseClient.get("tenant_asset_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
-        }
-        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromJsonElement<List<com.example.services.TenantAssetPolicyEntity>>(
+            tenantAssetPolicies(equalityFilter("uuidId", id), first = 1),
+        ).firstOrNull()
     }
 
     suspend fun userHasTenantAccess(userId: String, tenantName: String): Boolean {
@@ -878,22 +904,28 @@ class AuthenticatedSupabaseClient internal constructor(
         groupId: String,
         permission: String
     ): com.example.services.TenantAssetPolicyEntity {
-        val response: DatabaseResponse = databaseClient.post("tenant_asset_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"$permission"}""")
-        }
-        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).first()
+        val records =
+            databaseClient.mutationRecords(
+                document =
+                    "mutation CreateTenantAssetPolicy(\$objects: [TenantAssetPolicyInsertInput!]!) { " +
+                        "insertIntoTenantAssetPolicyCollection(objects: \$objects) { " +
+                        "records { $TENANT_ASSET_POLICY_FIELDS } } }",
+                variables = buildJsonObject {
+                    put("objects", buildJsonArray {
+                        add(buildJsonObject {
+                            put("tenantAssetId", tenantAssetId)
+                            put("groupId", groupId)
+                            put("permission", permission)
+                        })
+                    })
+                },
+                responseKey = "insertIntoTenantAssetPolicyCollection",
+            )
+        return json.decodeFromJsonElement<List<com.example.services.TenantAssetPolicyEntity>>(records).first()
     }
 
     suspend fun deleteTenantAssetPolicy(id: String): Boolean {
-        databaseClient.delete("tenant_asset_policies") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-        }
+        deleteByUuid("TenantAssetPolicy", "TenantAssetPolicyFilter", "TenantAssetPolicy", id)
         return true
     }
 
