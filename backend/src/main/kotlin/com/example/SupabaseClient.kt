@@ -66,6 +66,20 @@ data class DeleteUserInput(
     val user_id: String
 )
 
+data class OnboardingRequestUpdate(
+    val status: String? = null,
+    val githubUsername: String? = null,
+    val githubUserId: String? = null,
+    val discordUsername: String? = null,
+    val discordUserId: String? = null,
+    val googleEmail: String? = null,
+    val notificationEmail: String? = null,
+    val submittedAt: String? = null,
+    val reviewedBy: String? = null,
+    val reviewedAt: String? = null,
+    val reviewerNote: String? = null,
+)
+
 /**
  * Request context that can be safely serialized
  * Contains only the user ID, not the authenticated client (which is not serializable)
@@ -280,6 +294,10 @@ private const val EXTERNAL_IDENTITY_FIELDS =
     "id uuidId personId provider externalUserId externalUsername verifiedAt createdAt"
 private const val ACCESS_REQUEST_FIELDS =
     "uuidId tenantName externalGroupId groupId requestedPermission status requestedBy reviewedBy requestedAt reviewedAt reviewerNote"
+private const val IMPORT_REQUEST_FIELDS =
+    "uuidId tenantName teamSlug teamName org groupName status requestedBy reviewedBy requestedAt reviewedAt reviewerNote resultGroupId resultImported resultAlreadyMember"
+private const val ONBOARDING_REQUEST_FIELDS =
+    "uuidId personId status githubUsername githubUserId discordUsername discordUserId googleEmail notificationEmail submittedAt reviewedBy reviewedAt reviewerNote createdAt requiresApproval"
 
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
@@ -2127,37 +2145,31 @@ class AuthenticatedSupabaseClient internal constructor(
         groupName: String,
         requestedBy: String,
     ): com.example.services.ImportRequestEntity {
-        val body = """{"tenant_name":"$tenantName","team_slug":"$teamSlug","team_name":"${teamName.replace("\"","\\\"")}","org":"$org","group_name":"${groupName.replace("\"","\\\"")}","requested_by":"$requestedBy"}"""
-        val response: DatabaseResponse = databaseClient.post("import_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).first()
+        return insertRecord(
+            "ImportRequest", IMPORT_REQUEST_FIELDS, com.example.services.ImportRequestEntity.serializer(),
+            PgGraphqlObject.of(
+                "tenantName" to tenantName, "teamSlug" to teamSlug, "teamName" to teamName, "org" to org,
+                "groupName" to groupName, "requestedBy" to requestedBy,
+            ),
+        )
     }
 
     suspend fun getPendingImportRequests(tenantName: String): List<com.example.services.ImportRequestEntity> {
-        val response: DatabaseResponse = databaseClient.get("import_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("tenant_name", "eq.$tenantName")
-            parameter("status", "eq.PENDING")
-            parameter("order", "requested_at.desc")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("ImportRequest"), selection = IMPORT_REQUEST_FIELDS,
+            recordDeserializer = com.example.services.ImportRequestEntity.serializer(),
+            filter = PgGraphqlFilter.allOf(
+                PgGraphqlFilter.eq("tenantName", tenantName), PgGraphqlFilter.eq("status", "PENDING"),
+            ),
+            orderBy = listOf(PgGraphqlOrder("requestedAt", PgGraphqlOrderDirection.DESC_NULLS_LAST)),
+            naming = PgGraphqlRecordNaming.SNAKE_CASE, headers = pgGraphqlHeaders,
+        )
     }
 
     suspend fun getImportRequestById(id: String): com.example.services.ImportRequestEntity? {
-        val response: DatabaseResponse = databaseClient.get("import_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-            parameter("select", "*")
-        }
-        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(
-            response.bodyAsText()
+        return selectRecords(
+            "ImportRequest", IMPORT_REQUEST_FIELDS, com.example.services.ImportRequestEntity.serializer(),
+            PgGraphqlFilter.eq("uuidId", id), first = 1,
         ).firstOrNull()
     }
 
@@ -2170,22 +2182,15 @@ class AuthenticatedSupabaseClient internal constructor(
         resultImported: Int? = null,
         resultAlreadyMember: Int? = null,
     ): com.example.services.ImportRequestEntity? {
-        val reviewedByJson = if (reviewedBy != null) "\"$reviewedBy\"" else "null"
-        val noteJson = if (reviewerNote != null) "\"${reviewerNote.replace("\"", "\\\"")}\"" else "null"
-        val groupIdJson = if (resultGroupId != null) "\"$resultGroupId\"" else "null"
-        val importedJson = resultImported?.toString() ?: "null"
-        val alreadyMemberJson = resultAlreadyMember?.toString() ?: "null"
-        val body = """{"status":"$status","reviewed_by":$reviewedByJson,"reviewer_note":$noteJson,"reviewed_at":"${java.time.Instant.now()}","result_group_id":$groupIdJson,"result_imported":$importedJson,"result_already_member":$alreadyMemberJson}"""
-        val response: DatabaseResponse = databaseClient.patch("import_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            parameter("status", "eq.PENDING")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return updateRecords(
+            "ImportRequest", IMPORT_REQUEST_FIELDS, com.example.services.ImportRequestEntity.serializer(),
+            PgGraphqlFilter.allOf(PgGraphqlFilter.eq("uuidId", id), PgGraphqlFilter.eq("status", "PENDING")),
+            PgGraphqlObject.of(
+                "status" to status, "reviewedBy" to reviewedBy, "reviewerNote" to reviewerNote,
+                "reviewedAt" to java.time.Instant.now().toString(), "resultGroupId" to resultGroupId,
+                "resultImported" to resultImported, "resultAlreadyMember" to resultAlreadyMember,
+            ),
+        ).firstOrNull()
     }
 
     /**
@@ -2255,57 +2260,54 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun createOnboardingRequest(personId: String): com.example.services.OnboardingRequestEntity {
-        val response: DatabaseResponse = databaseClient.post("onboarding_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$personId"}""")
-        }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+        return insertRecord(
+            "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
+            PgGraphqlObject.of("personId" to personId),
+        )
     }
 
-    suspend fun updateOnboardingRequest(id: String, body: String): com.example.services.OnboardingRequestEntity {
-        val response: DatabaseResponse = databaseClient.patch("onboarding_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            parameter("_uuid_id", "eq.$id")
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+    suspend fun updateOnboardingRequest(
+        id: String,
+        update: OnboardingRequestUpdate,
+    ): com.example.services.OnboardingRequestEntity {
+        val fields = listOf(
+            "status" to update.status,
+            "githubUsername" to update.githubUsername,
+            "githubUserId" to update.githubUserId,
+            "discordUsername" to update.discordUsername,
+            "discordUserId" to update.discordUserId,
+            "googleEmail" to update.googleEmail,
+            "notificationEmail" to update.notificationEmail,
+            "submittedAt" to update.submittedAt,
+            "reviewedBy" to update.reviewedBy,
+            "reviewedAt" to update.reviewedAt,
+            "reviewerNote" to update.reviewerNote,
+        ).filter { it.second != null }
+        return updateRecord(
+            "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
+            PgGraphqlFilter.eq("uuidId", id), PgGraphqlObject.of(*fields.toTypedArray()),
+        )
     }
 
     suspend fun getOnboardingRequestsByStatus(status: String): List<com.example.services.OnboardingRequestEntity> {
-        val response: DatabaseResponse = databaseClient.get("onboarding_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("status", "eq.$status")
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return selectRecords(
+            "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
+            PgGraphqlFilter.eq("status", status),
+        )
     }
 
     suspend fun getOnboardingRequestByPerson(personId: String): com.example.services.OnboardingRequestEntity? {
-        val response: DatabaseResponse = databaseClient.get("onboarding_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$personId")
-            parameter("select", "*")
-            parameter("limit", "1")
-        }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return selectRecords(
+            "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
+            PgGraphqlFilter.eq("personId", personId), first = 1,
+        ).firstOrNull()
     }
 
     suspend fun getOnboardingRequestById(id: String): com.example.services.OnboardingRequestEntity? {
-        val response: DatabaseResponse = databaseClient.get("onboarding_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-            parameter("select", "*")
-        }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return selectRecords(
+            "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
+            PgGraphqlFilter.eq("uuidId", id), first = 1,
+        ).firstOrNull()
     }
 
     suspend fun createAuthUserForPerson(
@@ -2331,22 +2333,28 @@ class AuthenticatedSupabaseClient internal constructor(
 
         // The create_person_for_new_user trigger fires and creates a blank person for this auth user.
         // Delete that blank so the unique constraint on auth_user_id doesn't block linking the real person.
-        val idColumn = idColumn("persons")
-        databaseClient.delete("persons") {
-            header("Authorization", "Bearer $serviceRoleJwt")
-            header("apikey", serviceRoleKey)
-            parameter("auth_user_id", "eq.$authId")
-            parameter("_uuid_id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
-        }
+        val serviceHeaders = mapOf("Authorization" to "Bearer $serviceRoleJwt", "apikey" to serviceRoleKey)
+        pgGraphqlClient.delete(
+            entity = PgGraphqlEntity("Person"),
+            filter = PgGraphqlFilter.allOf(
+                PgGraphqlFilter.eq("authUserId", authId),
+                PgGraphqlFilter.neq("uuidId", personId),
+            ),
+            atMost = 1_000_000,
+            headers = serviceHeaders,
+        )
 
         // Link the real person to this auth user
-        databaseClient.patch("persons") {
-            header("Authorization", "Bearer $serviceRoleJwt")
-            header("apikey", serviceRoleKey)
-            contentType(ContentType.Application.Json)
-            parameter("_uuid_id", "eq.$personId")
-            setBody("""{"auth_user_id":"$authId"}""")
-        }
+        pgGraphqlClient.updateRecords(
+            entity = PgGraphqlEntity("Person"),
+            values = PgGraphqlObject.of("authUserId" to authId),
+            filter = PgGraphqlFilter.eq("uuidId", personId),
+            atMost = 1,
+            selection = PERSON_FIELDS,
+            recordDeserializer = com.example.services.PersonEntity.serializer(),
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = serviceHeaders,
+        )
     }
 
     suspend fun sendMagicLinkInvite(
