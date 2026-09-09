@@ -278,6 +278,8 @@ private const val SYNC_JOB_FIELDS =
     "id uuidId externalGroupId groupType tenantName action status attemptCount nextRetryAt lastError planSummary createdAt completedAt"
 private const val EXTERNAL_IDENTITY_FIELDS =
     "id uuidId personId provider externalUserId externalUsername verifiedAt createdAt"
+private const val ACCESS_REQUEST_FIELDS =
+    "uuidId tenantName externalGroupId groupId requestedPermission status requestedBy reviewedBy requestedAt reviewedAt reviewerNote"
 
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
@@ -2054,15 +2056,10 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getRequestableExternalGroups(tenantName: String?, query: String?): List<com.example.services.ExternalGroupEntity> {
-        val response: DatabaseResponse = databaseClient.get("external_groups") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("requestable", "eq.true")
-            if (tenantName != null) parameter("tenant_name", "eq.$tenantName")
-            if (!query.isNullOrBlank()) parameter("name", "ilike.*$query*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val filters = mutableListOf(PgGraphqlFilter.eq("requestable", true))
+        if (tenantName != null) filters += PgGraphqlFilter.eq("tenantName", tenantName)
+        if (!query.isNullOrBlank()) filters += PgGraphqlFilter.ilike("name", "%$query%")
+        return externalGroups(PgGraphqlFilter.allOf(*filters.toTypedArray()))
     }
 
     suspend fun createAccessRequest(
@@ -2072,37 +2069,32 @@ class AuthenticatedSupabaseClient internal constructor(
         requestedPermission: String,
         requestedBy: String,
     ): com.example.services.AccessRequestEntity {
-        val body = """{"tenant_name":"$tenantName","external_group_id":"$externalGroupId","group_id":"$groupId","requested_permission":"$requestedPermission","requested_by":"$requestedBy"}"""
-        val response: DatabaseResponse = databaseClient.post("access_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).first()
+        return insertRecord(
+            "AccessRequest", ACCESS_REQUEST_FIELDS, com.example.services.AccessRequestEntity.serializer(),
+            PgGraphqlObject.of(
+                "tenantName" to tenantName, "externalGroupId" to externalGroupId, "groupId" to groupId,
+                "requestedPermission" to requestedPermission, "requestedBy" to requestedBy,
+            ),
+        )
     }
 
     suspend fun getAccessRequestById(id: String): com.example.services.AccessRequestEntity? {
-        val response: DatabaseResponse = databaseClient.get("access_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
-        }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return selectRecords(
+            "AccessRequest", ACCESS_REQUEST_FIELDS, com.example.services.AccessRequestEntity.serializer(),
+            PgGraphqlFilter.eq("uuidId", id), first = 1,
+        ).firstOrNull()
     }
 
     suspend fun getPendingAccessRequests(tenantName: String): List<com.example.services.AccessRequestEntity> {
-        val response: DatabaseResponse = databaseClient.get("access_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_name", "eq.$tenantName")
-            parameter("status", "eq.PENDING")
-            parameter("order", "requested_at.asc")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("AccessRequest"), selection = ACCESS_REQUEST_FIELDS,
+            recordDeserializer = com.example.services.AccessRequestEntity.serializer(),
+            filter = PgGraphqlFilter.allOf(
+                PgGraphqlFilter.eq("tenantName", tenantName), PgGraphqlFilter.eq("status", "PENDING"),
+            ),
+            orderBy = listOf(PgGraphqlOrder("requestedAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST)),
+            naming = PgGraphqlRecordNaming.SNAKE_CASE, headers = pgGraphqlHeaders,
+        )
     }
 
     // Atomic compare-and-swap: only transitions from PENDING to the target status.
@@ -2113,19 +2105,14 @@ class AuthenticatedSupabaseClient internal constructor(
         reviewedBy: String? = null,
         reviewerNote: String? = null,
     ): com.example.services.AccessRequestEntity? {
-        val reviewedByJson = if (reviewedBy != null) "\"$reviewedBy\"" else "null"
-        val noteJson = if (reviewerNote != null) "\"${reviewerNote.replace("\"", "\\\"")}\"" else "null"
-        val body = """{"status":"$status","reviewed_by":$reviewedByJson,"reviewer_note":$noteJson,"reviewed_at":"${java.time.Instant.now()}"}"""
-        val response: DatabaseResponse = databaseClient.patch("access_requests") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            parameter("status", "eq.PENDING")  // Only update if still PENDING — concurrent reviewer gets empty response
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return updateRecords(
+            "AccessRequest", ACCESS_REQUEST_FIELDS, com.example.services.AccessRequestEntity.serializer(),
+            PgGraphqlFilter.allOf(PgGraphqlFilter.eq("uuidId", id), PgGraphqlFilter.eq("status", "PENDING")),
+            PgGraphqlObject.of(
+                "status" to status, "reviewedBy" to reviewedBy, "reviewerNote" to reviewerNote,
+                "reviewedAt" to java.time.Instant.now().toString(),
+            ),
+        ).firstOrNull()
     }
 
     // -------------------------------------------------------------------------
