@@ -6,6 +6,13 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.user.UserInfo
 import dev.viaduct.persistence.runtime.db.UpstreamGraphqlException
+import dev.viaduct.persistence.runtime.db.PgGraphqlClient
+import dev.viaduct.persistence.runtime.db.PgGraphqlEntity
+import dev.viaduct.persistence.runtime.db.PgGraphqlFilter
+import dev.viaduct.persistence.runtime.db.PgGraphqlObject
+import dev.viaduct.persistence.runtime.db.PgGraphqlOrder
+import dev.viaduct.persistence.runtime.db.PgGraphqlOrderDirection
+import dev.viaduct.persistence.runtime.db.PgGraphqlRecordNaming
 import io.ktor.client.*
 import io.ktor.client.engine.cio.*
 import io.ktor.client.plugins.HttpTimeout
@@ -261,6 +268,8 @@ class AuthenticatedSupabaseClient internal constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val databaseClient = PgGraphqlDatabase(httpClient, supabaseUrl, accessToken, supabaseKey)
+    private val pgGraphqlClient = PgGraphqlClient(httpClient, "$supabaseUrl/graphql/v1")
+    private val pgGraphqlHeaders = mapOf("Authorization" to "Bearer $accessToken", "apikey" to supabaseKey)
 
     private fun idColumn(@Suppress("UNUSED_PARAMETER") table: String): String = "_uuid_id"
 
@@ -274,133 +283,133 @@ class AuthenticatedSupabaseClient internal constructor(
         }
 
     private suspend fun groupMembers(
-        filter: kotlinx.serialization.json.JsonObject,
+        filter: PgGraphqlFilter,
         first: Int = 10_000,
-    ) =
-        databaseClient.queryRecords(
-            document =
-                "query GroupMembers(\$filter: GroupMemberFilter, \$first: Int) { " +
-                    "groupMemberCollection(filter: \$filter, first: \$first) { " +
-                    "edges { node { $GROUP_MEMBER_FIELDS } } } }",
-            variables = buildJsonObject {
-                put("filter", filter)
-                put("first", first)
-            },
-            responseKey = "groupMemberCollection",
+    ): List<com.example.services.GroupMemberEntity> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("GroupMember"),
+            selection = GROUP_MEMBER_FIELDS,
+            recordDeserializer = com.example.services.GroupMemberEntity.serializer(),
+            filter = filter,
+            first = first,
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
         )
 
     private suspend fun persons(
-        filter: JsonObject = buildJsonObject {},
+        filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
         first: Int = 10_000,
         ordered: Boolean = false,
-    ): JsonArray {
-        val order = if (ordered) ", orderBy: [{ createdAt: AscNullsFirst }]" else ""
-        return databaseClient.queryRecords(
-            document =
-                "query Persons(\$filter: PersonFilter, \$first: Int) { " +
-                    "personCollection(filter: \$filter, first: \$first$order) { " +
-                    "edges { node { $PERSON_FIELDS } } } }",
-            variables = buildJsonObject {
-                put("filter", filter)
-                put("first", first)
-            },
-            responseKey = "personCollection",
-        )
-    }
-
-    private suspend fun insertPerson(values: JsonObject): com.example.services.PersonEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation InsertPerson(\$objects: [PersonInsertInput!]!) { " +
-                        "insertIntoPersonCollection(objects: \$objects) { records { $PERSON_FIELDS } } }",
-                variables = buildJsonObject { put("objects", buildJsonArray { add(values) }) },
-                responseKey = "insertIntoPersonCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(records).first()
-    }
-
-    private suspend fun updatePersonFields(filter: JsonObject, values: JsonObject): com.example.services.PersonEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation UpdatePerson(\$set: PersonUpdateInput!, \$filter: PersonFilter!, \$atMost: Int!) { " +
-                        "updatePersonCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
-                        "records { $PERSON_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("set", values)
-                    put("filter", filter)
-                    put("atMost", 1_000_000)
+    ): List<com.example.services.PersonEntity> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("Person"),
+            selection = PERSON_FIELDS,
+            recordDeserializer = com.example.services.PersonEntity.serializer(),
+            filter = filter,
+            first = first,
+            orderBy =
+                if (ordered) {
+                    listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST))
+                } else {
+                    emptyList()
                 },
-                responseKey = "updatePersonCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(records).first()
-    }
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
+        )
 
-    private suspend fun deleteByUuid(type: String, filterType: String, collection: String, id: String) {
-        databaseClient.execute(
-            document =
-                "mutation Delete(\$filter: $filterType!, \$atMost: Int!) { " +
-                    "deleteFrom${type}Collection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
-            variables = mutationFilter(equalityFilter("uuidId", id)),
-            responseKey = "deleteFrom${collection}Collection",
+    private suspend fun insertPerson(values: PgGraphqlObject): com.example.services.PersonEntity =
+        pgGraphqlClient
+            .insertRecords(
+                entity = PgGraphqlEntity("Person"),
+                objects = listOf(values),
+                selection = PERSON_FIELDS,
+                recordDeserializer = com.example.services.PersonEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
+
+    private suspend fun updatePersonFields(
+        filter: PgGraphqlFilter,
+        values: PgGraphqlObject,
+    ): com.example.services.PersonEntity =
+        pgGraphqlClient
+            .updateRecords(
+                entity = PgGraphqlEntity("Person"),
+                values = values,
+                filter = filter,
+                atMost = 1_000_000,
+                selection = PERSON_FIELDS,
+                recordDeserializer = com.example.services.PersonEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
+
+    private suspend fun deleteByUuid(type: String, id: String) {
+        pgGraphqlClient.delete(
+            entity = PgGraphqlEntity(type),
+            filter = PgGraphqlFilter.eq("uuidId", id),
+            atMost = 1_000_000,
+            headers = pgGraphqlHeaders,
         )
     }
 
     private suspend fun updateGroupFields(
         groupId: String,
-        values: JsonObject,
-    ): com.example.services.CheckboxGroupEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation UpdateGroup(\$set: GroupUpdateInput!, \$filter: GroupFilter!, \$atMost: Int!) { " +
-                        "updateGroupCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
-                        "records { $GROUP_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("set", values)
-                    put("filter", equalityFilter("uuidId", groupId))
-                    put("atMost", 1)
-                },
-                responseKey = "updateGroupCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records).first()
-    }
+        values: PgGraphqlObject,
+    ): com.example.services.CheckboxGroupEntity =
+        pgGraphqlClient
+            .updateRecords(
+                entity = PgGraphqlEntity("Group"),
+                values = values,
+                filter = PgGraphqlFilter.eq("uuidId", groupId),
+                atMost = 1,
+                selection = GROUP_FIELDS,
+                recordDeserializer = com.example.services.CheckboxGroupEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
 
     private suspend fun externalGroups(
-        filter: JsonObject = buildJsonObject {},
+        filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
         first: Int = 10_000,
-    ): JsonArray =
-        databaseClient.queryRecords(
-            document =
-                "query ExternalGroups(\$filter: ExternalGroupFilter, \$first: Int) { " +
-                    "externalGroupCollection(filter: \$filter, first: \$first, " +
-                    "orderBy: [{ createdAt: AscNullsFirst }]) { edges { node { $EXTERNAL_GROUP_FIELDS } } } }",
-            variables = buildJsonObject { put("filter", filter); put("first", first) },
-            responseKey = "externalGroupCollection",
+    ): List<com.example.services.ExternalGroupEntity> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("ExternalGroup"),
+            selection = EXTERNAL_GROUP_FIELDS,
+            recordDeserializer = com.example.services.ExternalGroupEntity.serializer(),
+            filter = filter,
+            first = first,
+            orderBy = listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST)),
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
         )
 
-    private suspend fun tenantAssets(filter: JsonObject = buildJsonObject {}, first: Int = 10_000): JsonArray =
-        databaseClient.queryRecords(
-            document =
-                "query TenantAssets(\$filter: TenantAssetFilter, \$first: Int) { " +
-                    "tenantAssetCollection(filter: \$filter, first: \$first) { " +
-                    "edges { node { $TENANT_ASSET_FIELDS } } } }",
-            variables = buildJsonObject { put("filter", filter); put("first", first) },
-            responseKey = "tenantAssetCollection",
+    private suspend fun tenantAssets(
+        filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
+        first: Int = 10_000,
+    ): List<com.example.services.TenantAssetEntity> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("TenantAsset"),
+            selection = TENANT_ASSET_FIELDS,
+            recordDeserializer = com.example.services.TenantAssetEntity.serializer(),
+            filter = filter,
+            first = first,
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
         )
 
     private suspend fun tenantAssetPolicies(
-        filter: JsonObject = buildJsonObject {},
+        filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
         first: Int = 10_000,
-    ): JsonArray =
-        databaseClient.queryRecords(
-            document =
-                "query TenantAssetPolicies(\$filter: TenantAssetPolicyFilter, \$first: Int) { " +
-                    "tenantAssetPolicyCollection(filter: \$filter, first: \$first) { " +
-                    "edges { node { $TENANT_ASSET_POLICY_FIELDS } } } }",
-            variables = buildJsonObject { put("filter", filter); put("first", first) },
-            responseKey = "tenantAssetPolicyCollection",
+    ): List<com.example.services.TenantAssetPolicyEntity> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("TenantAssetPolicy"),
+            selection = TENANT_ASSET_POLICY_FIELDS,
+            recordDeserializer = com.example.services.TenantAssetPolicyEntity.serializer(),
+            filter = filter,
+            first = first,
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
         )
 
     /**
@@ -479,35 +488,30 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getGroups(): List<com.example.services.CheckboxGroupEntity> {
-        val records =
-            databaseClient.queryRecords(
-                document = "query Groups { groupCollection(first: 10000) { edges { node { $GROUP_FIELDS } } } }",
-                responseKey = "groupCollection",
-            )
-        return json.decodeFromJsonElement(records)
+        return pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity("Group"),
+            selection = GROUP_FIELDS,
+            recordDeserializer = com.example.services.CheckboxGroupEntity.serializer(),
+            naming = PgGraphqlRecordNaming.SNAKE_CASE,
+            headers = pgGraphqlHeaders,
+        )
     }
 
     suspend fun getVisibleGroupIds(): Set<String> {
-        val records =
-            databaseClient.queryRecords(
-                document = "query VisibleGroups { groupCollection(first: 10000) { edges { node { uuidId } } } }",
-                responseKey = "groupCollection",
-            )
-        return json.decodeFromJsonElement<List<Map<String, String>>>(records)
-            .mapNotNull { it["_uuid_id"] }
-            .toSet()
+        return getGroups().map(com.example.services.CheckboxGroupEntity::id).toSet()
     }
 
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
-        val records =
-            databaseClient.queryRecords(
-                document =
-                    "query GroupById(\$filter: GroupFilter) { groupCollection(filter: \$filter, first: 1) { " +
-                        "edges { node { $GROUP_FIELDS } } } }",
-                variables = buildJsonObject { put("filter", equalityFilter("uuidId", groupId)) },
-                responseKey = "groupCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records).firstOrNull()
+        return pgGraphqlClient
+            .selectRecords(
+                entity = PgGraphqlEntity("Group"),
+                selection = GROUP_FIELDS,
+                recordDeserializer = com.example.services.CheckboxGroupEntity.serializer(),
+                filter = PgGraphqlFilter.eq("uuidId", groupId),
+                first = 1,
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).firstOrNull()
     }
 
     /**
@@ -518,51 +522,42 @@ class AuthenticatedSupabaseClient internal constructor(
         description: String?,
         createdBy: String
     ): com.example.services.CheckboxGroupEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation CreateGroup(\$objects: [GroupInsertInput!]!) { " +
-                        "insertIntoGroupCollection(objects: \$objects) { records { $GROUP_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("objects", buildJsonArray {
-                        add(buildJsonObject {
-                            put("name", name)
-                            if (description == null) put("description", JsonNull) else put("description", description)
-                            put("createdBy", createdBy)
-                        })
-                    })
-                },
-                responseKey = "insertIntoGroupCollection",
-            )
-        val groups = json.decodeFromJsonElement<List<com.example.services.CheckboxGroupEntity>>(records)
-        return groups.first()
+        return pgGraphqlClient
+            .insertRecords(
+                entity = PgGraphqlEntity("Group"),
+                objects =
+                    listOf(
+                        PgGraphqlObject.of(
+                            "name" to name,
+                            "description" to description,
+                            "createdBy" to createdBy,
+                        ),
+                    ),
+                selection = GROUP_FIELDS,
+                recordDeserializer = com.example.services.CheckboxGroupEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
     }
 
     /**
      * Get all members of a group
      */
     suspend fun getGroupMembers(groupId: String): List<com.example.services.GroupMemberEntity> {
-        val records = groupMembers(equalityFilter("groupId", groupId))
-        return json.decodeFromJsonElement(records)
+        return groupMembers(PgGraphqlFilter.eq("groupId", groupId))
     }
 
     suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.GroupMemberEntity>>(
-            groupMembers(equalityFilter("uuidId", memberId), first = 1),
-        ).firstOrNull()
+        return groupMembers(PgGraphqlFilter.eq("uuidId", memberId), first = 1).firstOrNull()
     }
 
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
         if (groupIds.isEmpty()) return emptyList()
-        val filter =
-            buildJsonObject {
-                put("groupId", buildJsonObject { put("in", buildJsonArray { groupIds.forEach { add(it) } }) })
-            }
-        return json.decodeFromJsonElement(groupMembers(filter))
+        return groupMembers(PgGraphqlFilter.oneOf("groupId", groupIds))
     }
 
     suspend fun getGroupMembershipsForPerson(personId: String): List<com.example.services.GroupMemberEntity> {
-        return json.decodeFromJsonElement(groupMembers(equalityFilter("personId", personId)))
+        return groupMembers(PgGraphqlFilter.eq("personId", personId))
     }
 
     /**
@@ -583,58 +578,43 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun addGroupMember(groupId: String, personId: String): com.example.services.GroupMemberEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation AddGroupMember(\$objects: [GroupMemberInsertInput!]!) { " +
-                        "insertIntoGroupMemberCollection(objects: \$objects) { records { $GROUP_MEMBER_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("objects", buildJsonArray {
-                        add(buildJsonObject { put("groupId", groupId); put("personId", personId) })
-                    })
-                },
-                responseKey = "insertIntoGroupMemberCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.GroupMemberEntity>>(records).first()
+        return pgGraphqlClient
+            .insertRecords(
+                entity = PgGraphqlEntity("GroupMember"),
+                objects = listOf(PgGraphqlObject.of("groupId" to groupId, "personId" to personId)),
+                selection = GROUP_MEMBER_FIELDS,
+                recordDeserializer = com.example.services.GroupMemberEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
     }
 
     suspend fun removeGroupMember(groupId: String, personId: String): Boolean {
-        val filter = buildJsonObject {
-            put("groupId", buildJsonObject { put("eq", groupId) })
-            put("personId", buildJsonObject { put("eq", personId) })
-        }
-        databaseClient.execute(
-            document =
-                "mutation RemoveGroupMember(\$filter: GroupMemberFilter!, \$atMost: Int!) { " +
-                    "deleteFromGroupMemberCollection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
-            variables = mutationFilter(filter),
-            responseKey = "deleteFromGroupMemberCollection",
+        pgGraphqlClient.delete(
+            entity = PgGraphqlEntity("GroupMember"),
+            filter =
+                PgGraphqlFilter.allOf(
+                    PgGraphqlFilter.eq("groupId", groupId),
+                    PgGraphqlFilter.eq("personId", personId),
+                ),
+            atMost = 1_000_000,
+            headers = pgGraphqlHeaders,
         )
         return true
     }
 
     suspend fun getPersonsByAuthUserId(authUserIds: List<String>): List<com.example.services.PersonEntity> {
         if (authUserIds.isEmpty()) return emptyList()
-        val filter =
-            buildJsonObject {
-                put("authUserId", buildJsonObject { put("in", buildJsonArray { authUserIds.forEach { add(it) } }) })
-            }
-        return json.decodeFromJsonElement(persons(filter))
+        return persons(PgGraphqlFilter.oneOf("authUserId", authUserIds))
     }
 
     suspend fun getPersonById(personId: String): com.example.services.PersonEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
-            persons(equalityFilter("uuidId", personId), first = 1),
-        ).firstOrNull()
+        return persons(PgGraphqlFilter.eq("uuidId", personId), first = 1).firstOrNull()
     }
 
     suspend fun getPersonsByIds(personIds: List<String>): List<com.example.services.PersonEntity> {
         if (personIds.isEmpty()) return emptyList()
-        val filter =
-            buildJsonObject {
-                put("uuidId", buildJsonObject { put("in", buildJsonArray { personIds.forEach { add(it) } }) })
-            }
-        return json.decodeFromJsonElement(persons(filter))
+        return persons(PgGraphqlFilter.oneOf("uuidId", personIds))
     }
 
     suspend fun upsertPerson(
@@ -642,75 +622,65 @@ class AuthenticatedSupabaseClient internal constructor(
         displayName: String? = null,
         email: String? = null,
     ): com.example.services.PersonEntity {
-        val values = buildJsonObject {
-            authUserId?.let { put("authUserId", it) }
-            displayName?.let { put("displayName", it) }
-            email?.let { put("email", it) }
-        }
+        val values =
+            PgGraphqlObject.of(
+                "authUserId" to authUserId,
+                "displayName" to displayName,
+                "email" to email,
+            )
         if (authUserId != null) {
             val existing =
-                json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
-                    persons(equalityFilter("authUserId", authUserId), first = 1),
-                ).firstOrNull()
-            if (existing != null) return updatePersonFields(equalityFilter("uuidId", existing.id), values)
+                persons(PgGraphqlFilter.eq("authUserId", authUserId), first = 1).firstOrNull()
+            if (existing != null) return updatePersonFields(PgGraphqlFilter.eq("uuidId", existing.id), values)
         }
         return insertPerson(values)
     }
 
     suspend fun upsertPersonByEmail(email: String, displayName: String): com.example.services.PersonEntity {
         // Check if a person already exists for this email
-        val existingList =
-            json.decodeFromJsonElement<List<com.example.services.PersonEntity>>(
-                persons(equalityFilter("email", email), first = 1),
-            )
+        val existingList = persons(PgGraphqlFilter.eq("email", email), first = 1)
         if (existingList.isNotEmpty()) {
             return updatePersonFields(
-                equalityFilter("uuidId", existingList.first().id),
-                buildJsonObject { put("displayName", displayName) },
+                PgGraphqlFilter.eq("uuidId", existingList.first().id),
+                PgGraphqlObject.of("displayName" to displayName),
             )
         }
-        return insertPerson(buildJsonObject { put("displayName", displayName); put("email", email) })
+        return insertPerson(PgGraphqlObject.of("displayName" to displayName, "email" to email))
     }
 
     suspend fun createPerson(displayName: String, email: String?): com.example.services.PersonEntity {
         return insertPerson(
-            buildJsonObject {
-                put("displayName", displayName)
-                email?.let { put("email", it) }
-            },
+            PgGraphqlObject.of("displayName" to displayName, "email" to email),
         )
     }
 
     suspend fun updatePerson(personId: String, displayName: String, email: String?): com.example.services.PersonEntity {
         return updatePersonFields(
-            equalityFilter("uuidId", personId),
-            buildJsonObject {
-                put("displayName", displayName)
-                if (email == null) put("email", JsonNull) else put("email", email)
-            },
+            PgGraphqlFilter.eq("uuidId", personId),
+            PgGraphqlObject.of("displayName" to displayName, "email" to email),
         )
     }
 
     suspend fun deletePerson(personId: String): Boolean {
         // Dependent rows (group_members, external_identities, onboarding_requests)
         // are handled by ON DELETE CASCADE on their person_id FK.
-        deleteByUuid("Person", "PersonFilter", "Person", personId)
+        deleteByUuid("Person", personId)
         return true
     }
 
     suspend fun removeExternalIdentity(identityId: String): Boolean {
-        deleteByUuid("ExternalIdentity", "ExternalIdentityFilter", "ExternalIdentity", identityId)
+        deleteByUuid("ExternalIdentity", identityId)
         return true
     }
 
     suspend fun getAllPersons(): List<com.example.services.PersonEntity> {
-        return json.decodeFromJsonElement(persons(ordered = true))
+        return persons(ordered = true)
     }
 
     suspend fun linkPersonToAuthUser(personId: String, authUserId: String): com.example.services.PersonEntity {
         return updatePersonFields(
-            equalityFilter("uuidId", personId),
-            buildJsonObject { put("authUserId", authUserId) },
+            PgGraphqlFilter.eq("uuidId", personId),
+            PgGraphqlObject.of("authUserId" to authUserId),
         )
     }
 
@@ -743,21 +713,18 @@ class AuthenticatedSupabaseClient internal constructor(
             responseKey = "updateExternalIdentityCollection",
         )
         // Delete the now-empty source person
-        deleteByUuid("Person", "PersonFilter", "Person", sourcePersonId)
+        deleteByUuid("Person", sourcePersonId)
         return true
     }
 
     suspend fun updateGroupStatus(groupId: String, status: String): com.example.services.CheckboxGroupEntity {
-        return updateGroupFields(groupId, buildJsonObject { put("status", status) })
+        return updateGroupFields(groupId, PgGraphqlObject.of("status" to status))
     }
 
     suspend fun updateGroup(groupId: String, name: String, description: String?): com.example.services.CheckboxGroupEntity {
         return updateGroupFields(
             groupId,
-            buildJsonObject {
-                put("name", name)
-                if (description == null) put("description", JsonNull) else put("description", description)
-            },
+            PgGraphqlObject.of("name" to name, "description" to description),
         )
     }
 
@@ -766,14 +733,12 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalGroups(tenantName: String? = null): List<com.example.services.ExternalGroupEntity> {
-        val filter = tenantName?.let { equalityFilter("tenantName", it) } ?: buildJsonObject {}
-        return json.decodeFromJsonElement(externalGroups(filter))
+        val filter = tenantName?.let { PgGraphqlFilter.eq("tenantName", it) } ?: PgGraphqlFilter.empty()
+        return externalGroups(filter)
     }
 
     suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(
-            externalGroups(equalityFilter("uuidId", id), first = 1),
-        ).firstOrNull()
+        return externalGroups(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
     }
 
     suspend fun createExternalGroup(
@@ -782,66 +747,57 @@ class AuthenticatedSupabaseClient internal constructor(
         externalId: String,
         name: String
     ): com.example.services.ExternalGroupEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation CreateExternalGroup(\$objects: [ExternalGroupInsertInput!]!) { " +
-                        "insertIntoExternalGroupCollection(objects: \$objects) { " +
-                        "records { $EXTERNAL_GROUP_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("objects", buildJsonArray {
-                        add(buildJsonObject {
-                            put("groupType", groupType)
-                            put("tenantName", tenantName)
-                            put("externalId", externalId)
-                            put("name", name)
-                        })
-                    })
-                },
-                responseKey = "insertIntoExternalGroupCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(records).first()
+        return pgGraphqlClient
+            .insertRecords(
+                entity = PgGraphqlEntity("ExternalGroup"),
+                objects =
+                    listOf(
+                        PgGraphqlObject.of(
+                            "groupType" to groupType,
+                            "tenantName" to tenantName,
+                            "externalId" to externalId,
+                            "name" to name,
+                        ),
+                    ),
+                selection = EXTERNAL_GROUP_FIELDS,
+                recordDeserializer = com.example.services.ExternalGroupEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
     }
 
     suspend fun deleteExternalGroup(id: String) {
-        deleteByUuid("ExternalGroup", "ExternalGroupFilter", "ExternalGroup", id)
+        deleteByUuid("ExternalGroup", id)
     }
 
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation SetExternalGroupRequestable(\$set: ExternalGroupUpdateInput!, " +
-                        "\$filter: ExternalGroupFilter!, \$atMost: Int!) { " +
-                        "updateExternalGroupCollection(set: \$set, filter: \$filter, atMost: \$atMost) { " +
-                        "records { $EXTERNAL_GROUP_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("set", buildJsonObject { put("requestable", requestable) })
-                    put("filter", equalityFilter("uuidId", id))
-                    put("atMost", 1)
-                },
-                responseKey = "updateExternalGroupCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.ExternalGroupEntity>>(records).first()
+        return pgGraphqlClient
+            .updateRecords(
+                entity = PgGraphqlEntity("ExternalGroup"),
+                values = PgGraphqlObject.of("requestable" to requestable),
+                filter = PgGraphqlFilter.eq("uuidId", id),
+                atMost = 1,
+                selection = EXTERNAL_GROUP_FIELDS,
+                recordDeserializer = com.example.services.ExternalGroupEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
     }
 
     suspend fun insertAuditEvent(actorId: String, eventType: String, targetType: String, targetId: String, after: String? = null) {
-        databaseClient.execute(
-            document =
-                "mutation InsertAuditEvent(\$objects: [AuditEventsInsertInput!]!) { " +
-                    "insertIntoAuditEventsCollection(objects: \$objects) { affectedCount } }",
-            variables = buildJsonObject {
-                put("objects", buildJsonArray {
-                    add(buildJsonObject {
-                        put("actorId", actorId)
-                        put("eventType", eventType)
-                        put("targetType", targetType)
-                        put("targetId", targetId)
-                        if (after == null) put("after", JsonNull) else put("after", after)
-                    })
-                })
-            },
-            responseKey = "insertIntoAuditEventsCollection",
+        pgGraphqlClient.insert(
+            entity = PgGraphqlEntity("AuditEvents"),
+            objects =
+                listOf(
+                    PgGraphqlObject.of(
+                        "actorId" to actorId,
+                        "eventType" to eventType,
+                        "targetType" to targetType,
+                        "targetId" to targetId,
+                        "after" to after,
+                    ),
+                ),
+            headers = pgGraphqlHeaders,
         )
     }
 
@@ -850,29 +806,23 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getTenantAssets(): List<com.example.services.TenantAssetEntity> {
-        return json.decodeFromJsonElement(tenantAssets())
+        return tenantAssets()
     }
 
     suspend fun getTenantAssetByName(tenantName: String): com.example.services.TenantAssetEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.TenantAssetEntity>>(
-            tenantAssets(equalityFilter("tenantName", tenantName), first = 1),
-        ).firstOrNull()
+        return tenantAssets(PgGraphqlFilter.eq("tenantName", tenantName), first = 1).firstOrNull()
     }
 
     suspend fun getTenantAssetById(id: String): com.example.services.TenantAssetEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.TenantAssetEntity>>(
-            tenantAssets(equalityFilter("uuidId", id), first = 1),
-        ).firstOrNull()
+        return tenantAssets(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
     }
 
     suspend fun getTenantAssetPolicies(tenantAssetId: String): List<com.example.services.TenantAssetPolicyEntity> {
-        return json.decodeFromJsonElement(tenantAssetPolicies(equalityFilter("tenantAssetId", tenantAssetId)))
+        return tenantAssetPolicies(PgGraphqlFilter.eq("tenantAssetId", tenantAssetId))
     }
 
     suspend fun getTenantAssetPolicyById(id: String): com.example.services.TenantAssetPolicyEntity? {
-        return json.decodeFromJsonElement<List<com.example.services.TenantAssetPolicyEntity>>(
-            tenantAssetPolicies(equalityFilter("uuidId", id), first = 1),
-        ).firstOrNull()
+        return tenantAssetPolicies(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
     }
 
     suspend fun userHasTenantAccess(userId: String, tenantName: String): Boolean {
@@ -904,28 +854,26 @@ class AuthenticatedSupabaseClient internal constructor(
         groupId: String,
         permission: String
     ): com.example.services.TenantAssetPolicyEntity {
-        val records =
-            databaseClient.mutationRecords(
-                document =
-                    "mutation CreateTenantAssetPolicy(\$objects: [TenantAssetPolicyInsertInput!]!) { " +
-                        "insertIntoTenantAssetPolicyCollection(objects: \$objects) { " +
-                        "records { $TENANT_ASSET_POLICY_FIELDS } } }",
-                variables = buildJsonObject {
-                    put("objects", buildJsonArray {
-                        add(buildJsonObject {
-                            put("tenantAssetId", tenantAssetId)
-                            put("groupId", groupId)
-                            put("permission", permission)
-                        })
-                    })
-                },
-                responseKey = "insertIntoTenantAssetPolicyCollection",
-            )
-        return json.decodeFromJsonElement<List<com.example.services.TenantAssetPolicyEntity>>(records).first()
+        return pgGraphqlClient
+            .insertRecords(
+                entity = PgGraphqlEntity("TenantAssetPolicy"),
+                objects =
+                    listOf(
+                        PgGraphqlObject.of(
+                            "tenantAssetId" to tenantAssetId,
+                            "groupId" to groupId,
+                            "permission" to permission,
+                        ),
+                    ),
+                selection = TENANT_ASSET_POLICY_FIELDS,
+                recordDeserializer = com.example.services.TenantAssetPolicyEntity.serializer(),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE,
+                headers = pgGraphqlHeaders,
+            ).first()
     }
 
     suspend fun deleteTenantAssetPolicy(id: String): Boolean {
-        deleteByUuid("TenantAssetPolicy", "TenantAssetPolicyFilter", "TenantAssetPolicy", id)
+        deleteByUuid("TenantAssetPolicy", id)
         return true
     }
 
