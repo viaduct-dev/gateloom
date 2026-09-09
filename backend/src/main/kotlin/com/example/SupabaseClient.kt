@@ -306,9 +306,14 @@ class AuthenticatedSupabaseClient internal constructor(
     private val supabaseKey: String,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val databaseClient = PgGraphqlDatabase(httpClient, supabaseUrl, accessToken, supabaseKey)
     private val pgGraphqlClient = PgGraphqlClient(httpClient, "$supabaseUrl/graphql/v1")
     private val pgGraphqlHeaders = mapOf("Authorization" to "Bearer $accessToken", "apikey" to supabaseKey)
+
+    private suspend fun executeDatabase(
+        document: String,
+        variables: JsonObject = buildJsonObject {},
+        responseKey: String,
+    ) = pgGraphqlClient.execute(document, variables, responseKey, pgGraphqlHeaders)
 
     private fun idColumn(@Suppress("UNUSED_PARAMETER") table: String): String = "_uuid_id"
 
@@ -541,13 +546,19 @@ class AuthenticatedSupabaseClient internal constructor(
                 ),
         )
 
+    private suspend fun externalGroupAccesses(filter: PgGraphqlFilter): List<com.example.services.ExternalGroupAccessEntity> =
+        selectRecords(
+            "ExternalGroupAccess", EXTERNAL_GROUP_ACCESS_FIELDS,
+            com.example.services.ExternalGroupAccessEntity.serializer(), filter,
+        )
+
     /**
      * Set a user's admin status
      * Calls the set_user_admin PostgreSQL function
      * Only admins can call this (enforced by the database function)
      */
     suspend fun callSetUserAdmin(userId: String, isAdmin: Boolean) {
-        databaseClient.execute(
+        executeDatabase(
             document =
                 "mutation SetUserAdmin(\$targetUserId: UUID!, \$isAdmin: Boolean!) { " +
                     "setUserAdmin(targetUserId: \$targetUserId, isAdmin: \$isAdmin) }",
@@ -565,7 +576,7 @@ class AuthenticatedSupabaseClient internal constructor(
      */
     suspend fun getUserById(userId: String): UserEntity? {
         val value =
-            databaseClient.execute(
+            executeDatabase(
                 document = "query GetUserById(\$userId: UUID!) { getUserByIdJson(userId: \$userId) }",
                 variables = buildJsonObject { put("userId", userId) },
                 responseKey = "getUserByIdJson",
@@ -581,7 +592,7 @@ class AuthenticatedSupabaseClient internal constructor(
      */
     suspend fun getAllUsers(): List<UserEntity> {
         val value =
-            databaseClient.execute(
+            executeDatabase(
                 document = "query GetAllUsers { getAllUsersJson }",
                 responseKey = "getAllUsersJson",
             )
@@ -595,7 +606,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun searchUsers(query: String): List<UserEntity> {
         // Call the PostgreSQL RPC function via HTTP
         val value =
-            databaseClient.execute(
+            executeDatabase(
                 document = "query SearchUsers(\$searchQuery: String!) { searchUsersJson(searchQuery: \$searchQuery) }",
                 variables = buildJsonObject { put("searchQuery", query) },
                 responseKey = "searchUsersJson",
@@ -608,7 +619,7 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this
      */
     suspend fun deleteUser(userId: String): Boolean {
-        databaseClient.execute(
+        executeDatabase(
             document = "mutation DeleteUser(\$userId: UUID!) { deleteUserById(userId: \$userId) }",
             variables = buildJsonObject { put("userId", userId) },
             responseKey = "deleteUserById",
@@ -697,7 +708,7 @@ class AuthenticatedSupabaseClient internal constructor(
         // Provider memberships are owned by the group and are deleted by the
         // database's FK actions. Keep the external cleanup jobs separate: they
         // describe work for the provider API, not relational ownership.
-        databaseClient.execute(
+        executeDatabase(
             document =
                 "mutation DeleteGroup(\$filter: GroupFilter!, \$atMost: Int!) { " +
                     "deleteFromGroupCollection(filter: \$filter, atMost: \$atMost) { affectedCount } }",
@@ -815,7 +826,7 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun mergePersons(targetPersonId: String, sourcePersonId: String): Boolean {
         // Re-parent all memberships from source to target
-        databaseClient.execute(
+        executeDatabase(
             document =
                 "mutation ReparentMemberships(\$set: GroupMemberUpdateInput!, \$filter: GroupMemberFilter!, " +
                     "\$atMost: Int!) { updateGroupMemberCollection(set: \$set, filter: \$filter, " +
@@ -828,7 +839,7 @@ class AuthenticatedSupabaseClient internal constructor(
             responseKey = "updateGroupMemberCollection",
         )
         // Re-parent all external identities from source to target
-        databaseClient.execute(
+        executeDatabase(
             document =
                 "mutation ReparentIdentities(\$set: ExternalIdentityUpdateInput!, " +
                     "\$filter: ExternalIdentityFilter!, \$atMost: Int!) { " +
@@ -1699,87 +1710,21 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getPolicySummaryForGroups(groupIds: List<String>): Map<String, List<com.example.services.PolicySummaryRow>> {
         if (groupIds.isEmpty()) return emptyMap()
         val result = groupIds.associateWithTo(mutableMapOf()) { mutableListOf<com.example.services.PolicySummaryRow>() }
-
-        @Serializable
-        data class MembershipWithGroup(
-            val id: String,
-            val group_id: String,
-            val external_group_id: String,
-            val permission: String,
-            val sync_status: String,
-            val external_groups: com.example.services.ExternalGroupEntity? = null,
-        )
-
-        val idList = groupIds.joinToString(",")
-
-        val teamResponse: DatabaseResponse = databaseClient.get("github_team_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.($idList)")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(teamResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "GITHUB_TEAM", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        val asanaResponse: DatabaseResponse = databaseClient.get("asana_project_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.($idList)")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(asanaResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "ASANA_PROJECT", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        val discordResponse: DatabaseResponse = databaseClient.get("discord_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.($idList)")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_ORG", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        val googleResponse: DatabaseResponse = databaseClient.get("google_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.($idList)")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(googleResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        val discordRoleResponse: DatabaseResponse = databaseClient.get("discord_server_role_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.($idList)")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordRoleResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            result[p.group_id]?.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_SERVER_ROLE", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
+        val accesses = externalGroupAccesses(PgGraphqlFilter.oneOf("groupId", groupIds))
+        val externalGroups = externalGroups().associateBy { it.id }
+        for (access in accesses) {
+            val externalGroup = externalGroups[access.external_group_id] ?: continue
+            result[access.group_id]?.add(
+                com.example.services.PolicySummaryRow(
+                    id = access.id,
+                    external_group_id = access.external_group_id,
+                    group_type = access.policy_type,
+                    group_name = externalGroup.name,
+                    external_id = externalGroup.external_id,
+                    permission = access.permission,
+                    sync_status = access.sync_status,
+                ),
+            )
         }
 
         // Enrich non-healthy rows with the last_error from the most recent failed/blocked sync job
@@ -1790,21 +1735,17 @@ class AuthenticatedSupabaseClient internal constructor(
             .distinct()
 
         if (unhealthyEgIds.isNotEmpty()) {
-            @Serializable
-            data class SyncJobError(
-                val external_group_id: String,
-                val last_error: String? = null,
+            val jobs = pgGraphqlClient.selectRecords(
+                entity = PgGraphqlEntity("SyncJob"), selection = SYNC_JOB_FIELDS,
+                recordDeserializer = com.example.services.SyncJobEntity.serializer(),
+                filter = PgGraphqlFilter.allOf(
+                    PgGraphqlFilter.oneOf("externalGroupId", unhealthyEgIds),
+                    PgGraphqlFilter.oneOf("status", listOf("BLOCKED", "FAILED", "EXHAUSTED")),
+                ),
+                orderBy = listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.DESC_NULLS_LAST)),
+                naming = PgGraphqlRecordNaming.SNAKE_CASE, headers = pgGraphqlHeaders,
             )
-            val egIdList = unhealthyEgIds.joinToString(",") { "\"$it\"" }
-            val syncJobResponse: DatabaseResponse = databaseClient.get("sync_jobs") {
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "external_group_id,last_error")
-                parameter("external_group_id", "in.($egIdList)")
-                parameter("status", "in.(BLOCKED,FAILED,EXHAUSTED)")
-                parameter("order", "created_at.desc")
-            }
-            val lastErrors = json.decodeFromString<List<SyncJobError>>(syncJobResponse.bodyAsText())
+            val lastErrors = jobs
                 .groupBy { it.external_group_id }
                 .mapValues { (_, jobs) -> jobs.firstOrNull()?.last_error }
 
@@ -1822,78 +1763,7 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getPolicySummaryForGroup(groupId: String): List<com.example.services.PolicySummaryRow> {
-        val rows = mutableListOf<com.example.services.PolicySummaryRow>()
-
-        @Serializable
-        data class MembershipWithGroup(
-            val id: String,
-            val external_group_id: String,
-            val permission: String,
-            val sync_status: String,
-            val external_groups: com.example.services.ExternalGroupEntity? = null,
-        )
-
-        // GitHub team memberships — join external_groups in one query
-        val teamResponse: DatabaseResponse = databaseClient.get("github_team_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(teamResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            rows.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "GITHUB_TEAM", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        // Asana project memberships — join external_groups in one query
-        val asanaResponse: DatabaseResponse = databaseClient.get("asana_project_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(asanaResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            rows.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "ASANA_PROJECT", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        // Discord org memberships
-        val discordResponse: DatabaseResponse = databaseClient.get("discord_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(discordResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            rows.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "DISCORD_ORG", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        // Google org memberships
-        val googleResponse: DatabaseResponse = databaseClient.get("google_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipWithGroup>>(googleResponse.bodyAsText())) {
-            val eg = p.external_groups ?: continue
-            rows.add(com.example.services.PolicySummaryRow(
-                id = p.id, external_group_id = p.external_group_id, group_type = "GOOGLE_ORG", group_name = eg.name,
-                external_id = eg.external_id, permission = p.permission, sync_status = p.sync_status
-            ))
-        }
-
-        return rows
+        return getPolicySummaryForGroups(listOf(groupId))[groupId].orEmpty()
     }
 
     // -------------------------------------------------------------------------
@@ -1901,13 +1771,7 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalIdentitiesByProviderWithPersons(provider: String): List<com.example.services.ExternalIdentityEntity> {
-        val response: DatabaseResponse = databaseClient.get("external_identities") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("provider", "eq.$provider")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        return getExternalIdentitiesByProvider(provider)
     }
 
     // -------------------------------------------------------------------------
@@ -1925,7 +1789,7 @@ class AuthenticatedSupabaseClient internal constructor(
         required: com.example.services.TenantPermission
     ): Boolean {
         val value =
-            databaseClient.execute(
+            executeDatabase(
                 document =
                     "query CheckTenantPermission(\$userId: UUID!, \$tenant: String!, \$permission: String!) { " +
                         "checkTenantPermissionForUser(pUserId: \$userId, pTenant: \$tenant, " +
@@ -1946,59 +1810,18 @@ class AuthenticatedSupabaseClient internal constructor(
      * then resolves each external group.
      */
     suspend fun getExternalGroupsAffectedByGroup(groupId: String): List<com.example.services.AffectedAsset> {
-        val affected = mutableListOf<com.example.services.AffectedAsset>()
-
-        @Serializable data class MembershipRow(val external_group_id: String)
-
-        // GitHub team memberships
-        val teamResponse: DatabaseResponse = databaseClient.get("github_team_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipRow>>(teamResponse.bodyAsText())) {
-            val eg = getExternalGroupById(p.external_group_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
-        }
-
-        // Asana project memberships
-        val asanaProjectResponse: DatabaseResponse = databaseClient.get("asana_project_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipRow>>(asanaProjectResponse.bodyAsText())) {
-            val eg = getExternalGroupById(p.external_group_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
-        }
-
-        // Discord org memberships
-        val discordResponse: DatabaseResponse = databaseClient.get("discord_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipRow>>(discordResponse.bodyAsText())) {
-            val eg = getExternalGroupById(p.external_group_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
-        }
-
-        // Google org memberships
-        val googleResponse: DatabaseResponse = databaseClient.get("google_org_memberships") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
-        }
-        for (p in json.decodeFromString<List<MembershipRow>>(googleResponse.bodyAsText())) {
-            val eg = getExternalGroupById(p.external_group_id) ?: continue
-            affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
-        }
-
-        return affected
+        val externalGroupIds =
+            externalGroupAccesses(PgGraphqlFilter.eq("groupId", groupId))
+                .map { it.external_group_id }
+                .toSet()
+        return externalGroups(PgGraphqlFilter.oneOf("uuidId", externalGroupIds))
+            .map { group ->
+                com.example.services.AffectedAsset(
+                    assetId = group.id,
+                    assetType = group.group_type,
+                    tenantName = group.tenant_name,
+                )
+            }
     }
 
     // -------------------------------------------------------------------------
