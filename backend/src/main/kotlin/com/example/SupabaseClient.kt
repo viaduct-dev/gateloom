@@ -1100,13 +1100,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val existing = getGitHubTeamMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
             updateExternalGroupAccess(existing.id, permission)
-            return updateRecord(
-                "GithubTeamMemberships",
-                GITHUB_TEAM_MEMBERSHIP_FIELDS,
-                com.example.services.GitHubTeamMembershipEntity.serializer(),
-                PgGraphqlFilter.eq("id", existing.id),
-                PgGraphqlObject.of("permission" to permission),
-            )
+            return existing.copy(permission = permission)
         }
         return createGitHubTeamMembership(externalGroupId, groupId, permission)
     }
@@ -1189,13 +1183,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val existing = getAsanaProjectMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
             updateExternalGroupAccess(existing.id, permission)
-            return updateRecord(
-                "AsanaProjectMemberships",
-                ASANA_PROJECT_MEMBERSHIP_FIELDS,
-                com.example.services.AsanaProjectMembershipEntity.serializer(),
-                PgGraphqlFilter.eq("id", existing.id),
-                PgGraphqlObject.of("permission" to permission),
-            )
+            return existing.copy(permission = permission)
         }
         return createAsanaProjectMembership(externalGroupId, groupId, permission)
     }

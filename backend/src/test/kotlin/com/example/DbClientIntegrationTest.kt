@@ -111,12 +111,10 @@ class DbClientIntegrationTest : FunSpec({
             accessToken shouldNotBe null
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
-            val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
             val groupId = adminClient.createGroup("db-test-bootstrap-$ts", null, userId.toString()).id
             bootstrapGroupId = java.util.Base64.getEncoder()
                 .encodeToString("Group:$groupId".toByteArray())
 
-            adminClient.addGroupMember(groupId, personId)
             val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
             adminClient.createTenantAssetPolicy(tenantAssetId, groupId, "EDITOR")
         }

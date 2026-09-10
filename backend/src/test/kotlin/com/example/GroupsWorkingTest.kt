@@ -57,12 +57,8 @@ class GroupsWorkingTest : FunSpec({
             val adminClient = SupabaseService(supabaseUrl, supabaseAnonKey, adminHttp)
                 .createServiceClient(adminHttp)
                 ?: error("Service-role client is required")
-            // Look up the person created by the auto-trigger
-            val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
-
             // Create a bootstrap group owned by this user, then grant EDITOR
             val groupId = adminClient.createGroup("bootstrap-editor-group", null, userId.toString()).id
-            adminClient.addGroupMember(groupId, personId)
             val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
             adminClient.createTenantAssetPolicy(tenantAssetId, groupId, "EDITOR")
             println("✓ Granted TenantAsset(default): EDITOR via group $groupId")

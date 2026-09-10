@@ -200,14 +200,8 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 }
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
-                // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personId = adminClient.getPersonsByAuthUserId(listOf(userId.toString())).first().id
-
                 // Create a bootstrap group for this test user
                 val groupId = adminClient.createGroup("test-editor-group", null, userId.toString()).id
-
-                // Add person to group
-                adminClient.addGroupMember(groupId, personId)
 
                 // Look up the default tenant_asset id
                 val tenantAssetId = adminClient.getTenantAssetByName("default")!!.id
