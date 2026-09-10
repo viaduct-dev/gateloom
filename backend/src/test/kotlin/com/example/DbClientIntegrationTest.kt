@@ -540,6 +540,33 @@ class DbClientIntegrationTest : FunSpec({
         }
     }
 
+    test("mutation input passes through db client and returns its typed payload") {
+        val personId = runBlocking {
+            adminClient.createPerson("Mutation member $ts", "mutation-member-$ts@example.com").id
+        }
+        val encodedPersonId = java.util.Base64.getEncoder()
+            .encodeToString("Person:$personId".toByteArray())
+
+        withRealPgGraphqlApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """
+                    {"query":"mutation { addGroupMember(input: { groupId: \"$bootstrapGroupId\", personId: \"$encodedPersonId\" }) { userErrors { message } groupMember { id person { id } } } }"}
+                    """.trimIndent()
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"]?.let { error(body.toPrettyString()) }
+            if (body["data"]["addGroupMember"]["userErrors"].size() != 0) {
+                error(body.toPrettyString())
+            }
+            body["data"]["addGroupMember"]["groupMember"]["id"].asText() shouldNotBe ""
+            body["data"]["addGroupMember"]["groupMember"]["person"]["id"].asText() shouldBe encodedPersonId
+        }
+    }
+
     test("real pg graphql connection response preserves edges, cursors, and nested pages") {
         withRealPgGraphqlApp {
             val response = client.post("/graphql") {
