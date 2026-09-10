@@ -1,6 +1,7 @@
 package com.example.resolvers
 
 import com.example.AuthenticatedSupabaseClient
+import com.example.OnboardingRequestUpdate
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.db.onboardingRequestRef
@@ -19,10 +20,15 @@ class RejectOnboardingRequestResolver(
             val svc = serviceClient ?: error("SUPABASE_SERVICE_ROLE_KEY not configured")
             val id = ctx.arguments.id.internalID
             val note = ctx.arguments.note
-            val nowStr = java.time.Instant.now().toString()
-            val noteJson = note?.let { ",\"reviewer_note\":\"${it.replace("\"", "\\\"")}\"" } ?: ""
-            val body = """{"status":"REJECTED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
-            val entity = svc.updateOnboardingRequest(id, body)
+            val entity = svc.updateOnboardingRequest(
+                id,
+                OnboardingRequestUpdate(
+                    status = "REJECTED",
+                    reviewedAt = java.time.Instant.now().toString(),
+                    reviewedBy = ctx.userId,
+                    reviewerNote = note,
+                ),
+            )
             onboardingRequest = ctx.onboardingRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))

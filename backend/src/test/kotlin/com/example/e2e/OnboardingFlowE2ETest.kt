@@ -1,5 +1,8 @@
 package com.example.e2e
 
+import com.example.databaseDelete
+import com.example.databaseGet
+import com.example.databasePatch
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.BrowserContext
@@ -40,7 +43,7 @@ class OnboardingFlowE2ETest : FunSpec({
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
     // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
-    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    // pg_graphql needs the opposite — apikey only, no Authorization header. See KAN-16.
     val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
     val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
     // API calls from the test JVM go direct to the backend (bypasses ngrok rate limiting)
@@ -69,7 +72,7 @@ class OnboardingFlowE2ETest : FunSpec({
         builder.contentType(ContentType.Application.Json)
     }
 
-    // For PostgREST endpoints (/rest/v1/*), which reject any Authorization: Bearer value.
+    // For pg_graphql endpoints, which reject any Authorization: Bearer value.
     fun restHeaders(builder: HttpRequestBuilder) {
         builder.header("apikey", supabaseServiceKey)
         builder.header("Prefer", "return=representation")
@@ -100,7 +103,7 @@ class OnboardingFlowE2ETest : FunSpec({
             adminUserId = om.readTree(adminResp.bodyAsText())["id"].asText()
 
             // Ensure admin person record exists
-            http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$adminUserId") {
+            http.databasePatch("$supabaseUrl/database/persons?auth_user_id=eq.$adminUserId") {
                 restHeaders(this)
                 setBody("""{"display_name":"E2E Admin"}""")
             }
@@ -120,7 +123,7 @@ class OnboardingFlowE2ETest : FunSpec({
             }
             newUserAuthId = om.readTree(newUserResp.bodyAsText())["id"].asText()
             newUserPersonId = om.readTree(
-                http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&select=_uuid_id") {
+                http.databaseGet("$supabaseUrl/database/persons?auth_user_id=eq.$newUserAuthId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }.bodyAsText()
             ).firstOrNull()?.get("_uuid_id")?.asText()
@@ -134,15 +137,15 @@ class OnboardingFlowE2ETest : FunSpec({
 
         runBlocking {
             newUserPersonId?.let { personId ->
-                http.delete("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId") {
+                http.databaseDelete("$supabaseUrl/database/external_identities?person_id=eq.$personId") {
                     header("apikey", supabaseServiceKey)
                 }
-                http.delete("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$personId") {
+                http.databaseDelete("$supabaseUrl/database/onboarding_requests?person_id=eq.$personId") {
                     header("apikey", supabaseServiceKey)
                 }
             }
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
-                http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
+                http.databasePatch("$supabaseUrl/database/persons?auth_user_id=eq.$uid") {
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")

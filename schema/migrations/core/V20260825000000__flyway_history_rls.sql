@@ -14,7 +14,8 @@
 
 REVOKE ALL ON TABLE public.flyway_schema_history FROM PUBLIC, anon, authenticated;
 
-ALTER TABLE public.flyway_schema_history ENABLE ROW LEVEL SECURITY;
-
 -- Belt and suspenders: keep it out of the GraphQL schema entirely, independent of grants/RLS.
 COMMENT ON TABLE public.flyway_schema_history IS E'@graphql({"totally_hidden": true})';
+
+-- Flyway holds a lock on its history table until this migration finishes, so
+-- enabling RLS is applied by the post-migration security step instead of here.

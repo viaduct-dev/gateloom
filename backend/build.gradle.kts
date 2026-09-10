@@ -7,7 +7,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
     alias(libs.plugins.viaduct.module)
-    id("dev.viaduct.graphql-persistence") version "0.1.0-SNAPSHOT"
+    id("dev.viaduct.pg-persistence") version "0.1.0-SNAPSHOT"
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
@@ -55,7 +55,6 @@ dependencies {
 
     // Supabase Kotlin client (version 3.x uses BOM)
     implementation(platform("io.github.jan-tennert.supabase:bom:3.2.5"))
-    implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.github.jan-tennert.supabase:auth-kt")
     implementation(libs.ktor.client.cio)
     implementation(libs.java.jwt)
@@ -96,7 +95,7 @@ dependencies {
     testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
 }
 
-viaductPersistence {
+viaductPgPersistence {
     packageName.set("com.example.schema.model")
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
@@ -256,7 +255,7 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-val fixtureRelationshipConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence-relationships.yaml")
+val fixturePersistenceConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence.yaml")
 
 val generateSchemaGenerationTestModel =
     tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
@@ -264,7 +263,7 @@ val generateSchemaGenerationTestModel =
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
         packageName.set("com.example.schema.fixture")
-        relationshipConfigFile.from(fixtureRelationshipConfigFile)
+        persistenceConfigFile.from(fixturePersistenceConfigFile)
     }
 
 sourceSets["test"].kotlin.srcDir(
@@ -289,8 +288,7 @@ val buildSchemaGenerationTestEffectiveModel =
             val task = provider.get()
                 task.dependsOn("testClasses")
                 task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-                task.includedTypeNames.set(emptyList())
-                task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
+                task.persistenceConfigFile.from(fixturePersistenceConfigFile)
                 task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"
@@ -310,8 +308,7 @@ val buildCustomizedSchemaGenerationTestEffectiveModel =
         val task = provider.get()
             task.dependsOn("testClasses")
             task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-            task.includedTypeNames.set(emptyList())
-            task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
+            task.persistenceConfigFile.from(fixturePersistenceConfigFile)
             task.mappingFile.set(
             layout.buildDirectory.file(
                 "generated/schema-generation-test-model/resources/META-INF/orm.xml"

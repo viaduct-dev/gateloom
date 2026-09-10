@@ -15,7 +15,7 @@ pluginManagement {
         if (viaductVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
+        maven("https://viaduct-dev.github.io/viaduct-pg-persistence/")
         gradlePluginPortal()
     }
     plugins {
@@ -44,7 +44,7 @@ dependencyResolutionManagement {
         if (viaductVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
-        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
+        maven("https://viaduct-dev.github.io/viaduct-pg-persistence/")
         mavenCentral()
     }
     versionCatalogs {

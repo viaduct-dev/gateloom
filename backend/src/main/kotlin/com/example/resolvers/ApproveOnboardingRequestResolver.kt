@@ -1,6 +1,7 @@
 package com.example.resolvers
 
 import com.example.AuthenticatedSupabaseClient
+import com.example.OnboardingRequestUpdate
 import com.example.buildUserError
 import com.example.SmtpMailer
 import com.example.SupabaseService
@@ -38,10 +39,15 @@ class ApproveOnboardingRequestResolver(
                 svc.upsertExternalIdentity(existing.person_id, provider, userId, username, verified = true)
             }
 
-            val nowStr = java.time.Instant.now().toString()
-            val noteJson = note?.let { ",\"reviewer_note\":\"${it.replace("\"", "\\\"")}\"" } ?: ""
-            val body = """{"status":"APPROVED","reviewed_at":"$nowStr","reviewed_by":"${ctx.userId}"$noteJson}"""
-            val entity = svc.updateOnboardingRequest(id, body)
+            val entity = svc.updateOnboardingRequest(
+                id,
+                OnboardingRequestUpdate(
+                    status = "APPROVED",
+                    reviewedAt = java.time.Instant.now().toString(),
+                    reviewedBy = ctx.userId,
+                    reviewerNote = note,
+                ),
+            )
 
             val notificationEmail = existing.notification_email
             if (notificationEmail != null) {

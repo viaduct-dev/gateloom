@@ -122,8 +122,8 @@ class Phase4AccessRequestTest : FunSpec({
         runBlocking {
             val adminHttp = HttpClient(CIO) { install(HttpTimeout) { requestTimeoutMillis = 30_000 } }
 
-            suspend fun adminPost(path: String, body: String): io.ktor.client.statement.HttpResponse =
-                adminHttp.post("$supabaseUrl$path") {
+            suspend fun adminPost(path: String, body: String): DatabaseResponse =
+                adminHttp.databasePost("$supabaseUrl$path") {
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -139,7 +139,7 @@ class Phase4AccessRequestTest : FunSpec({
             // (group_id, person_id) unique constraint.  Use ignore-duplicates so the
             // trigger-inserted row is treated as success.
             suspend fun adminAddMember(groupId: String, personId: String) {
-                adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                adminHttp.databasePost("$supabaseUrl/database/group_members") {
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation,resolution=ignore-duplicates")
                     contentType(ContentType.Application.Json)
@@ -151,8 +151,8 @@ class Phase4AccessRequestTest : FunSpec({
                 }
             }
 
-            suspend fun adminGet(path: String): io.ktor.client.statement.HttpResponse =
-                adminHttp.get("$supabaseUrl$path") {
+            suspend fun adminGet(path: String): DatabaseResponse =
+                adminHttp.databaseGet("$supabaseUrl$path") {
                     header("apikey", supabaseServiceKey)
                 }.also { resp ->
                     check(resp.status.value in 200..299) {
@@ -161,7 +161,7 @@ class Phase4AccessRequestTest : FunSpec({
                 }
 
             suspend fun lookupPersonId(authUserId: String): String {
-                val body = adminGet("/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id").bodyAsText()
+                val body = adminGet("/database/persons?auth_user_id=eq.$authUserId&select=_uuid_id").bodyAsText()
                 val node = objectMapper.readTree(body)
                 check(node.isArray && node.size() > 0) {
                     "No person row found for auth_user_id=$authUserId — run `supabase db reset` to apply the person-model migration. body=$body"
@@ -184,62 +184,62 @@ class Phase4AccessRequestTest : FunSpec({
             val requesterPersonId = lookupPersonId(requesterUserId)
 
             // Get default tenant_asset id
-            val taBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id").bodyAsText()
+            val taBody = adminGet("/database/tenant_assets?tenant_name=eq.default&select=_uuid_id").bodyAsText()
             val defaultTenantAssetId = objectMapper.readTree(taBody)[0]["_uuid_id"].asText()
 
             // Grant EDITOR on default to editorUser (via group)
             val editorGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"editor-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"editor-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(editorGroupId, editorPersonId)
-            adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
+            adminPost("/database/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on default to requesterUser (via group)
             val requesterGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"requester-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"requester-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(requesterGroupId, requesterPersonId)
-            adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$requesterGroupId","permission":"REQUESTER"}""")
+            adminPost("/database/tenant_asset_policies", """{"tenant_asset_id":"$defaultTenantAssetId","group_id":"$requesterGroupId","permission":"REQUESTER"}""")
 
             // Create a GitHub tenant_asset row (needed for assets.tenant_name FK)
-            val githubTaBody = adminGet("/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id").bodyAsText()
+            val githubTaBody = adminGet("/database/tenant_assets?tenant_name=eq.github&select=_uuid_id").bodyAsText()
             val githubTenantAssetId = objectMapper.readTree(githubTaBody).let {
                 if (it.size() > 0) it[0]["_uuid_id"].asText()
-                else objectMapper.readTree(adminPost("/rest/v1/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["_uuid_id"].asText()
+                else objectMapper.readTree(adminPost("/database/tenant_assets", """{"tenant_name":"github"}""").bodyAsText())[0]["_uuid_id"].asText()
             }
 
             // Create a test external group (GitHub team, not yet requestable)
             val assetBody = objectMapper.readTree(
-                adminPost("/rest/v1/external_groups", """{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"test-org/test-team-$ts","name":"test-team-$ts","requestable":false}""").bodyAsText()
+                adminPost("/database/external_groups", """{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"test-org/test-team-$ts","name":"test-team-$ts","requestable":false}""").bodyAsText()
             )
             testAssetId = assetBody[0]["id"].asText()
             testAssetUuid = assetBody[0]["_uuid_id"].asText()
 
             // Also insert a github_team_groups row required by the schema
-            adminPost("/rest/v1/github_team_groups", """{"id":"$testAssetUuid","org":"test-org","slug":"test-team-$ts"}""")
+            adminPost("/database/github_team_groups", """{"id":"$testAssetUuid","org":"test-org","slug":"test-team-$ts"}""")
 
             // Grant EDITOR on github tenant to editorUser (needed for setAssetRequestable)
             val editorGitHubGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"editor-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"editor-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(editorGitHubGroupId, editorPersonId)
-            adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGitHubGroupId","permission":"EDITOR"}""")
+            adminPost("/database/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGitHubGroupId","permission":"EDITOR"}""")
 
             // Grant REQUESTER on github tenant to requesterUser (requestGroupAccess checks asset.tenant_name)
             val githubRequesterGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"requester-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"requester-github-group-$ts","created_by":"$editorUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(githubRequesterGroupId, requesterPersonId)
-            adminPost("/rest/v1/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$githubRequesterGroupId","permission":"REQUESTER"}""")
+            adminPost("/database/tenant_asset_policies", """{"tenant_asset_id":"$githubTenantAssetId","group_id":"$githubRequesterGroupId","permission":"REQUESTER"}""")
 
             // Create a group for the requester to request access with
             testGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"access-test-group-$ts","created_by":"$requesterUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"access-test-group-$ts","created_by":"$requesterUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(testGroupId, requesterPersonId)
 
             unrequestedGroupId = objectMapper.readTree(
-                adminPost("/rest/v1/groups", """{"name":"unrequested-group-$ts","created_by":"$requesterUserId"}""").bodyAsText()
+                adminPost("/database/groups", """{"name":"unrequested-group-$ts","created_by":"$requesterUserId"}""").bodyAsText()
             )[0]["_uuid_id"].asText()
             adminAddMember(unrequestedGroupId, requesterPersonId)
 
@@ -317,8 +317,8 @@ class Phase4AccessRequestTest : FunSpec({
         }
     }
 
-    test("direct REST access requests cannot forge the requester identity") {
-        val response = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+    test("direct database access requests cannot forge the requester identity") {
+        val response = rlsHttp.databasePost("$supabaseUrl/database/access_requests") {
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             header("Prefer", "return=representation")
@@ -332,7 +332,7 @@ class Phase4AccessRequestTest : FunSpec({
     }
 
     test("the database rejects duplicate pending access requests") {
-        val response = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+        val response = rlsHttp.databasePost("$supabaseUrl/database/access_requests") {
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             header("Prefer", "return=representation")
@@ -346,7 +346,7 @@ class Phase4AccessRequestTest : FunSpec({
     }
 
     test("provider subtype rows follow tenant visibility") {
-        val response = rlsHttp.get("$supabaseUrl/rest/v1/github_team_groups") {
+        val response = rlsHttp.databaseGet("$supabaseUrl/database/github_team_groups") {
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id")
@@ -358,7 +358,7 @@ class Phase4AccessRequestTest : FunSpec({
     }
 
     test("tenant editor cannot read an unrelated group row through RLS") {
-        val response = rlsHttp.get("$supabaseUrl/rest/v1/groups") {
+        val response = rlsHttp.databaseGet("$supabaseUrl/database/groups") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id")
@@ -372,7 +372,7 @@ class Phase4AccessRequestTest : FunSpec({
     }
 
     test("GraphQL approval rejects a legacy request with an unsupported permission") {
-        val seed = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+        val seed = rlsHttp.databasePost("$supabaseUrl/database/access_requests") {
             header("apikey", supabaseServiceKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
@@ -403,7 +403,7 @@ class Phase4AccessRequestTest : FunSpec({
             approval.bodyAsText() shouldContain "Access requests are not supported"
         }
 
-        val request = rlsHttp.get("$supabaseUrl/rest/v1/access_requests") {
+        val request = rlsHttp.databaseGet("$supabaseUrl/database/access_requests") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "status")
@@ -412,14 +412,14 @@ class Phase4AccessRequestTest : FunSpec({
         request.status shouldBe HttpStatusCode.OK
         objectMapper.readTree(request.bodyAsText())[0]["status"].asText() shouldBe "PENDING"
 
-        rlsHttp.delete("$supabaseUrl/rest/v1/access_requests") {
+        rlsHttp.databaseDelete("$supabaseUrl/database/access_requests") {
             header("apikey", supabaseServiceKey)
             parameter("_uuid_id", "eq.$legacyRequestUuid")
         }
     }
 
     test("tenant editor can read the requested group row through RLS") {
-        val response = rlsHttp.get("$supabaseUrl/rest/v1/groups") {
+        val response = rlsHttp.databaseGet("$supabaseUrl/database/groups") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id")
@@ -510,7 +510,7 @@ class Phase4AccessRequestTest : FunSpec({
     }
 
     test("approval creates one synchronized parent/child grant, one job, and one audit event") {
-        val parentResponse = rlsHttp.get("$supabaseUrl/rest/v1/external_group_accesses") {
+        val parentResponse = rlsHttp.databaseGet("$supabaseUrl/database/external_group_accesses") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id,permission,sync_status")
@@ -524,7 +524,7 @@ class Phase4AccessRequestTest : FunSpec({
         val parentUuid = parent["_uuid_id"].asText()
         parent["permission"].asText() shouldBe "MEMBER"
 
-        val childResponse = rlsHttp.get("$supabaseUrl/rest/v1/github_team_memberships") {
+        val childResponse = rlsHttp.databaseGet("$supabaseUrl/database/github_team_memberships") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id,permission,sync_status")
@@ -536,7 +536,7 @@ class Phase4AccessRequestTest : FunSpec({
         children[0]["permission"].asText() shouldBe "MEMBER"
         children[0]["sync_status"].asText() shouldBe "PENDING"
 
-        val jobs = rlsHttp.get("$supabaseUrl/rest/v1/sync_jobs") {
+        val jobs = rlsHttp.databaseGet("$supabaseUrl/database/sync_jobs") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id")
@@ -546,7 +546,7 @@ class Phase4AccessRequestTest : FunSpec({
         jobs.status shouldBe HttpStatusCode.OK
         objectMapper.readTree(jobs.bodyAsText()).size() shouldBe 1
 
-        val audits = rlsHttp.get("$supabaseUrl/rest/v1/audit_events") {
+        val audits = rlsHttp.databaseGet("$supabaseUrl/database/audit_events") {
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id,event_type")

@@ -27,7 +27,7 @@ provider synchronization remain explicit Kotlin operations.
 1. Modeled relationships are enforced by foreign keys and uniqueness constraints.
 2. RLS remains the database boundary for table visibility and direct writes.
 3. Access-request approval is an application-managed, compare-and-swap workflow;
-   retries are idempotent, but the separate REST writes are not one database
+   retries are idempotent, but the separate GraphQL writes are not one database
    transaction.
 4. Fresh and existing production-shaped databases can reach the same schema.
 5. Nested persistence connections preserve pagination and selection shape.
@@ -52,7 +52,7 @@ provider synchronization remain explicit Kotlin operations.
   sync-job, and audit writes.
 - Keep retry behavior explicit; do not hide the workflow behind a database RPC.
 
-Atomic approval across all REST writes remains a separate design item. Solving it
+Atomic approval across all GraphQL writes remains a separate design item. Solving it
 requires a schema-backed transaction boundary or a durable outbox model and must
 not be smuggled in as a handwritten database procedure.
 
@@ -93,7 +93,7 @@ not be smuggled in as a handwritten database procedure.
 
 ## Explicit remaining limitation
 
-Approval side effects are still multiple authenticated REST writes. A failure
+Approval side effects are still multiple authenticated GraphQL writes. A failure
 after the status transition can leave retryable partial work; this slate does
 not claim database-level atomic approval because implementing that would require
 an approved schema-backed transaction design.

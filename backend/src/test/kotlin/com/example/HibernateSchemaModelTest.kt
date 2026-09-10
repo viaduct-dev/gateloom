@@ -5,8 +5,10 @@ import dev.viaduct.persistence.hibernate.HibernateMetadataConfiguration
 import dev.viaduct.persistence.hibernate.HibernateMetadataCustomizer
 import dev.viaduct.persistence.hibernate.HibernateSchemaModelWriter
 import dev.viaduct.persistence.hibernate.ViaductPhysicalNamingStrategy
+import dev.viaduct.persistence.hibernate.ViaductImplicitNamingStrategy
 import dev.viaduct.persistence.liquibase.ViaductHibernateDatabase
 import dev.viaduct.persistence.model.PersistenceModelBuilder
+import dev.viaduct.persistence.model.PersistenceModelPolicy
 import dev.viaduct.persistence.model.PersistenceToManyAttribute
 import dev.viaduct.persistence.model.PersistenceToOneAttribute
 import dev.viaduct.persistence.model.discoverPersistentTypeNames
@@ -70,7 +72,7 @@ class HibernateSchemaModelTest : FunSpec({
     val model = PersistenceModelBuilder().build(
         schema,
         setOf("Group", "GroupMember", "Person"),
-        unidirectionalTargetForeignKeyFields = setOf("Group.members"),
+        policy = PersistenceModelPolicy(unidirectionalTargetForeignKeyFields = setOf("Group.members")),
     )
 
     test("uses Viaduct object relationships and excludes resolver-owned fields") {
@@ -479,9 +481,12 @@ private fun metadataConfigurationFor(
     return HibernateMetadataConfiguration(
         mappingFile = mappingFile,
         classpath = classpath,
-        managedClassNames = HibernateMetadataConfiguration.managedClassNamesIn(mappingFile),
+        managedClassNames = Regex("""class="([^"]+)"""").findAll(mappingFile.readText()).map { it.groupValues[1] }.toList(),
+        implicitNamingStrategyClassName = ViaductImplicitNamingStrategy::class.java.name,
         physicalNamingStrategyClassName = physicalNamingStrategyClassName,
         metadataCustomizerClassNames = metadataCustomizerClassNames,
+        dialectClassName = HibernateMetadataConfiguration.DEFAULT_DIALECT,
+        hibernateSettings = HibernateMetadataConfiguration.defaultSettings(),
     )
 }
 
