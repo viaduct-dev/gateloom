@@ -15,16 +15,25 @@ const GROUPS = [
   {
     id: btoa("Group:grp-1"),
     name: "Engineering",
-    members: [
-      { id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" },
-    ],
+    members: {
+      nodes: [
+        { id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" },
+      ],
+    },
   },
   {
     id: btoa("Group:grp-2"),
     name: "Design",
-    members: [],
+    members: { nodes: [] },
   },
 ];
+
+function groupConnection(nodes = GROUPS) {
+  return {
+    edges: nodes.map((node, index) => ({ cursor: `cursor-${index}`, node })),
+    pageInfo: { hasNextPage: false, endCursor: null },
+  };
+}
 
 const GITHUB_TEAMS = [
   {
@@ -44,7 +53,17 @@ const DISCORD_SERVERS = [
     guildId: "guild-123",
     createdAt: "2024-01-01",
     memberships: [],
-    rolePolicies: [],
+  },
+];
+
+const DISCORD_SERVER_ROLES = [
+  {
+    id: "ds-role-1",
+    name: "Admin",
+    roleId: "role-1",
+    serverId: "ds-1",
+    createdAt: "2024-01-01",
+    memberships: [],
   },
 ];
 
@@ -55,8 +74,9 @@ function setupMocks() {
       githubTeams: GITHUB_TEAMS,
       githubOrgs: [],
       discordServers: DISCORD_SERVERS,
+      discordServerRoles: [],
       googleWorkspaces: [],
-      groups: GROUPS,
+      groups: groupConnection(),
     });
     if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
     if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
@@ -70,10 +90,6 @@ function setupMocks() {
     if (query.includes("CreateDiscordServerMembership")) return Promise.resolve({
       createDiscordServerMembership: { userErrors: [], discordServerMembership: { id: "ms-d1", groupId: "grp-1", externalGroupId: "ds-1", syncStatus: "PENDING" } },
     });
-    if (query.includes("CreateDiscordRolePolicy")) return Promise.resolve({
-      createDiscordRolePolicy: { userErrors: [], discordServerRoleMembership: { id: "rp-1", groupId: "grp-1", externalGroupId: "ds-1", roleId: "role-1", roleName: "Admin", syncStatus: "PENDING" } },
-    });
-    if (query.includes("DeleteDiscordRolePolicy")) return Promise.resolve({ deleteDiscordRolePolicy: { userErrors: [] } });
     return Promise.resolve({});
   });
 }
@@ -86,8 +102,7 @@ beforeEach(() => {
 describe("ExternalGroups page", () => {
   it("renders the page header and Sync Providers button", async () => {
     renderWithProviders(<ExternalGroups />);
-    await waitFor(() => expect(screen.getByRole("heading", { name: "External Groups" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Sync Providers" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sync Providers" })).toBeInTheDocument());
   });
 
   it("renders stat cards", async () => {
@@ -190,79 +205,84 @@ describe("ExternalGroups page", () => {
     );
   });
 
-  it("shows Role Policies section on Discord server cards", async () => {
-    renderWithProviders(<ExternalGroups />);
-    await waitFor(() => expect(screen.getByText("My Server")).toBeInTheDocument());
-    expect(screen.getByText("Role Policies")).toBeInTheDocument();
-    expect(screen.getByText("No role policies configured.")).toBeInTheDocument();
-  });
-
-  it("opens role policy add form when + Add is clicked on Discord card", async () => {
+  it("renders registered Discord roles as external group cards", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
       if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
-        discordServers: DISCORD_SERVERS,
+        discordServers: [],
+        discordServerRoles: DISCORD_SERVER_ROLES,
         googleWorkspaces: [],
-        groups: GROUPS,
+        groups: groupConnection(),
       });
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
-      if (query.includes("GetDiscordRoles")) return Promise.resolve({
-        discordRoles: [{ roleId: "role-1", name: "Admin", color: 0, position: 1 }],
-      });
       return Promise.resolve({});
     });
 
     renderWithProviders(<ExternalGroups />);
-    await waitFor(() => expect(screen.getByText("Role Policies")).toBeInTheDocument());
-
-    // The second "+ Add" belongs to the Role Policies section (first is Linked Internal Groups)
-    const addButtons = screen.getAllByRole("button", { name: "+ Add" });
-    fireEvent.click(addButtons[addButtons.length - 1]);
-
-    await waitFor(() => expect(screen.getByRole("button", { name: "Add Policy" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Admin")).toBeInTheDocument());
+    expect(screen.getByText("Discord Role")).toBeInTheDocument();
   });
 
-  it("calls createDiscordRolePolicy when a role policy is submitted", async () => {
+  it("opens the group link form when + Add is clicked on a Discord role card", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
       if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
-        discordServers: DISCORD_SERVERS,
+        discordServers: [],
+        discordServerRoles: DISCORD_SERVER_ROLES,
         googleWorkspaces: [],
-        groups: GROUPS,
+        groups: groupConnection(),
       });
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
-      if (query.includes("GetDiscordRoles")) return Promise.resolve({
-        discordRoles: [{ roleId: "role-1", name: "Admin", color: 0, position: 1 }],
+      return Promise.resolve({});
+    });
+
+    renderWithProviders(<ExternalGroups />);
+    await waitFor(() => expect(screen.getByText("Admin")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
+
+    expect(screen.getByRole("button", { name: "Link" })).toBeInTheDocument();
+  });
+
+  it("calls createDiscordServerRoleMembership when a group is linked to a Discord role", async () => {
+    mockExecuteGraphQL.mockImplementation((query: string) => {
+      if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
+        hasTenantPermission: true,
+        githubTeams: [],
+        githubOrgs: [],
+        discordServers: [],
+        discordServerRoles: DISCORD_SERVER_ROLES,
+        googleWorkspaces: [],
+        groups: groupConnection(),
       });
-      if (query.includes("CreateDiscordRolePolicy")) return Promise.resolve({
-        createDiscordRolePolicy: { id: "rp-1", groupId: btoa("Group:grp-1"), externalGroupId: "ds-1", roleId: "role-1", roleName: "Admin", syncStatus: "PENDING" },
+      if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
+      if (query.includes("CreateDiscordServerRoleMembership")) return Promise.resolve({
+        createDiscordServerRoleMembership: {
+          userErrors: [],
+          discordServerRoleMembership: { id: "membership-1", groupId: "grp-1", externalGroupId: "ds-role-1", syncStatus: "PENDING" },
+        },
       });
       return Promise.resolve({});
     });
 
     renderWithProviders(<ExternalGroups />);
-    await waitFor(() => expect(screen.getByText("Role Policies")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Admin")).toBeInTheDocument());
 
-    const addButtons = screen.getAllByRole("button", { name: "+ Add" });
-    fireEvent.click(addButtons[addButtons.length - 1]);
+    fireEvent.click(screen.getByRole("button", { name: "+ Add" }));
 
-    await waitFor(() => screen.getByRole("button", { name: "Add Policy" }));
-
-    const combos = screen.getAllByRole("combobox");
-    // Last two selects are the role policy group + role selects
-    fireEvent.change(combos[combos.length - 2], { target: { value: btoa("Group:grp-1") } });
-    fireEvent.change(combos[combos.length - 1], { target: { value: "role-1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add Policy" }));
+    const combo = screen.getByRole("combobox");
+    fireEvent.change(combo, { target: { value: btoa("Group:grp-1") } });
+    fireEvent.click(screen.getByRole("button", { name: "Link" }));
 
     await waitFor(() =>
       expect(mockExecuteGraphQL).toHaveBeenCalledWith(
-        expect.stringContaining("CreateDiscordRolePolicy"),
+        expect.stringContaining("CreateDiscordServerRoleMembership"),
         expect.objectContaining({
-          input: expect.objectContaining({ externalGroupId: "ds-1", roleId: "role-1" }),
+          input: expect.objectContaining({ externalGroupId: "ds-role-1", groupId: btoa("Group:grp-1") }),
         })
       )
     );
@@ -290,7 +310,7 @@ describe("ExternalGroups page", () => {
         githubOrgs: [],
         discordServers: [],
         googleWorkspaces: [],
-        groups: [],
+        groups: groupConnection([]),
       });
       if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });

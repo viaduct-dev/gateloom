@@ -1,11 +1,13 @@
 import java.io.ByteArrayOutputStream
-import com.example.crud.GenerateSchemaCrudTask
+import dev.viaduct.persistence.gradle.BuildEffectiveHibernateModelTask
+import dev.viaduct.persistence.gradle.GenerateHibernateSchemaModelTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
     alias(libs.plugins.viaduct.module)
+    id("dev.viaduct.graphql-persistence") version "0.1.0-SNAPSHOT"
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
@@ -62,8 +64,7 @@ dependencies {
     implementation("com.pulumi:pulumi:1.13.2")
     implementation("com.pulumi:github:6.7.2")
 
-    // jOOQ, Flyway, HikariCP, PostgreSQL JDBC
-    implementation(libs.jooq)
+    // Flyway, HikariCP, PostgreSQL JDBC
     implementation(libs.flyway.core)
     implementation(libs.flyway.database.postgresql)
     implementation(libs.hikaricp)
@@ -88,6 +89,30 @@ dependencies {
     testImplementation(libs.kotest.runner.junit)
     testImplementation(libs.kotest.assertions.core)
     testImplementation(libs.kotest.assertions.json)
+    testImplementation(libs.hibernate.core)
+    testImplementation(libs.liquibase.core)
+    testImplementation(libs.liquibase.hibernate)
+    implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
+    testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+}
+
+viaductPersistence {
+    packageName.set("com.example.schema.model")
+    schemaDiffUrl.set(
+        providers.gradleProperty("schemaDiffUrl")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
+            .orElse("jdbc:postgresql://127.0.0.1:54322/postgres")
+    )
+    schemaDiffUser.set(
+        providers.gradleProperty("schemaDiffUser")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_USER"))
+            .orElse("postgres")
+    )
+    schemaDiffPassword.set(
+        providers.gradleProperty("schemaDiffPassword")
+            .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_PASSWORD"))
+            .orElse("postgres")
+    )
 }
 
 application {
@@ -141,13 +166,22 @@ val startSupabase by tasks.registering(Exec::class) {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    dependsOn(startSupabase)
+    if (name !in setOf("hibernateSchemaModelTest", "productionSchemaUpgradeIntegrationTest")) {
+        dependsOn(startSupabase)
+    }
     exclude("**/examples/**")
-    useJUnitPlatform()
     // e2e.tests.enabled not set — E2E tests will skip themselves
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
     environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
+}
+
+tasks.named<Test>("test") {
+    exclude(
+        "**/HibernateSchemaModelTest.class",
+        "**/SchemaGenerationIntegrationTest.class",
+        "**/ProductionSchemaUpgradeIntegrationTest.class",
+    )
 }
 
 // ── Isolated test Supabase (spun up/down around E2E tests) ───────────────────
@@ -178,6 +212,15 @@ val e2eTest by tasks.registering(Test::class) {
     // GraphQL API calls from the test JVM go directly to the backend (bypasses ngrok)
     environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10000/graphql")
     environment("E2E_API_URL", System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql")
+}
+
+val installPlaywrightBrowsers by tasks.registering(JavaExec::class) {
+    description = "Install the Chromium browser used by the Playwright E2E tests"
+    group = "verification"
+    dependsOn("testClasses")
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.microsoft.playwright.CLI")
+    args("install", "chromium")
 }
 
 tasks.withType<JavaExec> {
@@ -213,14 +256,108 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-// ── Schema-driven CRUD generator ─────────────────────────────────────────────
-val generateSchemaCrud = tasks.register<GenerateSchemaCrudTask>("generateSchemaCrud") {
-    schemaDir.set(file("src/main/viaduct/schema"))
-    outputDir.set(layout.buildDirectory.dir("generated/crud"))
-    basePackage.set("com.example.resolvers")
+val fixtureRelationshipConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence-relationships.yaml")
+
+val generateSchemaGenerationTestModel =
+    tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
+        dependsOn("assembleViaductCentralSchema")
+        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+        outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
+        packageName.set("com.example.schema.fixture")
+        relationshipConfigFile.from(fixtureRelationshipConfigFile)
+    }
+
+sourceSets["test"].kotlin.srcDir(
+    layout.buildDirectory.dir("generated/schema-generation-test-model/kotlin")
+)
+sourceSets["test"].resources.srcDir(
+    layout.buildDirectory.dir("generated/schema-generation-test-model/resources")
+)
+tasks.named("compileTestKotlin") {
+    dependsOn(generateSchemaGenerationTestModel)
+}
+tasks.matching { it.name == "kspTestKotlin" }.configureEach {
+    dependsOn(generateSchemaGenerationTestModel)
+}
+tasks.named("processTestResources") {
+    dependsOn(generateSchemaGenerationTestModel)
 }
 
-// Add the generated sources to the main source set so they compile with the app.
-sourceSets["main"].kotlin.srcDir(layout.buildDirectory.dir("generated/crud"))
-tasks.named("compileKotlin") { dependsOn(generateSchemaCrud) }
-tasks.matching { it.name == "kspKotlin" }.configureEach { dependsOn(generateSchemaCrud) }
+val buildSchemaGenerationTestEffectiveModel =
+    tasks.register<BuildEffectiveHibernateModelTask>("buildSchemaGenerationTestEffectiveModel")
+        .also { provider ->
+            val task = provider.get()
+                task.dependsOn("testClasses")
+                task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+                task.includedTypeNames.set(emptyList())
+                task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
+                task.mappingFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+            )
+                )
+                task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
+                task.packageName.set("com.example.schema.fixture")
+                task.outputDirectory.set(
+            layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
+                )
+        }
+
+val buildCustomizedSchemaGenerationTestEffectiveModel =
+    tasks.register<BuildEffectiveHibernateModelTask>(
+        "buildCustomizedSchemaGenerationTestEffectiveModel"
+    ).also { provider ->
+        val task = provider.get()
+            task.dependsOn("testClasses")
+            task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
+            task.includedTypeNames.set(emptyList())
+            task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
+            task.mappingFile.set(
+            layout.buildDirectory.file(
+                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+            )
+            )
+            task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
+            task.packageName.set("com.example.schema.fixture")
+            task.physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
+            task.metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
+            task.outputDirectory.set(
+            layout.buildDirectory.dir("generated/schema-generation-test-customized-model")
+            )
+    }
+
+tasks.register<Test>("hibernateSchemaModelTest") {
+    group = "verification"
+    description = "Run convention-first Hibernate schema model tests without starting Supabase."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath +
+        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
+    useJUnitPlatform()
+    include("**/HibernateSchemaModelTest.class")
+    dependsOn(
+        buildSchemaGenerationTestEffectiveModel,
+        buildCustomizedSchemaGenerationTestEffectiveModel,
+    )
+}
+
+tasks.register<Test>("schemaGenerationIntegrationTest") {
+    group = "verification"
+    description = "Generate a database from GraphQL and query it through Supabase pg_graphql."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath +
+        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
+    useJUnitPlatform()
+    include("**/SchemaGenerationIntegrationTest.class")
+    dependsOn(buildSchemaGenerationTestEffectiveModel)
+}
+
+tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
+    group = "verification"
+    description = "Upgrade a disposable database from the production Flyway schema and verify its data."
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/ProductionSchemaUpgradeIntegrationTest.class")
+    systemProperty("production.schema.upgrade.test.enabled", "true")
+    dependsOn("testClasses")
+}

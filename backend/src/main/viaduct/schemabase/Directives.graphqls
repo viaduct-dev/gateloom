@@ -1,0 +1,2 @@
+"""Marks a type as entirely owned by the db — no @resolver fields allowed."""
+directive @db on OBJECT

@@ -28,10 +28,17 @@ const GROUPS = [
     description: "Eng team",
     status: "ACTIVE",
     createdAt: "2024-01-01",
-    members: [{ id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" }],
-    accessSummary: [
-      { id: "mem-id-1", externalGroupId: "gh-1", groupType: "GITHUB_TEAM", groupName: "eng-team", externalId: "org/eng-team", permission: "MEMBER", syncStatus: "HEALTHY" },
-    ],
+    members: groupConnection([
+        { id: "mem-1", person: { id: "per-1", displayName: "Alice", email: "alice@example.com" }, joinedAt: "2024-01-01" },
+    ]),
+    externalAccesses: groupConnection([
+        {
+          id: "mem-id-1",
+          externalGroup: { id: "gh-1", groupType: "GITHUB_TEAM", name: "eng-team", externalId: "org/eng-team" },
+          permission: "MEMBER",
+          syncStatus: "HEALTHY",
+        },
+    ]),
   },
   {
     id: "grp-2",
@@ -39,8 +46,8 @@ const GROUPS = [
     description: undefined,
     status: "ACTIVE",
     createdAt: "2024-01-02",
-    members: [],
-    accessSummary: [],
+    members: groupConnection([]),
+    externalAccesses: groupConnection([]),
   },
 ];
 
@@ -53,10 +60,29 @@ const GITHUB_TEAMS = [
   { id: "gh-2", name: "Platform", org: "org", slug: "platform", createdAt: "2024-01-03" },
 ];
 
+function groupConnection<T>(
+  nodes: T[],
+  pageInfo: { hasNextPage: boolean; endCursor: string | null } = {
+    hasNextPage: false,
+    endCursor: null,
+  },
+) {
+  return {
+    edges: nodes.map((node, index) => ({ cursor: `cursor-${index}`, node })),
+    pageInfo,
+  };
+}
+
 function setupMocks(groups = GROUPS) {
   mockExecuteGraphQL.mockImplementation((query: string, variables?: Record<string, unknown>) => {
-    if (query.includes("GetGroupsWithSummary")) return Promise.resolve({ groups });
-    if (query.includes("GetPersons")) return Promise.resolve({ persons: PERSONS });
+    if (query.includes("GetGroupsWithSummary")) return Promise.resolve({
+      groups: groupConnection(groups),
+      githubTeams: [],
+      githubOrgs: [],
+      discordServers: [],
+      googleWorkspaces: [],
+    });
+    if (query.includes("GetPersons")) return Promise.resolve({ persons: groupConnection(PERSONS) });
     if (query.includes("GetGitHubTeams")) return Promise.resolve({ githubTeams: GITHUB_TEAMS });
     if (query.includes("GetAsanaProjects")) return Promise.resolve({ asanaProjects: [] });
     if (query.includes("CreateGroupViaAccess")) return Promise.resolve({ createGroup: { userErrors: [], group: { id: "grp-new", name: "New", status: "ACTIVE", createdAt: "2024-01-03" } } });
@@ -90,6 +116,119 @@ describe("Groups page", () => {
     renderWithProviders(<Groups />);
     await waitFor(() => expect(screen.getByText("Engineering")).toBeInTheDocument());
     expect(screen.getByText("Design")).toBeInTheDocument();
+  });
+
+  it("loads the next group page with the returned cursor", async () => {
+    const nextGroup = { ...GROUPS[1], id: "grp-3", name: "Operations" };
+    mockExecuteGraphQL.mockImplementation((query: string, variables?: Record<string, unknown>) => {
+      if (query.includes("GetGroupsWithSummary")) {
+        const nextPage = variables?.after === "next-cursor";
+        const groups = nextPage
+          ? groupConnection([nextGroup])
+          : {
+              ...groupConnection(GROUPS),
+              pageInfo: { hasNextPage: true, endCursor: "next-cursor" },
+            };
+        return Promise.resolve({
+          groups,
+          githubTeams: [],
+          githubOrgs: [],
+          discordServers: [],
+          googleWorkspaces: [],
+        });
+      }
+      if (query.includes("GetPersons")) return Promise.resolve({ persons: groupConnection(PERSONS) });
+      return Promise.resolve({});
+    });
+
+    renderWithProviders(<Groups />);
+    await waitFor(() => expect(screen.getByText("Engineering")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Load more groups" }));
+
+    await waitFor(() => expect(screen.getByText("Operations")).toBeInTheDocument());
+    const groupCalls = mockExecuteGraphQL.mock.calls.filter(([query]) => query.includes("GetGroupsWithSummary"));
+    expect(groupCalls[0][1]).toEqual({ first: 50, after: null, nestedFirst: 50 });
+    expect(groupCalls[1][1]).toEqual({ first: 50, after: "next-cursor", nestedFirst: 50 });
+  });
+
+  it("loads and merges caller-managed pages for nested members and external groups", async () => {
+    const nextMember = {
+      id: "mem-2",
+      person: { id: "per-2", displayName: "Bob", email: "bob@example.com" },
+      joinedAt: "2024-01-02",
+    };
+    const nextAccess = {
+      id: "mem-id-2",
+      externalGroup: {
+        id: "gh-2",
+        groupType: "GITHUB_TEAM",
+        name: "platform-team",
+        externalId: "org/platform-team",
+      },
+      permission: "MEMBER",
+      syncStatus: "HEALTHY",
+    };
+    const pagedGroup = {
+      ...GROUPS[0],
+      members: groupConnection(
+        GROUPS[0].members.edges.map(({ node }) => node),
+        { hasNextPage: true, endCursor: "member-cursor" },
+      ),
+      externalAccesses: groupConnection(
+        GROUPS[0].externalAccesses.edges.map(({ node }) => node),
+        { hasNextPage: true, endCursor: "access-cursor" },
+      ),
+    };
+
+    mockExecuteGraphQL.mockImplementation((query, variables) => {
+      if (query.includes("GetGroupsWithSummary")) {
+        return Promise.resolve({
+          groups: groupConnection([pagedGroup, GROUPS[1]]),
+          githubTeams: [],
+          githubOrgs: [],
+          discordServers: [],
+          googleWorkspaces: [],
+        });
+      }
+      if (query.includes("GetPersons")) return Promise.resolve({ persons: groupConnection(PERSONS) });
+      if (query.includes("GetGroupMembersPage")) {
+        return Promise.resolve({
+          group: {
+            members: groupConnection([nextMember], { hasNextPage: false, endCursor: "member-cursor-2" }),
+          },
+        });
+      }
+      if (query.includes("GetGroupExternalAccessesPage")) {
+        return Promise.resolve({
+          group: {
+            externalAccesses: groupConnection([nextAccess], { hasNextPage: false, endCursor: "access-cursor-2" }),
+          },
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    renderWithProviders(<Groups />);
+    await waitFor(() => expect(screen.getByText("Engineering")).toBeInTheDocument());
+    fireEvent.click(screen.getAllByText("Manage")[0]);
+
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Load more members" }));
+    await waitFor(() => expect(screen.getByText("Bob")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Load more external groups" }));
+    await waitFor(() => expect(screen.getByText("platform-team")).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Load more members" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more external groups" })).not.toBeInTheDocument();
+
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(
+      expect.stringContaining("GetGroupMembersPage"),
+      { id: "grp-1", first: 50, after: "member-cursor" },
+    );
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(
+      expect.stringContaining("GetGroupExternalAccessesPage"),
+      { id: "grp-1", first: 50, after: "access-cursor" },
+    );
   });
 
   it("shows access grants on a group card", async () => {

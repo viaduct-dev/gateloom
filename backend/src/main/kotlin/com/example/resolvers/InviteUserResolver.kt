@@ -4,6 +4,7 @@ import com.example.AuthenticatedSupabaseClient
 import com.example.buildUserError
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.db.personRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.PersonPayload
 
@@ -30,7 +31,7 @@ class InviteUserResolver(
 
             // Create auth user if they don't already have one
             if (personEntity.auth_user_id == null) {
-                svc.createAuthUserForPerson(email, personEntity.id, supabaseService.serviceRoleKey)
+                svc.createAuthUserForPerson(email, personEntity.id, supabaseService.serviceRoleKey, supabaseService.serviceRoleJwt)
             }
 
             // Only require onboarding if the person has no existing external identities.
@@ -46,13 +47,12 @@ class InviteUserResolver(
             // Send magic link via OTP (actually delivers the email)
             // Redirect to /onboard if first-time, else straight to the app
             val redirectTo = if (!hasIdentities) "$publicUrl/onboard" else publicUrl
-            svc.sendMagicLinkInvite(email, redirectTo, supabaseService.serviceRoleKey, supabaseService.supabaseKey)
+            svc.sendMagicLinkInvite(email, redirectTo, supabaseService.serviceRoleKey, supabaseService.supabaseKey, supabaseService.serviceRoleJwt)
 
-            person = personEntity.toGrt(ctx)
-            return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
+            person = ctx.personRef(personEntity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return PersonPayload.Builder(ctx).userErrors(errors).build()
         }
+        return PersonPayload.Builder(ctx).userErrors(errors).person(person).build()
     }
 }

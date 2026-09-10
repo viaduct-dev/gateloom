@@ -3,18 +3,45 @@ A group that contains members and policies granting access to external services.
 Groups serve dual purpose: app-internal access control and external service access.
 Adding a user to a group grants them all the external service access that group's policies define.
 """
-type Group implements Node @scope(to: ["default"]) {
+type Group implements Node @scope(to: ["default"]) @db @resolver(isSelective: true, isBatching: true) {
   id: ID!
   name: String!
   description: String
   """Audit metadata only — carries no permission weight."""
-  createdBy: String!
+  createdBy: ID!
   status: GroupStatus!
-  members: [GroupMember!]! @resolver
-  """Cross-tenant view of all external service access this group has."""
-  accessSummary: [PolicySummaryEntry!]!
-  createdAt: String!
-  updatedAt: String!
+  members(first: Int, after: String, last: Int, before: String): GroupMemberCollection! @resolver(isSelective: true, isBatching: true)
+  """External groups this group grants access to."""
+  externalAccesses(first: Int, after: String, last: Int, before: String): ExternalGroupAccessCollection! @resolver(isSelective: true, isBatching: true)
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+"""A paginated connection of groups.
+
+The `nodes` field is retained as a compatibility field for older clients. New clients should use
+`edges` and `pageInfo` so they can page through the result set.
+"""
+type GroupCollection @connection @scope(to: ["default"]) @db {
+  nodes: [Group!]!
+  edges: [GroupEdge!]!
+  pageInfo: PageInfo!
+}
+
+type GroupEdge @edge @scope(to: ["default"]) {
+  node: Group!
+  cursor: String!
+}
+
+type GroupMemberCollection @connection @scope(to: ["default"]) @db {
+  nodes: [GroupMember!]!
+  edges: [GroupMemberEdge!]!
+  pageInfo: PageInfo!
+}
+
+type GroupMemberEdge @edge @scope(to: ["default"]) {
+  node: GroupMember!
+  cursor: String!
 }
 
 enum GroupStatus @scope(to: ["default"]) {
@@ -23,20 +50,37 @@ enum GroupStatus @scope(to: ["default"]) {
   ARCHIVED
 }
 
-"""
-A unified cross-tenant summary of one membership entry for a group.
-Returned by Group.accessSummary — spans GitHub, Asana, and any other tenant.
-"""
-type PolicySummaryEntry @scope(to: ["default"]) {
-  id: String!
-  externalGroupId: String!
-  groupType: String!
-  groupName: String!
-  externalId: String!
+type ExternalGroupAccessCollection @connection @scope(to: ["default"]) @db {
+  nodes: [ExternalGroupAccess!]!
+  edges: [ExternalGroupAccessEdge!]!
+  pageInfo: PageInfo!
+}
+
+type ExternalGroupAccessEdge @edge @scope(to: ["default"]) {
+  node: ExternalGroupAccess!
+  cursor: String!
+}
+
+"""A group-to-external-group access grant."""
+type ExternalGroupAccess implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
+  id: ID!
+  policyType: String!
+  group: Group!
+  externalGroup: ExternalGroup!
   permission: String!
   syncStatus: PolicySyncStatus!
-  """Error message from the most recent failed or blocked sync job, if any."""
-  lastError: String
+  createdAt: DateTime!
+}
+
+"""A registered external group managed by a provider integration."""
+type ExternalGroup implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
+  id: ID!
+  groupType: String!
+  tenantName: String!
+  externalId: String!
+  name: String!
+  requestable: Boolean!
+  createdAt: DateTime!
 }
 
 enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "google", "admin"]) {
@@ -46,10 +90,10 @@ enum PolicySyncStatus @scope(to: ["default", "github", "asana", "discord", "goog
   FAILED
 }
 
-type GroupMember @scope(to: ["default"]) {
+type GroupMember implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  person: Person! @resolver
-  joinedAt: String!
+  person: Person!
+  joinedAt: DateTime!
 }
 
 input CreateGroupInput @scope(to: ["default"]) {
@@ -96,13 +140,13 @@ type ArchiveGroupPayload implements MutationPayload @scope(to: ["default"]) {
 
 extend type Query @scope(to: ["default"]) {
   """Get all groups the current user is a member of."""
-  groups: [Group!]! @resolver
+  groups(first: Int, after: String, last: Int, before: String): GroupCollection! @resolver(isSelective: true)
 
   """Get a specific group by ID. Only accessible if the user is a member."""
-  group(id: ID! @idOf(type: "Group")): Group @resolver
+  group(id: ID! @idOf(type: "Group")): Group @resolver(isSelective: true)
 
   """Get the groups that the currently authenticated user belongs to."""
-  myGroups: [Group!]! @resolver
+  myGroups(first: Int, after: String, last: Int, before: String): GroupCollection! @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {

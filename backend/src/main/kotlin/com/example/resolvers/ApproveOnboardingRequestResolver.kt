@@ -5,6 +5,7 @@ import com.example.buildUserError
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.resolverbases.MutationResolvers
+import com.example.db.onboardingRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.OnboardingRequestPayload
 
@@ -52,11 +53,10 @@ class ApproveOnboardingRequestResolver(
                 )
             }
 
-            onboardingRequest = entity.toGrt(ctx)
-            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
+            onboardingRequest = ctx.onboardingRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return OnboardingRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return OnboardingRequestPayload.Builder(ctx).userErrors(errors).onboardingRequest(onboardingRequest).build()
     }
 }

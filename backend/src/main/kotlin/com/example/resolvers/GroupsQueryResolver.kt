@@ -1,75 +1,95 @@
+@file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.services.GroupService
-import com.example.services.PersonEntity
-import com.example.services.PolicySummaryRow
-import viaduct.api.resolver.Resolver
+import com.example.db.groupRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.grts.Group
-import viaduct.api.grts.GroupMember
-import viaduct.api.grts.Person
-import viaduct.api.grts.PolicySummaryEntry
-import viaduct.api.grts.PolicySyncStatus
+import viaduct.api.grts.GroupCollection
+import viaduct.api.grts.GroupEdge
+import viaduct.api.grts.PageInfo
+import viaduct.api.resolver.Resolver
+import viaduct.api.select.SelectionSet
 
 @Resolver
 class GroupsQueryResolver(
-    private val groupService: GroupService
+    private val dbClient: DbClient,
 ) : QueryResolvers.Groups() {
-    override suspend fun resolve(ctx: Context): List<Group> {
-        val groupEntities = groupService.getUserGroups(ctx.authenticatedClient)
-        if (groupEntities.isEmpty()) return emptyList()
+    private val nodeHydrator = ConnectionNodeHydrator(dbClient)
 
-        val groupIds = groupEntities.map { it.id }
-
-        // Bulk fetch members, persons, and access summaries — fixed number of queries
-        val membersByGroup = ctx.authenticatedClient.getGroupMembersForGroups(groupIds)
-            .groupBy { it.group_id }
-        val summariesByGroup = ctx.authenticatedClient.getPolicySummaryForGroups(groupIds)
-
-        // Collect all unique person IDs across all groups and fetch them in one query
-        val allPersonIds = membersByGroup.values.flatten().map { it.person_id }.distinct()
-        val personsById = if (allPersonIds.isNotEmpty())
-            ctx.authenticatedClient.getPersonsByIds(allPersonIds).associateBy { it.id }
-        else emptyMap()
-
-        return groupEntities.map { entity ->
-            val members = (membersByGroup[entity.id] ?: emptyList()).map { m ->
-                val personEntity = personsById[m.person_id]
-                val personGrt = personEntity?.toGrt(ctx) ?: Person.Builder(ctx)
-                    .id(ctx.globalIDFor(Person.Reflection, m.person_id))
-                    .createdAt("")
-                    .build()
-                GroupMember.Builder(ctx)
-                    .id(m.id)
-                    .person(personGrt)
-                    .joinedAt(m.joined_at)
-                    .build()
-            }
-            val summary = (summariesByGroup[entity.id] ?: emptyList()).map { it.toGrt(ctx) }
-
-            Group.Builder(ctx)
-                .id(ctx.globalIDFor(Group.Reflection, entity.id))
-                .name(entity.name)
-                .description(entity.description)
-                .createdBy(entity.created_by)
-                .status(viaduct.api.grts.GroupStatus.valueOf(entity.status))
-                .members(members)
-                .accessSummary(summary)
-                .createdAt(entity.created_at)
-                .updatedAt(entity.updated_at)
+    override suspend fun resolve(ctx: Context): GroupCollection {
+        if (!ctx.selections().contains(GroupCollection.Fields.nodes) &&
+            !ctx.selections().contains(GroupCollection.Fields.edges) &&
+            !ctx.selections().contains(GroupCollection.Fields.pageInfo)
+        ) {
+            return GroupCollection.Builder(ctx).nodes(emptyList()).build()
+        }
+        val page = dbClient.fetchUuidConnection(
+            ctx = ctx,
+            collectionField = "groupCollection",
+            first = ctx.arguments.first,
+            after = ctx.arguments.after,
+            last = ctx.arguments.last,
+            before = ctx.arguments.before,
+        )
+        val groups = hydrateOverlappingSelections(ctx, page.edges.map { it.uuidId })
+        val nodes = page.edges.map { edge ->
+            groups[edge.uuidId] ?: ctx.groupRef(edge.uuidId)
+        }
+        val edges = page.edges.map { edge ->
+            GroupEdge.Builder(ctx)
+                .node(groups[edge.uuidId] ?: ctx.groupRef(edge.uuidId))
+                .cursor(edge.cursor)
                 .build()
+        }
+        val pageInfo = PageInfo.Builder(ctx)
+            .hasNextPage(page.pageInfo.hasNextPage)
+            .hasPreviousPage(page.pageInfo.hasPreviousPage)
+            .startCursor(page.pageInfo.startCursor)
+            .endCursor(page.pageInfo.endCursor)
+            .build()
+        return GroupCollection.Builder(ctx)
+            .nodes(nodes)
+            .edges(edges)
+            .pageInfo(pageInfo)
+            .build()
+    }
+
+    private suspend fun hydrateOverlappingSelections(
+        ctx: Context,
+        ids: List<String>,
+    ): Map<String, Group> {
+        val nodeSelections = nodeSelections(ctx)
+        val edgeNodeSelections = edgeNodeSelections(ctx)
+        if (nodeSelections == null || edgeNodeSelections == null) return emptyMap()
+
+        return nodeHydrator.hydrate(
+            listOf(
+                NodeHydrationRequest(
+                    context = ctx,
+                    ids = ids,
+                    selections = listOf(nodeSelections, edgeNodeSelections),
+                ),
+            ),
+            collectionField = "groupCollection",
+        )
+    }
+
+    private fun nodeSelections(ctx: Context): SelectionSet<Group>? =
+        if (ctx.selections().contains(GroupCollection.Fields.nodes)) {
+            ctx.selections().selectionSetFor(GroupCollection.Fields.nodes)
+        } else {
+            null
+        }
+
+    private fun edgeNodeSelections(ctx: Context): SelectionSet<Group>? {
+        if (!ctx.selections().contains(GroupCollection.Fields.edges)) return null
+        val edgeSelections = ctx.selections().selectionSetFor(GroupCollection.Fields.edges)
+        return if (edgeSelections.contains(GroupEdge.Fields.node)) {
+            edgeSelections.selectionSetFor(GroupEdge.Fields.node)
+        } else {
+            null
         }
     }
 }
-
-internal fun PolicySummaryRow.toGrt(ctx: viaduct.api.context.ExecutionContext): PolicySummaryEntry =
-    PolicySummaryEntry.Builder(ctx)
-        .id(id)
-        .externalGroupId(external_group_id)
-        .groupType(group_type)
-        .groupName(group_name)
-        .externalId(external_id)
-        .permission(permission)
-        .syncStatus(PolicySyncStatus.valueOf(sync_status))
-        .lastError(last_error)
-        .build()

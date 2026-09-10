@@ -17,10 +17,9 @@ class MergePersonsResolver(
             val sourceId = ctx.arguments.sourcePersonId
             require(targetId != sourceId) { "Cannot merge a person with themselves" }
             viaAccessService.mergePersons(ctx.authenticatedClient, targetId, sourceId)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

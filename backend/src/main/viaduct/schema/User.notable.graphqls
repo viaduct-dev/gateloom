@@ -1,0 +1,39 @@
+"""
+A user in the system.
+"""
+type User @scope(to: ["default"]) {
+  """
+  The user's unique identifier.
+  """
+  id: ID!
+
+  """
+  The user's email address.
+  """
+  email: String!
+
+  """
+  Whether the user is an admin.
+  """
+  isAdmin: Boolean!
+
+  """
+  When the user was created.
+  """
+  createdAt: String!
+}
+
+"""
+Input for setting a user's admin status.
+"""
+input SetUserAdminInput @scope(to: ["admin"]) {
+  userId: String!
+  isAdmin: Boolean!
+}
+
+"""
+Input for deleting a user.
+"""
+input DeleteUserInput @scope(to: ["admin"]) {
+  userId: String!
+}

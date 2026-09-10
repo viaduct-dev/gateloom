@@ -1,38 +1,23 @@
 """
-A registered external group (GitHub team, Asana project) with its requestable flag.
-Returned by externalGroupsByTenant — useful for editors toggling self-service discoverability.
-"""
-type TenantAssetSummary @scope(to: ["default"]) {
-  id: ID!
-  tenantName: String!
-  groupType: String!
-  name: String!
-  externalId: String!
-  requestable: Boolean!
-}
-
-"""
 Represents the ability to administer a Viaduct tenant.
 Governance-only — does not produce RECONCILE_ASSET jobs.
 """
-type TenantAsset implements Node @scope(to: ["default"]) {
+type TenantAsset implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   tenantName: String!
-  policies: [TenantAssetPolicy!]! @resolver
-  createdAt: String!
+  policies: [TenantAssetPolicy!]!
+  createdAt: DateTime!
 }
 
 """
 Grants a group a permission level on a tenant.
 """
-type TenantAssetPolicy implements Node @scope(to: ["default"]) {
+type TenantAssetPolicy implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  tenantAssetId: String!
-  groupId: String!
-  tenantAsset: TenantAsset! @resolver
-  group: Group! @resolver
+  tenantAsset: TenantAsset!
+  group: Group!
   permission: TenantPermission!
-  createdAt: String!
+  createdAt: DateTime!
 }
 
 enum TenantPermission @scope(to: ["default"]) {
@@ -45,18 +30,20 @@ enum TenantPermission @scope(to: ["default"]) {
 """
 An async sync/import/preview job for an external asset.
 """
-type SyncJob implements Node @scope(to: ["default"]) {
+type SyncJob implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  externalGroupId: String!
+  externalGroup: ExternalGroup!
   groupType: String!
+  tenantName: String!
   action: SyncJobAction!
   status: SyncJobStatus!
   """Human-readable diff populated after a SUCCEEDED PREVIEW_ASSET job."""
   planSummary: String
   lastError: String
   attemptCount: Int!
-  createdAt: String!
-  completedAt: String
+  nextRetryAt: DateTime
+  createdAt: DateTime!
+  completedAt: DateTime
 }
 
 enum SyncJobAction @scope(to: ["default"]) {
@@ -79,27 +66,61 @@ enum SyncJobStatus @scope(to: ["default"]) {
 A person managed by ViaAccess. May or may not have a ViaAccess login.
 Persons can be added to groups and provisioned in external systems before ever signing in.
 """
-type Person implements Node @scope(to: ["default"]) {
+type Person implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
   displayName: String
   email: String
   """Set once the person has signed in via ViaAccess auth."""
-  authUserId: String
-  createdAt: String!
+  authUserId: ID
+  createdAt: DateTime!
+}
+
+"""A paginated connection of people."""
+type PersonCollection @connection @scope(to: ["default"]) @db {
+  nodes: [Person!]!
+  edges: [PersonEdge!]!
+  pageInfo: PageInfo!
+}
+
+type PersonEdge @edge @scope(to: ["default"]) {
+  node: Person!
+  cursor: String!
 }
 
 """
 A person's mapped identity in an external provider (GitHub, Asana, etc.).
 Multiple identities across different providers can belong to the same person.
 """
-type ExternalIdentity implements Node @scope(to: ["default"]) {
+type ExternalIdentity implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  personId: String!
+  person: Person!
   provider: String!
   externalUserId: String!
   externalUsername: String!
   """Null until confirmed by a reconcile or set during provider import."""
-  verifiedAt: String
+  verifiedAt: DateTime
+  createdAt: DateTime!
+}
+
+"""A paginated connection of external identities."""
+type ExternalIdentityCollection @connection @scope(to: ["default"]) @db {
+  nodes: [ExternalIdentity!]!
+  edges: [ExternalIdentityEdge!]!
+  pageInfo: PageInfo!
+}
+
+type ExternalIdentityEdge @edge @scope(to: ["default"]) {
+  node: ExternalIdentity!
+  cursor: String!
+}
+
+"""Global dashboard metrics independent of the currently loaded group page."""
+type DashboardSummary @scope(to: ["default"]) {
+  groupCount: Int!
+  memberCount: Int!
+  connectedProviderCount: Int!
+  syncHealth: String!
+  failedSyncCount: Int!
 }
 
 """
@@ -107,7 +128,7 @@ One external group+permission pair within a grantGroupAccess call.
 The external group may belong to any tenant — the resolver routes to the right membership table.
 """
 input AssetGrantInput @scope(to: ["default"]) {
-  assetId: ID!
+  assetId: ID! @idOf(type: "ExternalGroup")
   permission: String!
 }
 
@@ -149,9 +170,9 @@ input UpdatePersonInput @scope(to: ["default"]) {
 }
 
 
-type OnboardingRequest implements Node @scope(to: ["default"]) {
+type OnboardingRequest implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  personId: String!
+  person: Person!
   status: OnboardingRequestStatus!
   githubUsername: String
   githubUserId: String
@@ -159,11 +180,12 @@ type OnboardingRequest implements Node @scope(to: ["default"]) {
   discordUserId: String
   googleEmail: String
   notificationEmail: String
-  submittedAt: String
-  reviewedBy: String
-  reviewedAt: String
+  submittedAt: DateTime
+  reviewedBy: ID
+  reviewedAt: DateTime
   reviewerNote: String
-  createdAt: String!
+  createdAt: DateTime!
+  requiresApproval: Boolean!
 }
 
 enum OnboardingRequestStatus @scope(to: ["default"]) {
@@ -191,26 +213,31 @@ type GrantGroupAccessPayload implements MutationPayload @scope(to: ["default"]) 
 }
 
 extend type Query @scope(to: ["default"]) {
+  dashboardSummary: DashboardSummary! @resolver
+
   """Get the Person record for the currently authenticated user."""
-  myPerson: Person @resolver
+  myPerson: Person @resolver(isSelective: true)
 
   """Get all tenant assets."""
-  tenantAssets: [TenantAsset!]! @resolver
+  tenantAssets: [TenantAsset!]! @resolver(isSelective: true)
 
   """Get a specific tenant asset by name."""
-  tenantAsset(tenantName: String!): TenantAsset @resolver
+  tenantAsset(tenantName: String!): TenantAsset @resolver(isSelective: true)
 
   """Poll sync job status — used by clients and agents waiting on async operations."""
-  syncJob(id: ID! @idOf(type: "SyncJob")): SyncJob @resolver
+  syncJob(id: ID! @idOf(type: "SyncJob")): SyncJob @resolver(isSelective: true)
 
   """Get external identities for the current user's person."""
-  myExternalIdentities: [ExternalIdentity!]! @resolver
+  myExternalIdentities: [ExternalIdentity!]! @resolver(isSelective: true)
 
   """List all persons. Requires admin."""
-  persons: [Person!]! @resolver
+  persons(first: Int, after: String, last: Int, before: String): PersonCollection! @resolver(isSelective: true)
+
+  """List all external identities. Requires admin."""
+  externalIdentities(first: Int, after: String, last: Int, before: String): ExternalIdentityCollection! @resolver(isSelective: true)
 
   """Get external identities for a specific person. Requires admin."""
-  personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver
+  personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver(isSelective: true)
 
   """
   List all registered external groups for a tenant, including their requestable flag.
@@ -225,10 +252,10 @@ extend type Query @scope(to: ["default"]) {
   hasTenantPermission(tenantName: String!, permission: TenantPermission!): Boolean! @resolver
 
   """List pending onboarding requests. Admin only."""
-  pendingOnboardingRequests: [OnboardingRequest!]! @resolver
+  pendingOnboardingRequests: [OnboardingRequest!]! @resolver(isSelective: true)
 
   """Get the current user's own onboarding request, if any."""
-  myOnboardingRequest: OnboardingRequest @resolver
+  myOnboardingRequest: OnboardingRequest @resolver(isSelective: true)
 }
 
 extend type Mutation @scope(to: ["default"]) {
@@ -270,7 +297,7 @@ extend type Mutation @scope(to: ["default"]) {
   Mark an external group requestable (true) or hidden (false) for self-service access requests.
   Requires EDITOR or higher on the external group's tenant.
   """
-  setAssetRequestable(assetId: ID!, requestable: Boolean!): VoidPayload! @resolver
+  setAssetRequestable(assetId: ID! @idOf(type: "ExternalGroup"), requestable: Boolean!): VoidPayload! @resolver
 
   """
   Merge two persons into one. All group memberships and external identities from

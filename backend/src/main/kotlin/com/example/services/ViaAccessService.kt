@@ -253,7 +253,7 @@ open class ViaAccessService(
         externalUserId: String,
         externalUsername: String
     ): Pair<String, ExternalIdentityEntity> {
-        val authUserId = client.inviteUserByEmail(email, supabaseService.serviceRoleKey)
+        val authUserId = client.inviteUserByEmail(email, supabaseService.serviceRoleKey, supabaseService.serviceRoleJwt)
         val person = client.upsertPerson(authUserId = authUserId, email = email)
         val identity = client.upsertExternalIdentity(person.id, provider, externalUserId, externalUsername, verified = true)
         return person.id to identity

@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
+import com.example.db.syncJobRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.SyncJobPayload
 
@@ -24,11 +25,10 @@ class PreviewAsanaAssetSyncResolver(
             val entity = viaAccessService.createSyncJob(
                 ctx.authenticatedClient, externalGroupId, group.group_type, group.tenant_name, "PREVIEW_ASSET"
             )
-            syncJob = entity.toGrt(ctx)
-            return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
+            syncJob = ctx.syncJobRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return SyncJobPayload.Builder(ctx).userErrors(errors).build()
         }
+        return SyncJobPayload.Builder(ctx).userErrors(errors).syncJob(syncJob).build()
     }
 }

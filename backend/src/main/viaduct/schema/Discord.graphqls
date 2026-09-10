@@ -1,82 +1,13 @@
-"""A Discord server (guild) managed by ViaAccess."""
-type DiscordServer implements Node @scope(to: ["discord"]) {
+"""
+A Discord role registered as an external group, scoped to the Discord server (also an
+ExternalGroup) it belongs to. Persistence-only: the client-facing shape is DiscordServerRole.
+"""
+type DiscordServerRoleGroup implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
   id: ID!
-  name: String!
-  guildId: String!
-  memberships: [DiscordServerMembership!]! @resolver
-  createdAt: String!
-}
-
-"""A Discord role within a registered server, managed as an external group."""
-type DiscordServerRole implements Node @scope(to: ["discord"]) {
-  id: ID!
-  name: String!
+  externalGroup: ExternalGroup!
+  server: ExternalGroup!
   roleId: String!
-  serverId: String!
-  memberships: [DiscordServerRoleMembership!]! @resolver
-  createdAt: String!
-}
-
-"""Grants a ViaAccess group membership in a Discord server."""
-type DiscordServerMembership implements Node @scope(to: ["discord"]) {
-  id: ID!
-  groupId: String!
-  externalGroupId: String!
-  syncStatus: PolicySyncStatus!
-}
-
-"""Grants a ViaAccess group membership in a Discord server role."""
-type DiscordServerRoleMembership implements Node @scope(to: ["discord"]) {
-  id: ID!
-  groupId: String!
-  externalGroupId: String!
-  syncStatus: PolicySyncStatus!
-}
-
-input RegisterDiscordServerInput @scope(to: ["discord"]) {
-  guildId: String!
-  name: String!
-}
-
-input RegisterDiscordServerRoleInput @scope(to: ["discord"]) {
-  serverId: ID! @idOf(type: "DiscordServer")
-  roleId: String!
-  name: String!
-}
-
-input CreateDiscordServerMembershipInput @scope(to: ["discord"]) {
-  externalGroupId: ID! @idOf(type: "DiscordServer")
-  groupId: ID! @idOf(type: "Group")
-}
-
-input DeleteDiscordServerMembershipInput @scope(to: ["discord"]) {
-  membershipId: ID! @idOf(type: "DiscordServerMembership")
-}
-
-input CreateDiscordServerRoleMembershipInput @scope(to: ["discord"]) {
-  externalGroupId: ID! @idOf(type: "DiscordServerRole")
-  groupId: ID! @idOf(type: "Group")
-}
-
-input DeleteDiscordServerRoleMembershipInput @scope(to: ["discord"]) {
-  membershipId: ID! @idOf(type: "DiscordServerRoleMembership")
-}
-
-type RegisterDiscordServerPayload implements MutationPayload @scope(to: ["discord"]) {
-  userErrors: [UserError!]!
-  discordServer: DiscordServer
-}
-type RegisterDiscordServerRolePayload implements MutationPayload @scope(to: ["discord"]) {
-  userErrors: [UserError!]!
-  discordServerRole: DiscordServerRole
-}
-type CreateDiscordServerMembershipPayload implements MutationPayload @scope(to: ["discord"]) {
-  userErrors: [UserError!]!
-  discordServerMembership: DiscordServerMembership
-}
-type CreateDiscordServerRoleMembershipPayload implements MutationPayload @scope(to: ["discord"]) {
-  userErrors: [UserError!]!
-  discordServerRoleMembership: DiscordServerRoleMembership
+  roleName: String!
 }
 
 extend type Query @scope(to: ["discord"]) {

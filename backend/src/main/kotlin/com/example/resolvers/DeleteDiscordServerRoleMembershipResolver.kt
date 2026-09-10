@@ -17,10 +17,9 @@ class DeleteDiscordServerRoleMembershipResolver(
         try {
             ctx.requireTenantPermission(authService, "discord", TenantPermission.EDITOR)
             platform.deleteMembership(ctx.authenticatedClient, ctx, ctx.arguments.input.membershipId.internalID)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

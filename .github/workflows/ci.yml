@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  SUPABASE_TELEMETRY_DISABLED: "1"
+
+jobs:
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test -- --run
+      - run: npm run build
+
+  backend:
+    name: Backend and browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.104.0
+
+      - run: npm ci
+
+      - name: Start Supabase
+        run: supabase start --workdir supabase --exclude vector,logflare
+
+      - name: Export local Supabase credentials
+        shell: bash
+        run: |
+          status_env="$(supabase status --workdir supabase -o env)"
+          echo "$status_env" >> "$GITHUB_ENV"
+          echo "SUPABASE_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
+          echo "SUPABASE_PUBLIC_URL=http://127.0.0.1:54321" >> "$GITHUB_ENV"
+          # supabase status -o env quotes every value (KEY="value"), and $GITHUB_ENV's simple
+          # KEY=value format does no shell-style unquoting, so extracting with a plain
+          # 's/^FIELD=//' left the surrounding quotes embedded in the exported value. Strip them.
+          echo "SUPABASE_ANON_KEY=$(sed -n 's/^PUBLISHABLE_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$(sed -n 's/^SECRET_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
+          # GoTrue's admin API needs a legacy JWT-shaped Authorization: Bearer token and rejects
+          # the opaque key above outright, while PostgREST needs the opposite (see KAN-16).
+          echo "SUPABASE_SERVICE_ROLE_JWT=$(sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p' <<< "$status_env")" >> "$GITHUB_ENV"
+
+      - name: Apply application migrations
+        working-directory: backend
+        run: ./gradlew migrateLocal
+
+      - name: Run backend tests
+        working-directory: backend
+        run: ./gradlew -x startSupabase test hibernateSchemaModelTest schemaGenerationIntegrationTest
+
+      - name: Install Chromium for Playwright
+        working-directory: backend
+        run: ./gradlew -x startSupabase installPlaywrightBrowsers
+
+      - name: Start backend and frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          export VITE_SUPABASE_URL="$SUPABASE_URL"
+          export VITE_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_ANON_KEY"
+          export VITE_GRAPHQL_ENDPOINT="http://127.0.0.1:10000/graphql"
+          npm run dev -- --host 127.0.0.1 > "$RUNNER_TEMP/gateloom-frontend.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/gateloom-frontend.pid"
+          (
+            cd backend
+            ./gradlew run > "$RUNNER_TEMP/gateloom-backend.log" 2>&1
+          ) &
+          echo $! > "$RUNNER_TEMP/gateloom-backend.pid"
+
+          for url in http://127.0.0.1:5173 http://127.0.0.1:10000/health; do
+            for attempt in {1..60}; do
+              if curl --silent --fail "$url" >/dev/null; then
+                break
+              fi
+              sleep 2
+            done
+            curl --silent --fail "$url" >/dev/null
+          done
+
+      - name: Run browser E2E tests
+        working-directory: backend
+        env:
+          E2E_APP_URL: http://127.0.0.1:5173
+          E2E_API_URL: http://127.0.0.1:10000/graphql
+          E2E_GRAPHQL_URL: http://127.0.0.1:10000/graphql
+        run: ./gradlew -x startSupabase e2eTest
+
+      - name: Upload service logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateloom-ci-logs
+          path: |
+            ${{ runner.temp }}/gateloom-frontend.log
+            ${{ runner.temp }}/gateloom-backend.log
+            backend/build/reports/tests/**
+            backend/build/test-results/**
+
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop --workdir supabase --no-backup

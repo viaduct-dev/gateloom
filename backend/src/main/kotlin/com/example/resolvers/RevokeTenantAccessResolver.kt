@@ -25,10 +25,9 @@ class RevokeTenantAccessResolver(
             ctx.requireTenantPermission(authService, tenantAsset.tenant_name, com.example.services.TenantPermission.OWNER)
 
             viaAccessService.deleteTenantAssetPolicy(ctx.authenticatedClient, policyId)
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return VoidPayload.Builder(ctx).userErrors(errors).build()
         }
+        return VoidPayload.Builder(ctx).userErrors(errors).build()
     }
 }

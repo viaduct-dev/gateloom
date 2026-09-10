@@ -1,22 +1,15 @@
 package com.example.resolvers
 
 import com.example.resolvers.resolverbases.QueryResolvers
-import com.example.services.ViaAccessService
+import com.example.db.tenantAssetRef
+import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.TenantAsset
 
 @Resolver
 class TenantAssetsQueryResolver(
-    private val viaAccessService: ViaAccessService
+    private val dbClient: DbClient,
 ) : QueryResolvers.TenantAssets() {
-    override suspend fun resolve(ctx: Context): List<TenantAsset> {
-        return viaAccessService.getTenantAssets(ctx.authenticatedClient).map { it.toGrt(ctx) }
-    }
+    override suspend fun resolve(ctx: Context): List<TenantAsset> =
+        dbClient.fetchUuidIds(ctx, "tenantAssetCollection").map(ctx::tenantAssetRef)
 }
-
-internal fun com.example.services.TenantAssetEntity.toGrt(ctx: viaduct.api.context.ExecutionContext): TenantAsset =
-    TenantAsset.Builder(ctx)
-        .id(ctx.globalIDFor(TenantAsset.Reflection, id))
-        .tenantName(tenant_name)
-        .createdAt(created_at)
-        .build()

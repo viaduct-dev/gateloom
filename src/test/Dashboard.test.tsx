@@ -16,25 +16,51 @@ const GROUPS = [
     id: "grp-1",
     name: "Engineering",
     status: "ACTIVE",
-    members: [{ id: "m1" }, { id: "m2" }],
-    accessSummary: [
-      { id: "ms-1", groupType: "GITHUB_TEAM", groupName: "eng-team", externalId: "org/eng-team", permission: "MEMBER", syncStatus: "HEALTHY" },
-      { id: "ms-2", groupType: "ASANA_PROJECT", groupName: "design-project", externalId: "1234567890", permission: "MEMBER", syncStatus: "HEALTHY" },
-    ],
+    members: { nodes: [{ id: "m1" }, { id: "m2" }] },
+    externalAccesses: {
+      nodes: [
+        { id: "ms-1", externalGroup: { groupType: "GITHUB_TEAM", name: "eng-team" }, syncStatus: "HEALTHY" },
+        { id: "ms-2", externalGroup: { groupType: "ASANA_PROJECT", name: "design-project" }, syncStatus: "HEALTHY" },
+      ],
+    },
   },
   {
     id: "grp-2",
     name: "Design",
     status: "ACTIVE",
-    members: [{ id: "m3" }],
-    accessSummary: [],
+    members: { nodes: [{ id: "m3" }] },
+    externalAccesses: { nodes: [] },
   },
 ];
 
+function groupConnection<T>(nodes: T[]) {
+  return {
+    edges: nodes.map((node, index) => ({ cursor: `cursor-${index}`, node })),
+    pageInfo: { hasNextPage: false, endCursor: null },
+  };
+}
+
 beforeEach(() => {
   mockExecuteGraphQL.mockImplementation((query: string) => {
+    if (query.includes("GetDashboardSummary")) {
+      return Promise.resolve({
+        dashboardSummary: {
+          groupCount: 2,
+          memberCount: 5,
+          connectedProviderCount: 1,
+          syncHealth: "healthy",
+          failedSyncCount: 0,
+        },
+      });
+    }
     if (query.includes("GetGroupsWithSummary")) {
-      return Promise.resolve({ groups: GROUPS });
+      return Promise.resolve({
+        groups: groupConnection(GROUPS),
+        githubTeams: [{ id: "gh-1" }],
+        githubOrgs: [],
+        discordServers: [],
+        googleWorkspaces: [],
+      });
     }
     return Promise.resolve({});
   });
@@ -55,13 +81,13 @@ describe("Dashboard", () => {
 
   it("computes total member count across groups", async () => {
     renderWithProviders(<Dashboard />);
-    await waitFor(() => expect(screen.getByText("3")).toBeInTheDocument()); // 2 + 1
+    await waitFor(() => expect(screen.getByText("5")).toBeInTheDocument());
   });
 
   it("shows connected provider names", async () => {
     renderWithProviders(<Dashboard />);
     await waitFor(() =>
-      expect(screen.getByText(/github.*asana/i)).toBeInTheDocument()
+      expect(screen.getByText("GitHub")).toBeInTheDocument()
     );
   });
 
@@ -75,7 +101,26 @@ describe("Dashboard", () => {
 
   it("shows placeholder subtitle when no providers configured", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetGroupsWithSummary")) return Promise.resolve({ groups: [] });
+      if (query.includes("GetDashboardSummary")) {
+        return Promise.resolve({
+          dashboardSummary: {
+            groupCount: 0,
+            memberCount: 0,
+            connectedProviderCount: 0,
+            syncHealth: "unknown",
+            failedSyncCount: 0,
+          },
+        });
+      }
+      if (query.includes("GetGroupsWithSummary")) {
+        return Promise.resolve({
+          groups: groupConnection([]),
+          githubTeams: [],
+          githubOrgs: [],
+          discordServers: [],
+          googleWorkspaces: [],
+        });
+      }
       return Promise.resolve({});
     });
 

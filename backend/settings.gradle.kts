@@ -1,7 +1,21 @@
 pluginManagement {
     val viaductVersion: String by settings
+    val remoteRepositoriesOnly =
+        System.getenv("REMOTE_REPOSITORIES_ONLY").toBoolean()
+    val persistenceRepository =
+        file("../.local/viaduct-persistence-repository")
 
     repositories {
+        if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
+            maven(persistenceRepository)
+        }
+        if (!remoteRepositoriesOnly) {
+            mavenLocal()
+        }
+        if (viaductVersion.endsWith("-SNAPSHOT")) {
+            maven("https://central.sonatype.com/repository/maven-snapshots/")
+        }
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         gradlePluginPortal()
     }
     plugins {
@@ -16,7 +30,21 @@ plugins {
 val viaductVersion: String by settings
 
 dependencyResolutionManagement {
+    val remoteRepositoriesOnly =
+        System.getenv("REMOTE_REPOSITORIES_ONLY").toBoolean()
+    val persistenceRepository =
+        file("../.local/viaduct-persistence-repository")
     repositories {
+        if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
+            maven(persistenceRepository)
+        }
+        if (!remoteRepositoriesOnly) {
+            mavenLocal()
+        }
+        if (viaductVersion.endsWith("-SNAPSHOT")) {
+            maven("https://central.sonatype.com/repository/maven-snapshots/")
+        }
+        maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         mavenCentral()
     }
     versionCatalogs {

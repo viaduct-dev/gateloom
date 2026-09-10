@@ -57,35 +57,31 @@ class GroupsWorkingTest : FunSpec({
             val om = jacksonObjectMapper()
             val adminHttp = HttpClient(CIO)
             fun adminHeaders(builder: HttpRequestBuilder) {
-                builder.header("Authorization", "Bearer $supabaseServiceRoleKey")
                 builder.header("apikey", supabaseServiceRoleKey)
                 builder.header("Prefer", "return=representation")
                 builder.contentType(ContentType.Application.Json)
             }
             // Look up the person created by the auto-trigger
-            val personBody = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
-                header("Authorization", "Bearer $supabaseServiceRoleKey")
+            val personBody = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                 header("apikey", supabaseServiceRoleKey)
             }.bodyAsText()
-            val personId = om.readTree(personBody)[0]["id"].asText()
+            val personId = om.readTree(personBody)[0]["_uuid_id"].asText()
 
             // Create a bootstrap group owned by this user, then grant EDITOR
             val groupId = om.readTree(adminHttp.post("$supabaseUrl/rest/v1/groups") {
                 adminHeaders(this)
                 setBody("""{"name":"bootstrap-editor-group","created_by":"$userId"}""")
-            }.bodyAsText())[0]["id"].asText()
+            }.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
-                header("Authorization", "Bearer $supabaseServiceRoleKey")
                 header("apikey", supabaseServiceRoleKey)
                 header("Prefer", "return=representation,resolution=ignore-duplicates")
                 contentType(ContentType.Application.Json)
                 setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
             }
-            val taId = om.readTree(adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
-                header("Authorization", "Bearer $supabaseServiceRoleKey")
+            val taId = om.readTree(adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                 header("apikey", supabaseServiceRoleKey)
-            }.bodyAsText())[0]["id"].asText()
+            }.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
                 adminHeaders(this)

@@ -3,9 +3,9 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.GroupService
+import com.example.db.groupRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.UpdateGroupPayload
-import viaduct.api.grts.GroupStatus
 
 @Resolver
 class UpdateGroupResolver(
@@ -25,22 +25,12 @@ class UpdateGroupResolver(
                 ?: error("Group not found: $groupId")
             require(existing.name != "Admins") { "Cannot rename the Admins group" }
 
-            val updated = ctx.authenticatedClient.updateGroup(groupId, name, input.description)
-            group = viaduct.api.grts.Group.Builder(ctx)
-                .id(ctx.globalIDFor(viaduct.api.grts.Group.Reflection, updated.id))
-                .name(updated.name)
-                .description(updated.description)
-                .createdBy(updated.created_by)
-                .status(GroupStatus.valueOf(updated.status))
-                .members(emptyList())
-                .accessSummary(emptyList())
-                .createdAt(updated.created_at)
-                .updatedAt(updated.updated_at)
-                .build()
+            ctx.authenticatedClient.updateGroup(groupId, name, input.description)
+            group = ctx.groupRef(groupId)
             return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return UpdateGroupPayload.Builder(ctx).userErrors(errors).build()
         }
+        return UpdateGroupPayload.Builder(ctx).userErrors(errors).group(group).build()
     }
 }

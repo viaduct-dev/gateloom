@@ -39,6 +39,9 @@ class OnboardingFlowE2ETest : FunSpec({
         ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH"
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
     val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
     // API calls from the test JVM go direct to the backend (bypasses ngrok rate limiting)
     val apiUrl = System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql"
@@ -56,9 +59,18 @@ class OnboardingFlowE2ETest : FunSpec({
     var adminToken: String? = null
     var adminUserId: String? = null
     var newUserAuthId: String? = null
+    var newUserPersonId: String? = null
 
-    fun serviceHeaders(builder: HttpRequestBuilder) {
-        builder.header("Authorization", "Bearer $supabaseServiceKey")
+    // For GoTrue admin endpoints (/auth/v1/admin/*), which require a legacy JWT Bearer token.
+    fun goTrueHeaders(builder: HttpRequestBuilder) {
+        builder.header("Authorization", "Bearer $supabaseServiceJwt")
+        builder.header("apikey", supabaseServiceKey)
+        builder.header("Prefer", "return=representation")
+        builder.contentType(ContentType.Application.Json)
+    }
+
+    // For PostgREST endpoints (/rest/v1/*), which reject any Authorization: Bearer value.
+    fun restHeaders(builder: HttpRequestBuilder) {
         builder.header("apikey", supabaseServiceKey)
         builder.header("Prefer", "return=representation")
         builder.contentType(ContentType.Application.Json)
@@ -74,20 +86,22 @@ class OnboardingFlowE2ETest : FunSpec({
     }
 
     beforeSpec {
+        if (!e2eEnabled) return@beforeSpec
+
         playwright = Playwright.create()
         browser = playwright.chromium().launch()
 
         runBlocking {
             // Create admin auth user
             val adminResp = http.post("$supabaseUrl/auth/v1/admin/users") {
-                serviceHeaders(this)
+                goTrueHeaders(this)
                 setBody("""{"email":"$adminEmail","password":"$testPassword","email_confirm":true,"app_metadata":{"is_admin":true}}""")
             }
             adminUserId = om.readTree(adminResp.bodyAsText())["id"].asText()
 
             // Ensure admin person record exists
             http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$adminUserId") {
-                serviceHeaders(this)
+                restHeaders(this)
                 setBody("""{"display_name":"E2E Admin"}""")
             }
 
@@ -101,41 +115,40 @@ class OnboardingFlowE2ETest : FunSpec({
 
             // Create the new user's auth account
             val newUserResp = http.post("$supabaseUrl/auth/v1/admin/users") {
-                serviceHeaders(this)
+                goTrueHeaders(this)
                 setBody("""{"email":"$newUserEmail","email_confirm":true,"app_metadata":{"is_admin":false}}""")
             }
             newUserAuthId = om.readTree(newUserResp.bodyAsText())["id"].asText()
-
-            // Delete trigger-created blank person for new user
-            val blankPersons = om.readTree(
-                http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&display_name=is.null&select=id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+            newUserPersonId = om.readTree(
+                http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }.bodyAsText()
-            )
-            if (blankPersons.isArray) {
-                blankPersons.forEach { p ->
-                    val id = p["id"]?.asText() ?: return@forEach
-                    http.delete("$supabaseUrl/rest/v1/persons?id=eq.$id") {
-                        header("Authorization", "Bearer $supabaseServiceKey")
-                        header("apikey", supabaseServiceKey)
-                    }
-                }
-            }
+            ).firstOrNull()?.get("_uuid_id")?.asText()
+            newUserPersonId shouldNotBe null
+
         }
     }
 
     afterSpec {
+        if (!e2eEnabled) return@afterSpec
+
         runBlocking {
+            newUserPersonId?.let { personId ->
+                http.delete("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId") {
+                    header("apikey", supabaseServiceKey)
+                }
+                http.delete("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$personId") {
+                    header("apikey", supabaseServiceKey)
+                }
+            }
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")
                 }
                 http.delete("$supabaseUrl/auth/v1/admin/users/$uid") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
                 }
             }
@@ -149,7 +162,7 @@ class OnboardingFlowE2ETest : FunSpec({
 
         // Get a valid session for the new user via server-side token exchange
         val linkResp = http.post("$supabaseUrl/auth/v1/admin/generate_link") {
-            serviceHeaders(this)
+            goTrueHeaders(this)
             setBody("""{"type":"magiclink","email":"$newUserEmail","redirect_to":"$appUrl/"}""")
         }
         val hashedToken = om.readTree(linkResp.bodyAsText())["hashed_token"].asText()
@@ -165,21 +178,24 @@ class OnboardingFlowE2ETest : FunSpec({
         val verifyBody = om.readTree(verifyResp.bodyAsText())
         val userAccessToken = verifyBody["access_token"].asText()
         val userRefreshToken = verifyBody["refresh_token"]?.asText() ?: ""
+        val expiresIn = verifyBody["expires_in"]?.asInt() ?: 3600
         val expiresAt = verifyBody["expires_at"]?.asLong() ?: (System.currentTimeMillis() / 1000 + 3600)
         val userInfo = verifyBody["user"]?.toString() ?: "{}"
         userAccessToken shouldNotBe null
 
         // ── Browser test ────────────────────────────────────────────────────
         // Build the Playwright storage state with the session pre-loaded.
-        // supabase-js v2 STORAGE_KEY = 'supabase.auth.token'
+        // supabase-js v2 derives the storage key from the first hostname label.
+        val supabaseStorageKey = "sb-${java.net.URI(supabaseUrl).host.substringBefore('.')}-auth-token"
         val sessionJson = om.writeValueAsString(mapOf(
             "access_token" to userAccessToken,
             "refresh_token" to userRefreshToken,
+            "expires_in" to expiresIn,
             "expires_at" to expiresAt,
             "token_type" to "bearer",
             "user" to om.readTree(userInfo)
         ))
-        val appOrigin = java.net.URL(appUrl).let { "${it.protocol}://${it.host}" +
+        val appOrigin = java.net.URI(appUrl).let { "${it.scheme}://${it.host}" +
             if (it.port != -1) ":${it.port}" else "" }
 
         // Write storage state to a temp file for Playwright to consume
@@ -189,20 +205,43 @@ class OnboardingFlowE2ETest : FunSpec({
             "origins" to listOf(mapOf(
                 "origin" to appOrigin,
                 "localStorage" to listOf(mapOf(
-                    "name" to "supabase.auth.token",
+                    "name" to supabaseStorageKey,
                     "value" to sessionJson
                 ))
             ))
         )))
 
-        val context: BrowserContext = browser.newContext(
-            com.microsoft.playwright.Browser.NewContextOptions()
-                .setStorageStatePath(storageStateFile.toPath())
-                // Skip ngrok browser interstitial page
-                .setExtraHTTPHeaders(mapOf("ngrok-skip-browser-warning" to "true"))
-        )
+        val contextOptions = com.microsoft.playwright.Browser.NewContextOptions()
+            .setStorageStatePath(storageStateFile.toPath())
+        if (appUrl.contains("ngrok", ignoreCase = true)) {
+            // Skip the ngrok browser interstitial without adding this custom
+            // header to local cross-origin requests, where it causes a CORS
+            // preflight the backend does not need.
+            contextOptions.setExtraHTTPHeaders(mapOf("ngrok-skip-browser-warning" to "true"))
+        }
+        val context: BrowserContext = browser.newContext(contextOptions)
         storageStateFile.delete()
         val page: Page = context.newPage()
+
+        page.onConsoleMessage { message ->
+            if (message.type() == "error" || message.type() == "warning") {
+                println("[E2E browser console] ${message.type()}: ${message.text()}")
+            }
+        }
+        page.onPageError { error ->
+            println("[E2E browser error] $error")
+        }
+        page.onRequestFailed { request ->
+            println("[E2E request failed] ${request.method()} ${request.url()} — ${request.failure()}")
+        }
+        page.onResponse { response ->
+            if (response.url().endsWith("/graphql")) {
+                val body = runCatching { response.text() }.getOrNull()
+                if (body?.contains("\"errors\"") == true) {
+                    println("[E2E GraphQL error] ${response.status()} ${body.take(2000)}")
+                }
+            }
+        }
 
         page.navigate(appUrl)
         page.waitForLoadState()
@@ -243,17 +282,22 @@ class OnboardingFlowE2ETest : FunSpec({
 
         // ── Admin approves ───────────────────────────────────────────────────
         val requestsResp = graphql(adminToken!!,
-            "{ pendingOnboardingRequests { id status submittedAt } }")
+            "{ pendingOnboardingRequests { id person { id } status submittedAt } }")
         val requests = requestsResp["data"]["pendingOnboardingRequests"]
         requests.isArray shouldBe true
-        val submitted = requests.filter { !it["submittedAt"].isNull }
+        val personGlobalId = java.util.Base64.getEncoder()
+            .encodeToString("Person:${newUserPersonId!!}".toByteArray())
+        val submitted = requests.filter {
+            !it["submittedAt"].isNull && it["person"]["id"].asText() == personGlobalId
+        }
         submitted.size shouldBe 1
         val requestId = submitted[0]["id"].asText()
 
         val approveResult = graphql(adminToken!!,
-            "mutation { approveOnboardingRequest(id: \"$requestId\") { id status } }")
+            "mutation { approveOnboardingRequest(id: \"$requestId\") { onboardingRequest { id status } userErrors { message code field } } }")
         approveResult["errors"] shouldBe null
-        approveResult["data"]["approveOnboardingRequest"]["status"].asText() shouldBe "APPROVED"
+        approveResult["data"]["approveOnboardingRequest"]["userErrors"].size() shouldBe 0
+        approveResult["data"]["approveOnboardingRequest"]["onboardingRequest"]["status"].asText() shouldBe "APPROVED"
 
         // 6. Reload — user should now access the app
         page.navigate(appUrl)

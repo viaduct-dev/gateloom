@@ -6,6 +6,39 @@ interface GraphQLResponse<T> {
   errors?: Array<{ message: string }>;
 }
 
+export interface NodeCollection<T> {
+  nodes: T[];
+}
+
+export interface PageInfo {
+  hasNextPage: boolean;
+  endCursor: string | null;
+  hasPreviousPage?: boolean;
+  startCursor?: string | null;
+}
+
+export interface ConnectionEdge<T> {
+  cursor: string;
+  node: T;
+}
+
+/** A Relay-style connection returned by the Viaduct group queries. */
+export interface Connection<T> {
+  edges: ConnectionEdge<T>[];
+  pageInfo: PageInfo;
+  /** Kept optional while older clients migrate from the compatibility field. */
+  nodes?: T[];
+}
+
+export const GROUP_PAGE_SIZE = 50;
+export const PERSON_PAGE_SIZE = 50;
+
+export function connectionNodes<T>(connection?: Connection<T>): T[] {
+  if (!connection) return [];
+  if (connection.edges) return connection.edges.map((edge) => edge.node);
+  return connection.nodes ?? [];
+}
+
 const isDebugLoggingEnabled = import.meta.env.DEV;
 
 function debugLog(...args: unknown[]) {
@@ -220,18 +253,16 @@ export const SEARCH_USERS = `
 // ----------------------------------------------------------------------------
 
 export const GET_GROUPS = `
-  query GetGroups {
-    groups {
-      id
-      name
-      description
-      createdBy
-      createdAt
-      members {
-        id
-        person { id }
-        joinedAt
+  query GetGroups($first: Int, $after: String, $last: Int, $before: String) {
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name description createdBy createdAt
+          members { nodes { id person { id } joinedAt } }
+        }
       }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -239,15 +270,46 @@ export const GET_GROUPS = `
 export const GET_GROUP = `
   query GetGroup($id: ID!) {
     group(id: $id) {
+      id name description createdBy createdAt
+      members { nodes { id person { id } joinedAt } }
+    }
+  }
+`;
+
+export const GET_GROUP_MEMBERS_PAGE = `
+  query GetGroupMembersPage($id: ID!, $first: Int, $after: String) {
+    group(id: $id) {
       id
-      name
-      description
-      createdBy
-      createdAt
-      members {
-        id
-        person { id }
-        joinedAt
+      members(first: $first, after: $after) {
+        edges {
+          cursor
+          node {
+            id
+            person { id displayName email }
+            joinedAt
+          }
+        }
+        pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+      }
+    }
+  }
+`;
+
+export const GET_GROUP_EXTERNAL_ACCESSES_PAGE = `
+  query GetGroupExternalAccessesPage($id: ID!, $first: Int, $after: String) {
+    group(id: $id) {
+      id
+      externalAccesses(first: $first, after: $after) {
+        edges {
+          cursor
+          node {
+            id
+            externalGroup { id groupType name externalId }
+            permission
+            syncStatus
+          }
+        }
+        pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
       }
     }
   }
@@ -345,32 +407,47 @@ export const GET_APP_SHELL = `
 `;
 
 export const GET_GROUPS_WITH_SUMMARY = `
-  query GetGroupsWithSummary {
-    groups {
-      id
-      name
-      description
-      status
-      createdAt
-      members {
-        id
-        person {
-          id
-          displayName
-          email
+  query GetGroupsWithSummary($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name description status createdAt
+          members(first: $nestedFirst) {
+            edges {
+              cursor
+              node {
+                id
+                person {
+                  id
+                  displayName
+                  email
+                }
+                joinedAt
+              }
+            }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
+          externalAccesses(first: $nestedFirst) {
+            edges {
+              cursor
+              node {
+                id
+                externalGroup {
+                  id
+                  groupType
+                  name
+                  externalId
+                }
+                permission
+                syncStatus
+              }
+            }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
         }
-        joinedAt
       }
-      accessSummary {
-        id
-        externalGroupId
-        groupType
-        groupName
-        externalId
-        permission
-        syncStatus
-        lastError
-      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
     githubTeams { id }
     githubOrgs { id }
@@ -379,14 +456,51 @@ export const GET_GROUPS_WITH_SUMMARY = `
   }
 `;
 
+export const GET_DASHBOARD_SUMMARY = `
+  query GetDashboardSummary {
+    dashboardSummary {
+      groupCount
+      memberCount
+      connectedProviderCount
+      syncHealth
+      failedSyncCount
+    }
+  }
+`;
+
 export const GET_PERSONS = `
-  query GetPersons {
-    persons {
-      id
-      displayName
-      email
-      authUserId
-      createdAt
+  query GetPersons($first: Int, $after: String, $last: Int, $before: String) {
+    persons(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id
+          displayName
+          email
+          authUserId
+          createdAt
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+    }
+  }
+`;
+
+export const GET_EXTERNAL_IDENTITIES = `
+  query GetExternalIdentities($first: Int, $after: String, $last: Int, $before: String) {
+    externalIdentities(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id
+          person { id }
+          provider
+          externalUserId
+          externalUsername
+          verifiedAt
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -395,7 +509,7 @@ export const GET_PERSON_EXTERNAL_IDENTITIES = `
   query GetPersonExternalIdentities($personId: ID!) {
     personExternalIdentities(personId: $personId) {
       id
-      personId
+      person { id }
       provider
       externalUserId
       externalUsername
@@ -465,11 +579,10 @@ export const REMOVE_GROUP_MEMBER_VIAACCESS = `
 `;
 
 export const MY_GROUPS = `
-  query MyGroups {
-    myGroups {
-      id
-      name
-      description
+  query MyGroups($first: Int, $after: String, $last: Int, $before: String) {
+    myGroups(first: $first, after: $after, last: $last, before: $before) {
+      edges { cursor node { id name description } }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -510,7 +623,7 @@ export const GET_PENDING_IMPORT_REQUESTS = `
       requestedAt
       reviewedAt
       reviewerNote
-      resultGroupId
+      resultGroup { id }
       resultImported
       resultAlreadyMember
     }
@@ -628,7 +741,7 @@ export const GET_ASANA_PROJECTS = `
 `;
 
 export const GET_EXTERNAL_GROUPS_PAGE = `
-  query GetExternalGroupsPage {
+  query GetExternalGroupsPage($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
     hasTenantPermission(tenantName: "github", permission: EDITOR)
     githubTeams {
       id name org slug createdAt
@@ -650,13 +763,18 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       id name domain createdAt
       memberships { id groupId externalGroupId syncStatus }
     }
-    groups {
-      id name
-      members {
-        id
-        person { id displayName email }
-        joinedAt
+    groups(first: $first, after: $after, last: $last, before: $before) {
+      edges {
+        cursor
+        node {
+          id name
+          members(first: $nestedFirst) {
+            edges { cursor node { id person { id displayName email } joinedAt } }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
+        }
       }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -807,7 +925,7 @@ export const GET_SYNC_JOB = `
   query GetSyncJob($id: ID!) {
     syncJob(id: $id) {
       id
-      externalGroupId
+      externalGroup { id }
       groupType
       action
       status
@@ -850,8 +968,8 @@ export const GET_PENDING_ACCESS_REQUESTS = `
     pendingAccessRequests(tenantName: $tenantName) {
       id
       tenantName
-      externalGroupId
-      groupId
+      externalGroup { id }
+      group { id }
       requestedPermission
       status
       requestedBy

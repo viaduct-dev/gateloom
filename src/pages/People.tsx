@@ -1,10 +1,13 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
+  connectionNodes,
   executeGraphQL,
   PermissionError,
   GET_PERSONS,
-  GET_PERSON_EXTERNAL_IDENTITIES,
+  GET_EXTERNAL_IDENTITIES,
+  PERSON_PAGE_SIZE,
+  type Connection,
   UPDATE_PERSON,
   DELETE_PERSON,
   REMOVE_EXTERNAL_IDENTITY,
@@ -18,7 +21,7 @@ const PENDING_ONBOARDING_REQUESTS = `
   query PendingOnboardingRequests {
     pendingOnboardingRequests {
       id
-      personId
+      person { id }
       githubUsername
       discordUsername
       googleEmail
@@ -47,7 +50,7 @@ const REJECT_ONBOARDING = `
 
 interface OnboardingRequest {
   id: string;
-  personId: string;
+  person: Pick<Person, "id">;
   githubUsername?: string;
   discordUsername?: string;
   googleEmail?: string;
@@ -73,7 +76,7 @@ interface Person {
 
 interface ExternalIdentity {
   id: string;
-  personId: string;
+  person: Pick<Person, "id">;
   provider: string;
   externalUserId: string;
   externalUsername: string;
@@ -109,9 +112,31 @@ export default function People() {
 
   const { isAdmin } = useImpersonation();
 
-  const { data: personsData, isLoading, isError } = useQuery({
+  const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
-    queryFn: () => executeGraphQL<{ persons: Person[] }>(GET_PERSONS),
+    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+      first: PERSON_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.persons.pageInfo.hasNextPage
+        ? lastPage.persons.pageInfo.endCursor ?? undefined
+        : undefined,
+    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
+  });
+
+  const identitiesQuery = useInfiniteQuery({
+    queryKey: ["externalIdentities"],
+    queryFn: ({ pageParam }) => executeGraphQL<{ externalIdentities: Connection<ExternalIdentity> }>(GET_EXTERNAL_IDENTITIES, {
+      first: PERSON_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.externalIdentities.pageInfo.hasNextPage
+        ? lastPage.externalIdentities.pageInfo.endCursor ?? undefined
+        : undefined,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
@@ -135,7 +160,16 @@ export default function People() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pendingOnboardingRequests"] }),
   });
 
-  const persons = personsData?.persons ?? [];
+  const isLoading = personsQuery.isLoading || identitiesQuery.isLoading;
+  const isError = personsQuery.isError || identitiesQuery.isError;
+  const persons = personsQuery.data?.pages.flatMap((page) => connectionNodes(page.persons)) ?? [];
+  const identities = identitiesQuery.data?.pages.flatMap((page) => connectionNodes(page.externalIdentities)) ?? [];
+  const identitiesByPerson = new Map<string, ExternalIdentity[]>();
+  for (const identity of identities) {
+    const identities = identitiesByPerson.get(identity.person.id) ?? [];
+    identities.push(identity);
+    identitiesByPerson.set(identity.person.id, identities);
+  }
   const pendingRequests = onboardingData?.pendingOnboardingRequests ?? [];
 
   const updatePerson = useMutation({
@@ -176,7 +210,8 @@ export default function People() {
       await setIdentity.mutateAsync({ personId: editForm.person.id, ...id });
     }
 
-    queryClient.invalidateQueries({ queryKey: ["personIdentities", editForm.person.id] });
+    await queryClient.invalidateQueries({ queryKey: ["persons"] });
+    await queryClient.invalidateQueries({ queryKey: ["externalIdentities"] });
     setEditForm(null);
   }
 
@@ -268,10 +303,7 @@ export default function People() {
 
       <div className="space-y-3">
         {persons.map((person) => {
-          // Match person GlobalID → raw UUID to find their onboarding request
-          const personUuid = (() => { try { return atob(person.id).split(":").slice(1).join(":"); } catch { return person.id; } })();
-          const allRequests = [...pendingRequests, ...(onboardingData?.pendingOnboardingRequests ?? [])];
-          const onboardingReq = allRequests.find((r) => r.personId === personUuid);
+          const onboardingReq = pendingRequests.find((request) => request.person.id === person.id);
           return (
             <PersonRow
               key={person.id}
@@ -280,11 +312,35 @@ export default function People() {
               providerColors={PROVIDER_COLORS}
               onEdit={openEdit}
               onDelete={setDeleteConfirm}
+              identities={identitiesByPerson.get(person.id) ?? []}
               onboardingStatus={onboardingReq ? (onboardingReq.submittedAt ? "awaiting-approval" : "invited") : undefined}
             />
           );
         })}
       </div>
+
+      {(personsQuery.hasNextPage || identitiesQuery.hasNextPage) && (
+        <div className="flex justify-center gap-3">
+          {personsQuery.hasNextPage && (
+            <button
+              onClick={() => personsQuery.fetchNextPage()}
+              disabled={personsQuery.isFetchingNextPage}
+              className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+            >
+              {personsQuery.isFetchingNextPage ? "Loading people…" : "Load more people"}
+            </button>
+          )}
+          {identitiesQuery.hasNextPage && (
+            <button
+              onClick={() => identitiesQuery.fetchNextPage()}
+              disabled={identitiesQuery.isFetchingNextPage}
+              className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+            >
+              {identitiesQuery.isFetchingNextPage ? "Loading identities…" : "Load more identities"}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Onboarding wizard */}
       <OnboardingModal open={showOnboarding} onClose={() => setShowOnboarding(false)} />
@@ -376,13 +432,14 @@ export default function People() {
 }
 
 function PersonRow({
-  person, providerLabels, providerColors, onEdit, onDelete, onboardingStatus,
+  person, providerLabels, providerColors, onEdit, onDelete, identities, onboardingStatus,
 }: {
   person: Person;
   providerLabels: Record<string, string>;
   providerColors: Record<string, string>;
   onEdit: (person: Person, identities: ExternalIdentity[]) => void;
   onDelete: (person: Person) => void;
+  identities: ExternalIdentity[];
   onboardingStatus?: "invited" | "awaiting-approval";
 }) {
   const queryClient = useQueryClient();
@@ -410,21 +467,13 @@ function PersonRow({
     },
   });
 
-  const { data, isLoading } = useQuery({
-    queryKey: ["personIdentities", person.id],
-    queryFn: () =>
-      executeGraphQL<{ personExternalIdentities: ExternalIdentity[] }>(
-        GET_PERSON_EXTERNAL_IDENTITIES,
-        { personId: person.id }
-      ),
-  });
-
   const removeIdentity = useMutation({
     mutationFn: (identityId: string) => executeGraphQL(REMOVE_EXTERNAL_IDENTITY, { identityId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["personIdentities", person.id] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["persons"] });
+      queryClient.invalidateQueries({ queryKey: ["externalIdentities"] });
+    },
   });
-
-  const identities = data?.personExternalIdentities ?? [];
 
   return (
     <div className="rounded-2xl border border-slate-800 bg-slate-950 px-5 py-4">
@@ -445,7 +494,7 @@ function PersonRow({
             )}
           </div>
           {person.email && <div className="mt-0.5 text-sm text-slate-400">{person.email}</div>}
-          {!isLoading && identities.length > 0 && (
+          {identities.length > 0 && (
             <div className="mt-2 flex flex-wrap gap-2">
               {identities.map((identity) => (
                 <div key={identity.id}
@@ -460,7 +509,7 @@ function PersonRow({
               ))}
             </div>
           )}
-          {!isLoading && identities.length === 0 && (
+          {identities.length === 0 && (
             <div className="mt-1.5 text-xs text-slate-600">No external identities</div>
           )}
         </div>

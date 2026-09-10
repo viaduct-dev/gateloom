@@ -4,6 +4,17 @@ import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
+import com.github.tomakehurst.wiremock.WireMockServer
+import com.github.tomakehurst.wiremock.client.WireMock.aResponse
+import com.github.tomakehurst.wiremock.client.WireMock.any
+import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
+import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
+import com.github.tomakehurst.wiremock.extension.ResponseDefinitionTransformerV2
+import com.github.tomakehurst.wiremock.http.ResponseDefinition
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
@@ -13,6 +24,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -53,18 +65,13 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         SchemaScopeInfo.Scoped("asana", setOf("default", "asana", "public")),
         SchemaScopeInfo.Scoped("discord", setOf("default", "discord", "public")),
         SchemaScopeInfo.Scoped("google", setOf("default", "google", "public")),
-        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public")),
+        SchemaScopeInfo.Scoped("admin", setOf("default", "github", "asana", "discord", "google", "admin", "public"))
     )
 
     val viaduct = ViaductBuilder()
         .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
         .withScopedSchemas(scopes)
         .build()
-
-    val koin = koinApplication {
-        slf4jLogger()
-        modules(appModule(supabaseUrl, supabaseAnonKey))
-    }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
 
     // Create a Supabase client for test user authentication
     val supabaseClient = createSupabaseClient(
@@ -74,10 +81,69 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         install(Auth)
     }
 
+    val postGraphile = WireMockServer(
+        options()
+            .dynamicPort()
+            .extensions(GroupLookupResponseTransformer()),
+    ).also { it.start() }
+
+    val koin = koinApplication {
+        slf4jLogger()
+        modules(appModule(supabaseUrl, supabaseAnonKey, postGraphile.baseUrl()))
+    }.koin.also { cracInjector.delegate = KoinTenantCodeInjector(it) }
+
     var accessToken: String? = null
 
     val supabaseServiceKey = System.getenv("SUPABASE_SERVICE_ROLE_KEY")
         ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz"
+    // GoTrue's admin API needs a legacy JWT Bearer token and rejects the opaque key above;
+    // PostgREST needs the opposite — apikey only, no Authorization header. See KAN-16.
+    val supabaseServiceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: supabaseServiceKey
+
+    // Collection fragments alias pg_graphql's edges field so response restoration can
+    // distinguish it from an ordinary domain field named "edges".
+    postGraphile.stubFor(
+        any(urlEqualTo("/"))
+            .atPriority(10)
+            .willReturn(
+            aResponse()
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                    {
+                      "data": {
+                        "groupCollection": {
+                          "edges": [
+                            {
+                              "cursor": "cursor-1",
+                              "node": {
+                                "uuidId": "00000000-0000-0000-0000-000000000000"
+                              }
+                            }
+                          ],
+                          "pageInfo": {
+                            "hasNextPage": false,
+                            "hasPreviousPage": false,
+                            "startCursor": "cursor-1",
+                            "endCursor": "cursor-1"
+                          }
+                        }
+                      }
+                    }
+                """.trimIndent())
+        )
+    )
+
+    // Single-row lookups construct the connection wrapper directly rather than translating a
+    // collection fragment, so their root response retains pg_graphql's literal "edges" key.
+    postGraphile.stubFor(
+        post(urlEqualTo("/"))
+            .atPriority(1)
+            .withRequestBody(containing("groupCollection(filter:"))
+            .willReturn(
+                aResponse()
+                    .withTransformers(GroupLookupResponseTransformer.NAME)
+            )
+    )
 
     beforeSpec {
         // Create and authenticate a test user, then promote to admin so createGroup passes.
@@ -119,14 +185,13 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 val adminHttp = io.ktor.client.HttpClient(io.ktor.client.engine.cio.CIO)
                 val om = com.fasterxml.jackson.module.kotlin.jacksonObjectMapper()
                 val adminHeaders = fun io.ktor.client.request.HttpRequestBuilder.() {
-                    header("Authorization", "Bearer $supabaseServiceKey")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
                 }
 
                 adminHttp.put("$supabaseUrl/auth/v1/admin/users/$userId") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                    header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"app_metadata":{"is_admin":true}}""")
@@ -139,18 +204,17 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 accessToken = supabaseClient.auth.currentAccessTokenOrNull()
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
-                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
-                val personId = om.readTree(personResp.bodyAsText())[0]["id"].asText()
+                val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Create a bootstrap group for this test user
                 val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
                     adminHeaders()
                     setBody("""{"name":"test-editor-group","created_by":"$userId"}""")
                 }
-                val groupId = om.readTree(groupResp.bodyAsText())[0]["id"].asText()
+                val groupId = om.readTree(groupResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Add person to group
                 adminHttp.post("$supabaseUrl/rest/v1/group_members") {
@@ -159,11 +223,10 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 }
 
                 // Look up the default tenant_asset id
-                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=id") {
-                    header("Authorization", "Bearer $supabaseServiceKey")
+                val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
                     header("apikey", supabaseServiceKey)
                 }
-                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["id"].asText()
+                val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Grant EDITOR on default tenant to the group
                 adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
@@ -199,7 +262,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 setBody("""
                     {
-                        "query": "{ groups { id name } }"
+                        "query": "{ groups { nodes { id name } } }"
                     }
                 """.trimIndent())
             }
@@ -217,14 +280,14 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer invalid-token-12345")
                 setBody("""
                     {
-                        "query": "{ groups { id name } }"
+                        "query": "{ groups { nodes { id name } } }"
                     }
                 """.trimIndent())
             }
 
             response.status shouldBe HttpStatusCode.Unauthorized
             val body = response.bodyAsText()
-            body shouldContain "JWT token"
+            body shouldContain "Invalid or expired token"
         }
     }
 
@@ -237,7 +300,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody("""
                     {
-                        "query": "{ groups { id name description } }"
+                        "query": "{ groups { nodes { id name description } } }"
                     }
                 """.trimIndent())
             }
@@ -305,7 +368,32 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
     }
 
+    test("db query forwards exactly the requested fields") {
+        accessToken shouldNotBe null
+        postGraphile.resetRequests()
+
+        testWithApp {
+            client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody("""{"query":"{ groups { nodes { id name } } }"}""")
+            }
+        }
+
+        val requests = postGraphile.findAll(postRequestedFor(urlEqualTo("/")))
+        requests.size shouldBe 2
+        val body = requests.single {
+            it.bodyAsString.contains("groupCollection(filter:")
+        }.bodyAsString
+        // The forwarded query must contain exactly the fields selected — no more, no less.
+        body shouldContain "id"
+        body shouldContain "name"
+        // description was not selected, so it must not appear in the db query
+        body.shouldNotContain("description")
+    }
+
     afterSpec {
+        postGraphile.stop()
         // Cleanup: sign out
         runBlocking {
             try {
@@ -317,3 +405,58 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
         }
     }
 })
+
+private class GroupLookupResponseTransformer : ResponseDefinitionTransformerV2 {
+    override fun getName(): String = NAME
+
+    override fun transform(serveEvent: ServeEvent): ResponseDefinition {
+        val uuid = UUID_PATTERN.find(serveEvent.request.bodyAsString)?.value ?: ZERO_UUID
+        val encodedId = java.util.Base64.getEncoder()
+            .encodeToString("Group:$uuid".toByteArray())
+        return com.github.tomakehurst.wiremock.client.WireMock.aResponse()
+            .withHeader("Content-Type", "application/json")
+            .withBody(
+                """
+                {
+                  "data": {
+                    "groupCollection": {
+                      "edges": [
+                        {
+                          "cursor": "cursor-1",
+                          "node": {
+                            "uuidId": "$uuid",
+                            "id": "$encodedId",
+                            "name": "Test Group from Integration Test",
+                            "description": "Testing group creation with authentication",
+                            "createdBy": "test-user",
+                            "status": "ACTIVE",
+                            "createdAt": "2024-01-01T00:00:00Z",
+                            "updatedAt": "2024-01-01T00:00:00Z",
+                            "members": { "_viaduct_nodes": [] },
+                            "externalAccesses": { "_viaduct_nodes": [] }
+                          }
+                        }
+                      ],
+                      "pageInfo": {
+                        "hasNextPage": false,
+                        "hasPreviousPage": false,
+                        "startCursor": "cursor-1",
+                        "endCursor": "cursor-1"
+                      }
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+            .build()
+    }
+
+    companion object {
+        const val NAME = "group-lookup-response"
+        private const val ZERO_UUID = "00000000-0000-0000-0000-000000000000"
+        private val UUID_PATTERN = Regex(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-" +
+                "[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        )
+    }
+}

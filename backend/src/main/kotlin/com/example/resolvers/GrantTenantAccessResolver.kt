@@ -4,9 +4,9 @@ import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
+import com.example.db.tenantAssetPolicyRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.GrantTenantAccessPayload
-import viaduct.api.grts.TenantPermission
 
 @Resolver
 class GrantTenantAccessResolver(
@@ -30,17 +30,10 @@ class GrantTenantAccessResolver(
             val entity = viaAccessService.createTenantAssetPolicy(
                 ctx.authenticatedClient, tenantAssetId, groupId, permission
             )
-            tenantAssetPolicy = viaduct.api.grts.TenantAssetPolicy.Builder(ctx)
-                .id(ctx.globalIDFor(viaduct.api.grts.TenantAssetPolicy.Reflection, entity.id))
-                .tenantAssetId(entity.tenant_asset_id)
-                .groupId(entity.group_id)
-                .permission(TenantPermission.valueOf(entity.permission))
-                .createdAt(entity.created_at)
-                .build()
-            return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).tenantAssetPolicy(tenantAssetPolicy).build()
+            tenantAssetPolicy = ctx.tenantAssetPolicyRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).build()
         }
+        return GrantTenantAccessPayload.Builder(ctx).userErrors(errors).tenantAssetPolicy(tenantAssetPolicy).build()
     }
 }

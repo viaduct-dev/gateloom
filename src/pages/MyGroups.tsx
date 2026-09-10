@@ -1,6 +1,13 @@
 import { useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { executeGraphQL, MY_GROUPS, REMOVE_GROUP_MEMBER_VIAACCESS } from "@/lib/graphql";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  connectionNodes,
+  executeGraphQL,
+  GROUP_PAGE_SIZE,
+  MY_GROUPS,
+  REMOVE_GROUP_MEMBER_VIAACCESS,
+  type Connection,
+} from "@/lib/graphql";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 
 interface Group {
@@ -9,20 +16,29 @@ interface Group {
   description?: string;
 }
 
+interface MyGroupsPage {
+  myGroups: Connection<Group>;
+}
+
 export default function MyGroups() {
   const [confirmLeave, setConfirmLeave] = useState<Group | null>(null);
   const queryClient = useQueryClient();
   const { impersonation } = useImpersonation();
 
-  const { data, isLoading } = useQuery({
+  const groupsQuery = useInfiniteQuery({
     queryKey: ["myGroups", impersonation?.userId],
-    queryFn: () => executeGraphQL<{ myGroups: Group[] }>(MY_GROUPS),
+    queryFn: ({ pageParam }) => executeGraphQL<MyGroupsPage>(MY_GROUPS, {
+      first: GROUP_PAGE_SIZE,
+      after: pageParam,
+    }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) =>
+      lastPage.myGroups.pageInfo.hasNextPage
+        ? lastPage.myGroups.pageInfo.endCursor ?? undefined
+        : undefined,
   });
 
-  const { data: shellData } = useQuery<{ myPerson: { id: string } | null }>({
-    queryKey: ["groups"],
-    enabled: false,
-  });
+  const shellData = queryClient.getQueryData<{ myPerson: { id: string } | null }>(["appShell"]);
 
   const leaveGroup = useMutation({
     mutationFn: ({ groupId, personId }: { groupId: string; personId: string }) =>
@@ -34,7 +50,7 @@ export default function MyGroups() {
     },
   });
 
-  const groups = data?.myGroups ?? [];
+  const groups = groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.myGroups)) ?? [];
   const myPersonId = shellData?.myPerson?.id;
 
   return (
@@ -44,9 +60,9 @@ export default function MyGroups() {
         <p className="mt-2 text-slate-400">Groups you belong to. You can leave any group here.</p>
       </div>
 
-      {isLoading && <p className="text-sm text-slate-400">Loading…</p>}
+      {groupsQuery.isLoading && <p className="text-sm text-slate-400">Loading…</p>}
 
-      {!isLoading && groups.length === 0 && (
+      {!groupsQuery.isLoading && groups.length === 0 && (
         <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-500">
           You're not a member of any groups.
         </div>
@@ -73,6 +89,18 @@ export default function MyGroups() {
           </div>
         ))}
       </div>
+
+      {groupsQuery.hasNextPage && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => groupsQuery.fetchNextPage()}
+            disabled={groupsQuery.isFetchingNextPage}
+            className="rounded-xl border border-slate-700 px-4 py-2 text-sm text-slate-300 transition hover:bg-slate-900 disabled:opacity-50"
+          >
+            {groupsQuery.isFetchingNextPage ? "Loading more groups…" : "Load more groups"}
+          </button>
+        </div>
+      )}
 
       {confirmLeave && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">

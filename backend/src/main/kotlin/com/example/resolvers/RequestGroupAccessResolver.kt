@@ -5,6 +5,7 @@ import com.example.resolvers.resolverbases.MutationResolvers
 import com.example.services.AccessRequestService
 import com.example.services.TenantPermission
 import com.example.services.ViaAccessAuthorizationService
+import com.example.db.accessRequestRef
 import viaduct.api.resolver.Resolver
 import viaduct.api.grts.AccessRequestPayload
 
@@ -18,7 +19,7 @@ class RequestGroupAccessResolver(
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
             val input = ctx.arguments.input
-            val assetId = input.assetId
+            val assetId = input.assetId.internalID
             val groupId = input.groupId.internalID
 
             val externalGroup = ctx.authenticatedClient.getExternalGroupById(assetId)
@@ -45,18 +46,24 @@ class RequestGroupAccessResolver(
                 error("Invalid permission '${input.requestedPermission}' for group type ${externalGroup.group_type}. Valid: $available")
             }
 
-            accessRequest = accessRequestService.submit(
+            val entity = accessRequestService.submit(
                 client = ctx.authenticatedClient,
                 tenantName = externalGroup.tenant_name,
                 externalGroupId = assetId,
                 groupId = groupId,
                 requestedPermission = input.requestedPermission,
                 requestedBy = ctx.userId,
-            ).toGrt(ctx)
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
+            )
+            accessRequest = ctx.accessRequestRef(entity.id)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return AccessRequestPayload.Builder(ctx).userErrors(errors).build()
         }
+        return AccessRequestPayload.Builder(ctx).userErrors(errors).accessRequest(accessRequest).build()
     }
+}
+
+internal fun availablePermissionsFor(groupType: String): List<String> = when (groupType) {
+    "GITHUB_TEAM" -> listOf("MEMBER", "MAINTAINER")
+    "ASANA_PROJECT" -> listOf("COMMENTER", "EDITOR", "MANAGER")
+    else -> emptyList()
 }

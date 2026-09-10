@@ -1,170 +1,3 @@
-"""A GitHub team managed by ViaAccess."""
-type GitHubTeam implements Node @scope(to: ["github"]) {
-  id: ID!
-  name: String!
-  org: String!
-  slug: String!
-  memberships: [GitHubTeamMembership!]! @resolver
-  """Users with access to this team (via group memberships), with reconciliation status."""
-  providerUsers: [ProviderUserView!]! @resolver
-  createdAt: String!
-}
-
-"""A GitHub org managed by ViaAccess."""
-type GitHubOrg implements Node @scope(to: ["github"]) {
-  id: ID!
-  name: String!
-  org: String!
-  memberships: [GitHubOrgMembership!]! @resolver
-  createdAt: String!
-}
-
-"""Grants a ViaAccess group membership in a GitHub team."""
-type GitHubTeamMembership implements Node @scope(to: ["github"]) {
-  id: ID!
-  groupId: String!
-  externalGroupId: String!
-  permission: GitHubTeamPermission!
-  syncStatus: PolicySyncStatus!
-}
-
-"""Grants a ViaAccess group membership in a GitHub org."""
-type GitHubOrgMembership implements Node @scope(to: ["github"]) {
-  id: ID!
-  groupId: String!
-  externalGroupId: String!
-  permission: GitHubTeamPermission!
-  syncStatus: PolicySyncStatus!
-}
-
-enum GitHubTeamPermission @scope(to: ["github"]) {
-  MEMBER
-  MAINTAINER
-}
-
-"""
-A user found in the GitHub org, with an optional match to a ViaAccess user.
-"""
-type ProviderUser @scope(to: ["github"]) {
-  externalUserId: String!
-  externalUsername: String!
-  email: String
-  """Set if a ViaAccess user was found by email match."""
-  matchedUserId: String
-}
-
-type IdentityImportSummary @scope(to: ["github"]) {
-  imported: Int!
-  alreadyMapped: Int!
-  unmatched: Int!
-  unmatchedUsernames: [String!]!
-}
-
-"""A team in the GitHub org, as returned by the live GitHub API."""
-type OrgTeam @scope(to: ["github"]) {
-  id: String!
-  slug: String!
-  name: String!
-  description: String
-  membersCount: Int!
-}
-
-"""A GitHub org configured in the server env, with its live teams."""
-type AvailableGitHubOrg @scope(to: ["github"]) {
-  org: String!
-  teams: [OrgTeam!]!
-}
-
-"""Result of importing a GitHub team's members into a ViaAccess group."""
-type TeamImportSummary @scope(to: ["github"]) {
-  groupId: String!
-  imported: Int!
-  alreadyMember: Int!
-}
-
-input ImportGitHubTeamInput @scope(to: ["github"]) {
-  """GitHub team slug to import members from."""
-  teamSlug: String!
-  """ViaAccess group ID to add the members to."""
-  groupId: ID! @idOf(type: "Group")
-  """The registered GitHubTeam to link via a GitHubTeamMembership."""
-  externalGroupId: ID! @idOf(type: "GitHubTeam")
-}
-
-input DirectImportTeamInput @scope(to: ["github"]) {
-  """GitHub team slug."""
-  teamSlug: String!
-  """Human-readable name for the new ViaAccess group."""
-  groupName: String!
-  """Org the team belongs to."""
-  org: String!
-}
-
-input RegisterGitHubTeamInput @scope(to: ["github"]) {
-  slug: String!
-  name: String!
-}
-
-input RegisterGitHubOrgInput @scope(to: ["github"]) {
-  org: String!
-  name: String!
-}
-
-input CreateGitHubTeamMembershipInput @scope(to: ["github"]) {
-  externalGroupId: ID! @idOf(type: "GitHubTeam")
-  groupId: ID! @idOf(type: "Group")
-  permission: GitHubTeamPermission!
-}
-
-input DeleteGitHubTeamMembershipInput @scope(to: ["github"]) {
-  membershipId: ID! @idOf(type: "GitHubTeamMembership")
-}
-
-input CreateGitHubOrgMembershipInput @scope(to: ["github"]) {
-  externalGroupId: ID! @idOf(type: "GitHubOrg")
-  groupId: ID! @idOf(type: "Group")
-  permission: GitHubTeamPermission!
-}
-
-input DeleteGitHubOrgMembershipInput @scope(to: ["github"]) {
-  membershipId: ID! @idOf(type: "GitHubOrgMembership")
-}
-
-input SetExternalIdentityInput @scope(to: ["github"]) {
-  personId: String!
-  externalUserId: String!
-  externalUsername: String!
-}
-
-type RegisterGitHubTeamPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  gitHubTeam: GitHubTeam
-}
-type RegisterGitHubOrgPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  gitHubOrg: GitHubOrg
-}
-type CreateGitHubTeamMembershipPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  gitHubTeamMembership: GitHubTeamMembership
-}
-type CreateGitHubOrgMembershipPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  gitHubOrgMembership: GitHubOrgMembership
-}
-type ImportProviderIdentitiesPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  importSummary: IdentityImportSummary
-}
-type ImportGitHubTeamPayload implements MutationPayload @scope(to: ["github"]) {
-  userErrors: [UserError!]!
-  teamImportSummary: TeamImportSummary
-}
-type DirectImportTeamPayload implements MutationPayload @scope(to: ["github", "default"]) {
-  userErrors: [UserError!]!
-  group: Group
-}
-
 extend type Query @scope(to: ["github"]) {
   """List all registered GitHub teams."""
   githubTeams: [GitHubTeam!]! @resolver
@@ -210,7 +43,7 @@ extend type Mutation @scope(to: ["github"]) {
 
   """
   Import all GitHub org members and match to ViaAccess users by email.
-  Idempotent — safe to re-run. Sets verifiedAt on created mappings.
+  Idempotent - safe to re-run. Sets verifiedAt on created mappings.
   Requires TenantAsset(github) EDITOR or higher.
   """
   importProviderIdentities: ImportProviderIdentitiesPayload! @resolver
@@ -235,12 +68,12 @@ extend type Mutation @scope(to: ["github"]) {
   """
   Import all members of a GitHub team into a ViaAccess group.
   Creates Person records and GitHub identity mappings for any new members.
-  Idempotent — safe to re-run. Requires TenantAsset(github) EDITOR or higher.
+  Idempotent - safe to re-run. Requires TenantAsset(github) EDITOR or higher.
   """
   importGitHubTeam(input: ImportGitHubTeamInput!): ImportGitHubTeamPayload! @resolver
 
   """
-  Directly import a GitHub team as a ViaAccess group — no approval required.
+  Directly import a GitHub team as a ViaAccess group - no approval required.
   Registers the external group, creates the ViaAccess group, and links them.
   Requires TenantAsset(github) EDITOR or higher.
   """

@@ -34,10 +34,9 @@ class SignUpResolver(
                 .expiresIn(response.expiresIn)
                 .user(user)
                 .build()
-            return AuthSessionPayload.Builder(ctx).userErrors(errors).session(session).build()
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
-            return AuthSessionPayload.Builder(ctx).userErrors(errors).build()
         }
+        return AuthSessionPayload.Builder(ctx).userErrors(errors).session(session).build()
     }
 }

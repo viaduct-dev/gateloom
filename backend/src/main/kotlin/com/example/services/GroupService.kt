@@ -23,7 +23,7 @@ data class CheckboxGroupEntity(
 
 @Serializable
 data class GroupMemberEntity(
-    val id: String,
+    @SerialName("_uuid_id") val id: String,
     val group_id: String,
     val person_id: String,
     val joined_at: String
@@ -50,16 +50,14 @@ open class GroupService(
     internal val supabaseService: SupabaseService
 ) {
     /**
-     * Check if a user is a member of a specific group.
-     * This is called by the policy executor to enforce per-row access control.
-     * Uses an authenticated client from the request context to respect RLS policies.
+     * Database RLS combines membership, creator, admin, and request-review visibility.
+     * Cache that authoritative result for all Group checks in this request.
      */
-    open suspend fun isUserMemberOfGroup(userId: String, groupId: String, requestContext: RequestContext): Boolean {
-        val members = requestContext.authenticatedClient.getGroupMembers(groupId)
-        // userId here is an auth user ID; compare via the person's auth_user_id
-        val persons = requestContext.authenticatedClient.getPersonsByAuthUserId(listOf(userId))
-        val personIds = persons.map { it.id }.toSet()
-        return members.any { it.person_id in personIds }
+    open suspend fun visibleGroupIds(requestContext: RequestContext): Set<String> {
+        requestContext.cachedVisibleGroupIds?.let { return it }
+        return requestContext.authenticatedClient.getVisibleGroupIds().also {
+            requestContext.cachedVisibleGroupIds = it
+        }
     }
 
     /**
