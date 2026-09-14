@@ -814,22 +814,6 @@ class AuthenticatedSupabaseClient internal constructor(
         )
     }
 
-    suspend fun mergePersons(targetPersonId: String, sourcePersonId: String): Boolean {
-        // Re-parent all memberships from source to target
-        updateRecords(
-            "GroupMember", GROUP_MEMBER_FIELDS, com.example.services.GroupMemberEntity.serializer(),
-            PgGraphqlFilter.eq("personId", sourcePersonId), PgGraphqlObject.of("personId" to targetPersonId),
-        )
-        // Re-parent all external identities from source to target
-        updateRecords(
-            "ExternalIdentity", EXTERNAL_IDENTITY_FIELDS, com.example.services.ExternalIdentityEntity.serializer(),
-            PgGraphqlFilter.eq("personId", sourcePersonId), PgGraphqlObject.of("personId" to targetPersonId),
-        )
-        // Delete the now-empty source person
-        deleteByUuid("Person", sourcePersonId)
-        return true
-    }
-
     suspend fun updateGroupStatus(groupId: String, status: String): com.example.services.CheckboxGroupEntity {
         return updateGroupFields(groupId, PgGraphqlObject.of("status" to status))
     }

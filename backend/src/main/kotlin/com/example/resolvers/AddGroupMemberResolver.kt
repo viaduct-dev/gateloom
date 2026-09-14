@@ -3,6 +3,7 @@ package com.example.resolvers
 import com.example.buildUserError
 import com.example.resolvers.resolverbases.MutationResolvers
 import dev.viaduct.persistence.runtime.db.DbClient
+import dev.viaduct.persistence.runtime.db.toPgGraphqlInsert
 import viaduct.api.grts.AddGroupMemberPayload
 import viaduct.api.grts.GroupMember
 import viaduct.api.resolver.Resolver
@@ -19,7 +20,7 @@ class AddGroupMemberResolver(
             val input = ctx.arguments.input
             val groupId = input.groupId.internalID
 
-            val payload: AddGroupMemberPayload = dbClient.entity<GroupMember>().insert(ctx, input)
+            val payload: AddGroupMemberPayload = dbClient.entity<GroupMember>().insert(ctx, input.toPgGraphqlInsert())
 
             val affectedAssets = ctx.authenticatedClient.getExternalGroupsAffectedByGroup(groupId)
             for (asset in affectedAssets) {

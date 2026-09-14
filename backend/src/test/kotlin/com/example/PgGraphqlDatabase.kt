@@ -2,6 +2,7 @@ package com.example
 
 import dev.viaduct.persistence.runtime.db.PgGraphqlClient
 import dev.viaduct.persistence.runtime.db.PgGraphqlEntity
+import dev.viaduct.persistence.runtime.db.toPgGraphqlInsert
 import dev.viaduct.persistence.runtime.db.PgGraphqlMutationClient
 import dev.viaduct.persistence.runtime.db.UpstreamGraphqlException
 import io.ktor.client.HttpClient
@@ -92,7 +93,7 @@ internal class PgGraphqlDatabase(
         val credentials = credentials(HttpRequestBuilder().apply(block))
         val root = mutationClient.insert(
             PgGraphqlEntity(table.type),
-            input,
+            input.toPgGraphqlInsert(),
             "records { ${table.fields} }",
             credentials.headers,
         )

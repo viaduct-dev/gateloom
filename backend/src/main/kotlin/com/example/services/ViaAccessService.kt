@@ -56,12 +56,6 @@ open class ViaAccessService(
         email: String? = null,
     ): PersonEntity = client.upsertPerson(displayName = displayName, email = email)
 
-    open suspend fun mergePersons(
-        client: AuthenticatedSupabaseClient,
-        targetPersonId: String,
-        sourcePersonId: String
-    ): Boolean = client.mergePersons(targetPersonId, sourcePersonId)
-
     open suspend fun getPolicySummaryForGroup(client: AuthenticatedSupabaseClient, groupId: String): List<PolicySummaryRow> =
         client.getPolicySummaryForGroup(groupId)
 
