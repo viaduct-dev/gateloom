@@ -13,6 +13,8 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":libs:resolver-support"))
+
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).
     compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")

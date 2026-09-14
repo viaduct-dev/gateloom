@@ -16,7 +16,7 @@ pnpm-debug.log*
 lerna-debug.log*
 
 # Backend (Kotlin/Gradle)
-backend/build/
+backend/**/build/
 backend/.gradle/
 backend/bin/
 backend/out/
