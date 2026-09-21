@@ -77,7 +77,7 @@ jobs:
 
       - name: Run backend tests
         working-directory: backend
-        run: ./gradlew -x startSupabase test hibernateSchemaModelTest schemaGenerationIntegrationTest
+        run: ./gradlew -x startSupabase test productionSchemaUpgradeIntegrationTest hibernateSchemaModelTest schemaGenerationIntegrationTest
 
       - name: Install Chromium for Playwright
         working-directory: backend
