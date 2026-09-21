@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -169,5 +170,33 @@ class MigratedPageIntegrationTest : FunSpec({
         client.getDiscordServerRoleGroupsByServer(serverId).map { it.second.role_name } shouldContain "Test role"
         val created = client.createDiscordServerRoleGroup(serverId, "role-2", "Second role")
         client.getDiscordServerRoleGroupById(created.first.id)?.role_name shouldBe "Second role"
+    }
+
+    test("a page can hydrate more members than pg_graphql returns in one batch") {
+        if (!enabled) return@test
+        val names = (1..6).map { "Batch member $it" }
+        connection().use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("""
+                    INSERT INTO public.persons (_uuid_id, display_name, email)
+                    SELECT gen_random_uuid(), 'Batch member ' || i, 'batch-' || i || '@example.com'
+                    FROM generate_series(1, 6) AS i;
+                    INSERT INTO public.groups (_uuid_id, name, created_by)
+                    SELECT gen_random_uuid(), 'Batch group ' || i, '$adminId'::uuid
+                    FROM generate_series(1, 6) AS i;
+                    INSERT INTO public.group_members (group_id, person_id)
+                    SELECT g._uuid_id, p._uuid_id FROM public.groups g CROSS JOIN public.persons p
+                    WHERE g.name LIKE 'Batch group %' AND p.display_name LIKE 'Batch member %';
+                """.trimIndent())
+            }
+        }
+        val data = page("GET_GROUPS_WITH_SUMMARY")
+        val groups = data["groups"]["edges"].map { it["node"] }
+            .filter { it["name"].asText().startsWith("Batch group ") }
+        groups.size shouldBe 6
+        groups.forEach { group ->
+            group["members"]["edges"].map { it["node"]["person"]["displayName"].asText() }
+                .shouldContainAll(names)
+        }
     }
 })

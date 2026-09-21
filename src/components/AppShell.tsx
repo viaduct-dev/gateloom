@@ -53,7 +53,7 @@ export default function AppShell() {
       lastPage.groups.pageInfo.hasNextPage
         ? lastPage.groups.pageInfo.endCursor ?? undefined
         : undefined,
-    enabled: !!session,
+    enabled: false,
   });
   const externalGroupsPages = externalGroupsData?.pages ?? [];
   const membershipById = new Map<string, { syncStatus: string }>();

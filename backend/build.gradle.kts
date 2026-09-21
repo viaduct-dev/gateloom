@@ -171,7 +171,6 @@ tasks.withType<Test> {
         dependsOn(startSupabase)
     }
     exclude("**/examples/**")
-    // e2e.tests.enabled not set — E2E tests will skip themselves
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
     environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
@@ -179,6 +178,7 @@ tasks.withType<Test> {
 
 tasks.named<Test>("test") {
     exclude(
+        "**/e2e/**",
         "**/HibernateSchemaModelTest.class",
         "**/SchemaGenerationIntegrationTest.class",
         "**/ProductionSchemaUpgradeIntegrationTest.class",
@@ -186,7 +186,6 @@ tasks.named<Test>("test") {
     )
 }
 
-// ── Isolated test Supabase (spun up/down around E2E tests) ───────────────────
 // ── E2E tests — shared Supabase, per-test data isolation ─────────────────────
 // Podman's gvproxy on Apple Silicon doesn't support multiple simultaneous Supabase
 // instances (host port forwarding can't be customized per-container). E2E tests use
@@ -199,8 +198,9 @@ val e2eTest by tasks.registering(Test::class) {
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
     systemProperty("e2e.tests.enabled", "true")
-    // Only include the E2E test class — Kotest uses class name for JUnit discovery
-    include("**/OnboardingFlowE2ETest.class", "**/e2e/*")
+    include("**/e2e/*")
+    // The running app and database can change without changing test class files.
+    outputs.upToDateWhen { false }
     dependsOn(startSupabase, "testClasses")
 
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
@@ -353,5 +353,7 @@ tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
     useJUnitPlatform()
     include("**/ProductionSchemaUpgradeIntegrationTest.class", "**/MigratedPageIntegrationTest.class")
     systemProperty("production.schema.upgrade.test.enabled", "true")
+    inputs.file("../src/lib/graphql.ts")
+    inputs.dir("../schema/migrations/core")
     dependsOn("testClasses")
 }

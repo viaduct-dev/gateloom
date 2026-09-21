@@ -449,10 +449,6 @@ export const GET_GROUPS_WITH_SUMMARY = `
       }
       pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
-    githubTeams { id }
-    githubOrgs { id }
-    discordServers { id }
-    googleWorkspaces { id }
   }
 `;
 
@@ -465,6 +461,15 @@ export const GET_DASHBOARD_SUMMARY = `
       syncHealth
       failedSyncCount
     }
+  }
+`;
+
+export const GET_CONNECTED_PROVIDERS = `
+  query GetConnectedProviders {
+    githubTeams { id }
+    githubOrgs { id }
+    discordServers { id }
+    googleWorkspaces { id }
   }
 `;
 

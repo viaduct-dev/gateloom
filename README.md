@@ -68,6 +68,25 @@ and External Groups queries through Gateloom and real pg_graphql. The page tests
 use the local Supabase administrator to provision permissions; override
 `MIGRATION_UPGRADE_DATABASE_ADMIN_USER` if needed. They never use production.
 
+### Browser tests
+
+Start the app and local Supabase with `mise run dev`. In another terminal, from
+`backend/`, install Chromium once and run the browser tests:
+
+```bash
+./gradlew installPlaywrightBrowsers
+SUPABASE_PUBLIC_URL=http://127.0.0.1:54321 \
+  E2E_APP_URL=http://localhost:5173 \
+  E2E_API_URL=http://localhost:10000/graphql \
+  ./gradlew e2eTest -x startSupabase
+```
+
+Use the same Supabase URL and credentials as the running app. The tests use real
+HTTP requests, sign in through the browser, and verify Groups, External Groups,
+group creation, and non-admin access after onboarding approval. They create unique
+test data in local Supabase and clean it up afterward; they do not reset the database.
+CI runs these checks against a fresh local Supabase instance.
+
 ### Local browser access from WSL
 
 Normally, open the frontend at http://localhost:5173. If Windows cannot forward

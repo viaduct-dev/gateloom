@@ -234,7 +234,7 @@ description = "Print the current DOCKER_HOST value"
 run = "bash .mise/scripts/get-podman-socket.sh"
 
 [tasks.e2e-test]
-description = "Run E2E tests (starts/stops isolated Supabase automatically)"
+description = "Run browser tests against the running local app and Supabase"
 dir = "backend"
 run = "./gradlew e2eTest"
 

@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import Dashboard from "@/pages/Dashboard";
 import * as graphql from "@/lib/graphql";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { renderWithProviders } from "./helpers";
 
 vi.mock("@/lib/graphql", async (importOriginal) => ({
@@ -10,6 +11,8 @@ vi.mock("@/lib/graphql", async (importOriginal) => ({
 }));
 
 const mockExecuteGraphQL = vi.mocked(graphql.executeGraphQL);
+
+vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: vi.fn() }));
 
 const GROUPS = [
   {
@@ -41,6 +44,11 @@ function groupConnection<T>(nodes: T[]) {
 }
 
 beforeEach(() => {
+  vi.mocked(useImpersonation).mockReturnValue({
+    impersonation: null, isAdmin: true,
+    startImpersonation: vi.fn(), stopImpersonation: vi.fn(),
+  });
+  mockExecuteGraphQL.mockReset();
   mockExecuteGraphQL.mockImplementation((query: string) => {
     if (query.includes("GetDashboardSummary")) {
       return Promise.resolve({
@@ -56,6 +64,10 @@ beforeEach(() => {
     if (query.includes("GetGroupsWithSummary")) {
       return Promise.resolve({
         groups: groupConnection(GROUPS),
+      });
+    }
+    if (query.includes("GetConnectedProviders")) {
+      return Promise.resolve({
         githubTeams: [{ id: "gh-1" }],
         githubOrgs: [],
         discordServers: [],
@@ -67,6 +79,17 @@ beforeEach(() => {
 });
 
 describe("Dashboard", () => {
+  it("loads non-admin metrics without requesting admin-only provider fields", async () => {
+    vi.mocked(useImpersonation).mockReturnValue({
+      impersonation: null, isAdmin: false,
+      startImpersonation: vi.fn(), stopImpersonation: vi.fn(),
+    });
+    renderWithProviders(<Dashboard />);
+    await screen.findByText("Engineering");
+    expect(screen.getByText("Configured providers")).toBeInTheDocument();
+    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).not.toContain(graphql.GET_CONNECTED_PROVIDERS);
+  });
+
   it("renders metric cards with data from API", async () => {
     renderWithProviders(<Dashboard />);
 
@@ -115,6 +138,10 @@ describe("Dashboard", () => {
       if (query.includes("GetGroupsWithSummary")) {
         return Promise.resolve({
           groups: groupConnection([]),
+        });
+      }
+      if (query.includes("GetConnectedProviders")) {
+        return Promise.resolve({
           githubTeams: [],
           githubOrgs: [],
           discordServers: [],

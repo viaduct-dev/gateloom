@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import Groups from "@/pages/Groups";
 import * as graphql from "@/lib/graphql";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { renderWithProviders } from "./helpers";
 
 vi.mock("@/lib/graphql", async (importOriginal) => ({
@@ -11,12 +12,12 @@ vi.mock("@/lib/graphql", async (importOriginal) => ({
 }));
 
 vi.mock("@/contexts/ImpersonationContext", () => ({
-  useImpersonation: () => ({
+  useImpersonation: vi.fn(() => ({
     impersonation: null,
     isAdmin: true,
     startImpersonation: vi.fn(),
     stopImpersonation: vi.fn(),
-  }),
+  })),
 }));
 
 const mockExecuteGraphQL = vi.mocked(graphql.executeGraphQL);
@@ -107,11 +108,29 @@ function setupMocks(groups = GROUPS) {
 }
 
 beforeEach(() => {
+  vi.mocked(useImpersonation).mockReturnValue({
+    impersonation: null,
+    isAdmin: true,
+    startImpersonation: vi.fn(),
+    stopImpersonation: vi.fn(),
+  });
   mockExecuteGraphQL.mockReset();
   setupMocks();
 });
 
 describe("Groups page", () => {
+  it("does not request the admin-only person directory for non-admin users", async () => {
+    vi.mocked(useImpersonation).mockReturnValue({
+      impersonation: null,
+      isAdmin: false,
+      startImpersonation: vi.fn(),
+      stopImpersonation: vi.fn(),
+    });
+    renderWithProviders(<Groups />);
+    await screen.findByText("Engineering");
+    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).not.toContain(graphql.GET_PERSONS);
+  });
+
   it("renders group cards", async () => {
     renderWithProviders(<Groups />);
     await waitFor(() => expect(screen.getByText("Engineering")).toBeInTheDocument());
