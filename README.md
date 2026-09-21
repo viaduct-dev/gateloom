@@ -46,6 +46,28 @@ Services:
 - GraphiQL: http://localhost:10000/graphiql
 - Supabase Studio: http://127.0.0.1:54323
 
+### Persistence dependency and database checks
+
+`backend/gradle.properties` pins `pgPersistenceVersion` for both the pg-persistence
+Gradle plugin and runtime. The artifacts must be published to Maven Central's
+snapshot repository before building on another machine or deploying to Render.
+The build does not use a local Maven repository or a sibling checkout.
+
+The plugin adds selective Node resolver annotations for persisted types.
+External provider types are excluded in `backend/src/main/viaduct/persistence.yaml`.
+
+With local Supabase running, run these checks from `backend/`:
+
+```bash
+./gradlew test -x startSupabase
+./gradlew productionSchemaUpgradeIntegrationTest hibernateSchemaModelTest schemaGenerationIntegrationTest -x startSupabase
+```
+
+The migration tests create disposable databases and execute the frontend's Groups
+and External Groups queries through Gateloom and real pg_graphql. The page tests
+use the local Supabase administrator to provision permissions; override
+`MIGRATION_UPGRADE_DATABASE_ADMIN_USER` if needed. They never use production.
+
 ### Local browser access from WSL
 
 Normally, open the frontend at http://localhost:5173. If Windows cannot forward

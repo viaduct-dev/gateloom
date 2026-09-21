@@ -11,7 +11,7 @@ class GoogleWorkspaceMembershipsResolver(
     private val platform: GooglePlatform,
 ) : GoogleWorkspaceResolvers.Memberships() {
     override suspend fun resolve(ctx: Context): List<GoogleWorkspaceMembership> {
-        val externalGroupId = ctx.getObjectValue().getId().internalID
+        val externalGroupId = ctx.getObjectValue().getId()!!.internalID
         return platform.listMemberships(ctx.authenticatedClient, ctx, externalGroupId)
     }
 }

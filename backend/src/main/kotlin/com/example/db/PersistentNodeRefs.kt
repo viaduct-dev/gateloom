@@ -15,34 +15,34 @@ import viaduct.api.grts.TenantAsset
 import viaduct.api.grts.TenantAssetPolicy
 
 fun ResolverExecutionContext<Query>.accessRequestRef(id: String): AccessRequest =
-    nodeRef(globalIDFor(AccessRequest.Reflection, id))
+    ref(globalIDFor(AccessRequest.Reflection, id))
 
 fun ResolverExecutionContext<Query>.externalIdentityRef(id: String): ExternalIdentity =
-    nodeRef(globalIDFor(ExternalIdentity.Reflection, id))
+    ref(globalIDFor(ExternalIdentity.Reflection, id))
 
 fun ResolverExecutionContext<Query>.externalGroupAccessRef(id: String): ExternalGroupAccess =
-    nodeRef(globalIDFor(ExternalGroupAccess.Reflection, id))
+    ref(globalIDFor(ExternalGroupAccess.Reflection, id))
 
 fun ResolverExecutionContext<Query>.groupRef(id: String): Group =
-    nodeRef(globalIDFor(Group.Reflection, id))
+    ref(globalIDFor(Group.Reflection, id))
 
 fun ResolverExecutionContext<Query>.groupMemberRef(id: String): GroupMember =
-    nodeRef(globalIDFor(GroupMember.Reflection, id))
+    ref(globalIDFor(GroupMember.Reflection, id))
 
 fun ResolverExecutionContext<Query>.importRequestRef(id: String): ImportRequest =
-    nodeRef(globalIDFor(ImportRequest.Reflection, id))
+    ref(globalIDFor(ImportRequest.Reflection, id))
 
 fun ResolverExecutionContext<Query>.onboardingRequestRef(id: String): OnboardingRequest =
-    nodeRef(globalIDFor(OnboardingRequest.Reflection, id))
+    ref(globalIDFor(OnboardingRequest.Reflection, id))
 
 fun ResolverExecutionContext<Query>.personRef(id: String): Person =
-    nodeRef(globalIDFor(Person.Reflection, id))
+    ref(globalIDFor(Person.Reflection, id))
 
 fun ResolverExecutionContext<Query>.syncJobRef(id: String): SyncJob =
-    nodeRef(globalIDFor(SyncJob.Reflection, id))
+    ref(globalIDFor(SyncJob.Reflection, id))
 
 fun ResolverExecutionContext<Query>.tenantAssetRef(id: String): TenantAsset =
-    nodeRef(globalIDFor(TenantAsset.Reflection, id))
+    ref(globalIDFor(TenantAsset.Reflection, id))
 
 fun ResolverExecutionContext<Query>.tenantAssetPolicyRef(id: String): TenantAssetPolicy =
-    nodeRef(globalIDFor(TenantAssetPolicy.Reflection, id))
+    ref(globalIDFor(TenantAssetPolicy.Reflection, id))

@@ -1,25 +1,16 @@
 pluginManagement {
     val viaductVersion: String by settings
-    val remoteRepositoriesOnly =
-        System.getenv("REMOTE_REPOSITORIES_ONLY").toBoolean()
-    val persistenceRepository =
-        file("../.local/viaduct-persistence-repository")
+    val pgPersistenceVersion: String by settings
 
     repositories {
-        if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
-            maven(persistenceRepository)
-        }
-        if (!remoteRepositoriesOnly) {
-            mavenLocal()
-        }
-        if (viaductVersion.endsWith("-SNAPSHOT")) {
+        if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
-        maven("https://viaduct-dev.github.io/viaduct-pg-persistence/")
         gradlePluginPortal()
     }
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
+        id("dev.viaduct.pg-persistence") version pgPersistenceVersion
     }
 }
 
@@ -28,23 +19,13 @@ plugins {
 }
 
 val viaductVersion: String by settings
+val pgPersistenceVersion: String by settings
 
 dependencyResolutionManagement {
-    val remoteRepositoriesOnly =
-        System.getenv("REMOTE_REPOSITORIES_ONLY").toBoolean()
-    val persistenceRepository =
-        file("../.local/viaduct-persistence-repository")
     repositories {
-        if (!remoteRepositoriesOnly && persistenceRepository.exists()) {
-            maven(persistenceRepository)
-        }
-        if (!remoteRepositoriesOnly) {
-            mavenLocal()
-        }
-        if (viaductVersion.endsWith("-SNAPSHOT")) {
+        if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
-        maven("https://viaduct-dev.github.io/viaduct-pg-persistence/")
         mavenCentral()
     }
     versionCatalogs {

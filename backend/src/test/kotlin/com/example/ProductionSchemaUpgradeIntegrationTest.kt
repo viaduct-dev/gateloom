@@ -17,7 +17,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
     val productionVersion = "20260730000000"
     val firstUpgradeVersion = "20260807000000"
-    val finalUpgradeVersion = "20260901000000"
+    val finalUpgradeVersion = "20260921000000"
     val databaseUser = System.getenv("MIGRATION_UPGRADE_DATABASE_USER") ?: "postgres"
     val databasePassword = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
     val adminJdbcUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
@@ -149,9 +149,9 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         // The four db/node migrations, Flyway-history security, access-request
         // group visibility, legacy creator repair, schema-backed integrity/RLS
         // hardening, the parent UPDATE RLS policy, group ownership actions, and the
-        // discord_server_role_groups external_group_id split apply after the
-        // production baseline.
-        upgradeResult.migrationsExecuted shouldBe 11
+        // discord_server_role_groups external_group_id split, GraphQL user
+        // queries, and restoration of group relationship names apply after the baseline.
+        upgradeResult.migrationsExecuted shouldBe 13
         upgradeResult.targetSchemaVersion shouldBe finalUpgradeVersion
 
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
@@ -473,7 +473,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     }
 })
 
-private data class ProductionSeed(
+internal data class ProductionSeed(
     val userId: UUID,
     val personId: UUID,
     val groupId: UUID,
@@ -489,7 +489,7 @@ private data class ProductionSeed(
     val onboardingId: UUID,
 )
 
-private fun Connection.bootstrapSupabaseContract() {
+internal fun Connection.bootstrapSupabaseContract() {
     createStatement().use { statement ->
         statement.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
         statement.execute("CREATE SCHEMA auth")
@@ -541,7 +541,7 @@ private fun Connection.bootstrapSupabaseContract() {
     }
 }
 
-private fun Connection.seedProductionData(): ProductionSeed {
+internal fun Connection.seedProductionData(): ProductionSeed {
     val adminId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     val userId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     val groupId = UUID.fromString("10000000-0000-0000-0000-000000000001")
@@ -779,7 +779,7 @@ private fun Connection.localModelForeignKeys(): Set<String> {
     }
 }
 
-private fun String.withDatabase(databaseName: String): String {
+internal fun String.withDatabase(databaseName: String): String {
     val queryIndex = indexOf('?')
     val base = if (queryIndex >= 0) substring(0, queryIndex) else this
     val query = if (queryIndex >= 0) substring(queryIndex) else ""

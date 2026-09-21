@@ -7,10 +7,12 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
     alias(libs.plugins.viaduct.module)
-    id("dev.viaduct.pg-persistence") version "0.1.0-SNAPSHOT"
+    id("dev.viaduct.pg-persistence")
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
+
+val pgPersistenceVersion: String by project
 
 dependencies {
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
@@ -81,6 +83,7 @@ dependencies {
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
+    testImplementation("io.ktor:ktor-client-mock:3.2.0")
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -91,12 +94,11 @@ dependencies {
     testImplementation(libs.hibernate.core)
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
-    implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
-    testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+    implementation("dev.viaduct.persistence:runtime:$pgPersistenceVersion")
+    testImplementation("dev.viaduct.persistence:plugin:$pgPersistenceVersion")
 }
 
 viaductPgPersistence {
-    packageName.set("com.example.schema.model")
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
@@ -180,6 +182,7 @@ tasks.named<Test>("test") {
         "**/HibernateSchemaModelTest.class",
         "**/SchemaGenerationIntegrationTest.class",
         "**/ProductionSchemaUpgradeIntegrationTest.class",
+        "**/MigratedPageIntegrationTest.class",
     )
 }
 
@@ -262,13 +265,9 @@ val generateSchemaGenerationTestModel =
         dependsOn("assembleViaductCentralSchema")
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
-        packageName.set("com.example.schema.fixture")
         persistenceConfigFile.from(fixturePersistenceConfigFile)
     }
 
-sourceSets["test"].kotlin.srcDir(
-    layout.buildDirectory.dir("generated/schema-generation-test-model/kotlin")
-)
 sourceSets["test"].resources.srcDir(
     layout.buildDirectory.dir("generated/schema-generation-test-model/resources")
 )
@@ -291,11 +290,10 @@ val buildSchemaGenerationTestEffectiveModel =
                 task.persistenceConfigFile.from(fixturePersistenceConfigFile)
                 task.mappingFile.set(
             layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+                "generated/schema-generation-test-model/resources/META-INF/viaduct-persistence.hbm.xml"
             )
                 )
                 task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-                task.packageName.set("com.example.schema.fixture")
                 task.outputDirectory.set(
             layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
                 )
@@ -311,11 +309,10 @@ val buildCustomizedSchemaGenerationTestEffectiveModel =
             task.persistenceConfigFile.from(fixturePersistenceConfigFile)
             task.mappingFile.set(
             layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+                "generated/schema-generation-test-model/resources/META-INF/viaduct-persistence.hbm.xml"
             )
             )
             task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-            task.packageName.set("com.example.schema.fixture")
             task.physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
             task.metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
             task.outputDirectory.set(
@@ -354,7 +351,7 @@ tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    include("**/ProductionSchemaUpgradeIntegrationTest.class")
+    include("**/ProductionSchemaUpgradeIntegrationTest.class", "**/MigratedPageIntegrationTest.class")
     systemProperty("production.schema.upgrade.test.enabled", "true")
     dependsOn("testClasses")
 }

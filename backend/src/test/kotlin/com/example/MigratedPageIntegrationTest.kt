@@ -1,0 +1,173 @@
+package com.example
+
+import com.example.config.DelegatingTenantCodeInjector
+import com.example.config.KoinTenantCodeInjector
+import com.example.config.RequestContext
+import com.example.config.appModule
+import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.shouldBe
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.headersOf
+import io.ktor.http.content.TextContent
+import java.io.File
+import java.sql.DriverManager
+import java.util.UUID
+import org.flywaydb.core.Flyway
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
+import viaduct.service.SchemaScopeInfo
+import viaduct.service.ViaductBuilder
+import viaduct.service.api.ExecutionInput
+import viaduct.service.api.SchemaId
+import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
+
+/**
+ * Executes the actual frontend queries through Gateloom's resolvers and pg-persistence
+ * against real pg_graphql, after upgrading a populated historical database.
+ * Only HTTP is replaced: every response is produced by PostgreSQL, never a canned fixture.
+ */
+class MigratedPageIntegrationTest : FunSpec({
+    val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
+    val adminUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
+        ?: "jdbc:postgresql://127.0.0.1:54322/postgres"
+    // Provisioning Supabase's extension permissions requires its local administrator.
+    val user = System.getenv("MIGRATION_UPGRADE_DATABASE_ADMIN_USER") ?: "supabase_admin"
+    val password = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
+    val database = "gateloom_pages_" + UUID.randomUUID().toString().replace("-", "")
+    val jdbcUrl = adminUrl.withDatabase(database)
+    val migrations = File("../schema/migrations/core").absolutePath
+    val mapper = jacksonObjectMapper()
+    val adminId = "00000000-0000-0000-0000-000000000001"
+    val serverId = "b0000000-0000-0000-0000-000000000001"
+    val roleId = "b0000000-0000-0000-0000-000000000002"
+    val claims = """{"sub":"$adminId","role":"authenticated","app_metadata":{"is_admin":true}}"""
+
+    fun connection() = DriverManager.getConnection(jdbcUrl, user, password)
+    fun flyway() = Flyway.configure().dataSource(jdbcUrl, user, password)
+        .locations("filesystem:$migrations")
+
+    val http = HttpClient(MockEngine { request ->
+        check(request.url.encodedPath == "/graphql/v1") { "Unexpected non-GraphQL request: ${request.url}" }
+        val body = mapper.readTree((request.body as TextContent).text)
+        val response = connection().use { connection ->
+            connection.autoCommit = false
+            connection.createStatement().use { it.execute("SET LOCAL ROLE authenticated") }
+            connection.prepareStatement("SELECT set_config('request.jwt.claims', ?, true)").use {
+                it.setString(1, claims)
+                it.execute()
+            }
+            val result = connection.prepareStatement(
+                """SELECT graphql.resolve(query := ?, variables := ?::jsonb, "operationName" := ?)::text""",
+            ).use {
+                it.setString(1, body["query"].asText())
+                it.setString(2, body["variables"]?.toString() ?: "{}")
+                it.setString(3, body["operationName"]?.takeUnless(JsonNode::isNull)?.asText())
+                it.executeQuery().use { rows -> check(rows.next()); rows.getString(1) }
+            }
+            connection.commit()
+            result
+        }
+        respond(response, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+    })
+    val injector = DelegatingTenantCodeInjector()
+    val container = koinApplication {
+        modules(appModule("http://database.test", "local-key"), module { single<HttpClient> { http } })
+    }
+    injector.delegate = KoinTenantCodeInjector(container.koin)
+    val scopes = setOf("default", "github", "asana", "discord", "google", "admin", "public")
+    val viaduct by lazy {
+        ViaductBuilder()
+            .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(injector))
+            .withScopedSchemas(listOf(SchemaScopeInfo.Scoped("admin", scopes)))
+            .build()
+    }
+    val client = AuthenticatedSupabaseClient(http, "local-token", "http://database.test", "local-key")
+
+    suspend fun page(constant: String, variables: Map<String, Any?> = mapOf("first" to 50, "nestedFirst" to 10)): JsonNode {
+        val query = File("../src/lib/graphql.ts").readText()
+            .substringAfter("export const $constant = `")
+            .substringBefore("`;")
+        check(query.trimStart().startsWith("query ")) { "Missing frontend query $constant" }
+        val result = viaduct.execute(
+            ExecutionInput.create(
+                operationText = query,
+                variables = variables,
+                requestContext = RequestContext(GraphQLRequestContext(adminId, "local-token", true), client),
+            ),
+            SchemaId.Scoped("admin", scopes),
+        )
+        val response = mapper.valueToTree<JsonNode>(result.toSpecification())
+        response["errors"]?.toString() shouldBe null
+        return response["data"]
+    }
+
+    beforeSpec {
+        if (!enabled) return@beforeSpec
+        require(adminUrl.startsWith("jdbc:postgresql://127.0.0.1:") ||
+            adminUrl.startsWith("jdbc:postgresql://localhost:")) { "Only local databases are allowed" }
+        DriverManager.getConnection(adminUrl, user, password).use {
+            it.createStatement().use { it.execute("""CREATE DATABASE "$database" """) }
+        }
+        connection().use {
+            it.bootstrapSupabaseContract()
+            it.createStatement().use {
+                it.execute("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO authenticated")
+            }
+        }
+        flyway().target("20260730000000").load().migrate()
+        connection().use { it.seedProductionData() }
+        flyway().load().migrate()
+        connection().use { connection ->
+            connection.createStatement().use {
+                it.execute("""
+                    -- Supabase normally provides these grants when provisioning a database.
+                    GRANT USAGE ON SCHEMA graphql, auth TO authenticated;
+                    INSERT INTO public.external_groups (_uuid_id, group_type, tenant_name, external_id, name)
+                    VALUES ('$serverId', 'DISCORD_ORG', 'discord', 'guild-1', 'Test server'),
+                           ('$roleId', 'DISCORD_SERVER_ROLE', 'discord', 'role-1', 'Test role');
+                    INSERT INTO public.discord_org_groups (id, guild_id, guild_name) VALUES ('$serverId', 'guild-1', 'Test server');
+                    INSERT INTO public.discord_server_role_groups (external_group_id, server_id, role_id, role_name)
+                    VALUES ('$roleId', '$serverId', 'role-1', 'Test role');
+                """.trimIndent())
+            }
+        }
+    }
+
+    afterSpec {
+        http.close()
+        container.close()
+        if (enabled) DriverManager.getConnection(adminUrl, user, password).use {
+            it.createStatement().use { it.execute("""DROP DATABASE IF EXISTS "$database" WITH (FORCE)""") }
+        }
+    }
+
+    test("external groups page includes registered Discord roles") {
+        if (!enabled) return@test
+        val data = page("GET_EXTERNAL_GROUPS_PAGE")
+        data["discordServerRoles"].map { it["name"].asText() } shouldContain "Test role"
+        data["groups"]["edges"].map { it["node"]["name"].asText() } shouldContain "Production group"
+    }
+
+    test("groups page includes members and external access grants") {
+        if (!enabled) return@test
+        val data = page("GET_GROUPS_WITH_SUMMARY")
+        val group = data["groups"]["edges"].map { it["node"] }
+            .single { it["name"].asText() == "Production group" }
+        group["members"]["edges"].map { it["node"]["person"]["displayName"].asText() } shouldContain "Production member"
+        group["externalAccesses"]["edges"].map { it["node"]["externalGroup"]["name"].asText() } shouldContain "Production team"
+    }
+
+    test("Discord role lookup and creation use the migrated entity name") {
+        if (!enabled) return@test
+        client.getDiscordServerRoleGroupById(roleId)?.role_name shouldBe "Test role"
+        client.getDiscordServerRoleGroupsByServer(serverId).map { it.second.role_name } shouldContain "Test role"
+        val created = client.createDiscordServerRoleGroup(serverId, "role-2", "Second role")
+        client.getDiscordServerRoleGroupById(created.first.id)?.role_name shouldBe "Second role"
+    }
+})

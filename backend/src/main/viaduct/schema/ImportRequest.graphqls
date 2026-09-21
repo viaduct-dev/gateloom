@@ -3,7 +3,7 @@ A request to import a GitHub team as a ViaAccess group.
 Submitted by an EDITOR; approved or rejected by another EDITOR.
 Approval executes RegisterGitHubTeam + CreateGroup + ImportGitHubTeam.
 """
-type ImportRequest implements Node @scope(to: ["default"]) @db @resolver(isSelective: true) {
+type ImportRequest implements Node @scope(to: ["default"]) @db {
   id: ID!
   tenantName: String!
   teamSlug: String!

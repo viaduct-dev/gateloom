@@ -10,7 +10,7 @@ class AsanaProjectProviderUsersResolver(
     private val viaAccessService: ViaAccessService,
 ) : AsanaProjectResolvers.ProviderUsers() {
     override suspend fun resolve(ctx: Context): List<ProviderUserView> {
-        val externalGroupId = ctx.getObjectValue().getId().internalID
+        val externalGroupId = ctx.getObjectValue().getId()!!.internalID
         val memberships = viaAccessService.getAsanaProjectMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
         val groupIds = memberships.map { it.group_id }.distinct()
         return buildProviderUserViews(ctx, ctx.authenticatedClient, viaAccessService, groupIds, "asana")
