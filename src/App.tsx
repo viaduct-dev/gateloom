@@ -30,21 +30,27 @@ const App = () => {
   const [isInitializing, setIsInitializing] = useState(!supabaseConfigured);
   const [initError, setInitError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(supabaseConfigured);
+  const [initAttempt, setInitAttempt] = useState(0);
 
   useEffect(() => {
     if (supabaseConfigured) return;
 
+    let active = true;
+    setIsInitializing(true);
+    setInitError(null);
     initSupabase()
       .then(() => {
-        setIsReady(true);
-        setIsInitializing(false);
+        if (active) setIsReady(true);
       })
       .catch((error) => {
         console.error("[App] Failed to initialize Supabase:", error);
-        setInitError(error.message);
-        setIsInitializing(false);
+        if (active) setInitError(error.message);
+      })
+      .finally(() => {
+        if (active) setIsInitializing(false);
       });
-  }, []);
+    return () => { active = false; };
+  }, [initAttempt]);
 
   if (isInitializing) {
     return (
@@ -65,7 +71,7 @@ const App = () => {
           <Sonner />
           <BrowserRouter future={routerFuture}>
             <Routes>
-              <Route path="*" element={<Setup error={initError} />} />
+              <Route path="*" element={<Setup error={initError} onRetry={() => setInitAttempt((attempt) => attempt + 1)} />} />
             </Routes>
           </BrowserRouter>
         </TooltipProvider>

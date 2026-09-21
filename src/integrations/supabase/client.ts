@@ -96,7 +96,10 @@ export async function initSupabase(): Promise<SupabaseClient<Database>> {
         'Failed to initialize Supabase. Make sure the backend is running and configured.'
       );
     }
-  })();
+  })().finally(() => {
+    // Share only in-flight requests; a failed attempt must not prevent retries.
+    initPromise = null;
+  });
 
   return initPromise;
 }
