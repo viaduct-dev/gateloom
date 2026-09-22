@@ -53,8 +53,13 @@ Gradle plugin and runtime. The artifacts must be published to Maven Central's
 snapshot repository before building on another machine or deploying to Render.
 The build does not use a local Maven repository or a sibling checkout.
 
-The plugin adds selective Node resolver annotations for persisted types.
-External provider types are excluded in `backend/src/main/viaduct/persistence.yaml`.
+Gateloom's database node resolvers use the requested selections, so their schema declarations
+explicitly include `@resolver(isSelective: true)`; `Group` also sets `isBatching: true`.
+This is an application choice, not a pg-persistence requirement. Fixed-selection resolvers can
+remain nonselective. Database node resolvers are implemented in
+`backend/src/main/kotlin/com/example/resolvers/PersistentNodeResolvers.kt`.
+External provider types remain excluded from persistence in
+`backend/src/main/viaduct/persistence.yaml`.
 
 With local Supabase running, run these checks from `backend/`:
 
