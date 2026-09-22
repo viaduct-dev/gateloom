@@ -37,6 +37,15 @@ afterEach(() => {
 });
 
 describe("Application startup recovery", () => {
+  it("shows an animated loading status while waiting for backend configuration", () => {
+    vi.mocked(initSupabase).mockReturnValue(new Promise(() => {}));
+    render(<App />);
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Connecting to backend");
+    expect(status.querySelector(".animate-spin")).toBeInTheDocument();
+  });
+
   it("does not report missing setup when the backend is unreachable", async () => {
     fetchStatus.mockRejectedValue(new TypeError("Failed to fetch"));
     render(<App />);

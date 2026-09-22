@@ -13,6 +13,7 @@ import {
 import { computeSyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
+import LoadingIndicator from "@/components/LoadingIndicator";
 
 const NAV = [
   { to: "/", label: "Dashboard" },
@@ -93,7 +94,11 @@ export default function AppShell() {
 
   const { impersonation } = useImpersonation();
 
-  if (!session) return null;
+  if (!session) return (
+    <div className="flex min-h-screen items-center justify-center bg-slate-950">
+      <LoadingIndicator message="Loading your account…" />
+    </div>
+  );
 
   const onboarding = shellData?.myOnboardingRequest;
   const needsOnboarding = !checkingShell &&
