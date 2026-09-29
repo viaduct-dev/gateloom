@@ -612,6 +612,46 @@ class DbClientIntegrationTest : FunSpec({
         )
     }
 
+    test("merge persons commits all reassigned records through DBOS") {
+        val fixture = runBlocking {
+            val source = adminClient.createPerson("DBOS source $ts", "dbos-source-$ts@example.com")
+            val target = adminClient.createPerson("DBOS target $ts", "dbos-target-$ts@example.com")
+            val group = adminClient.createGroup("dbos-merge-$ts", null, userId.toString())
+            adminClient.addGroupMember(group.id, source.id)
+            adminClient.upsertExternalIdentity(source.id, "github", "dbos-source-$ts", "dbos-source-$ts")
+            Triple(source.id, target.id, group.id)
+        }
+
+        val responseBody = withRealPgGraphqlApp {
+            client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"mutation { mergePersons(targetPersonId: \"${fixture.second}\", sourcePersonId: \"${fixture.first}\") { userErrors { message } } }"}""",
+                )
+            }.bodyAsText()
+        }
+        val response = om.readTree(responseBody)
+
+        val observed = runBlocking {
+            mapOf(
+                "graphqlErrors" to response["errors"],
+                "userErrorCount" to response["data"]["mergePersons"]["userErrors"].size(),
+                "sourceExists" to (adminClient.getPersonById(fixture.first) != null),
+                "targetGroupIds" to adminClient.getGroupMembershipsForPerson(fixture.second).map { it.group_id },
+                "targetProviders" to adminClient.getExternalIdentitiesForPerson(fixture.second).map { it.provider },
+            )
+        }
+
+        observed shouldBe mapOf(
+            "graphqlErrors" to null,
+            "userErrorCount" to 0,
+            "sourceExists" to false,
+            "targetGroupIds" to listOf(fixture.third),
+            "targetProviders" to listOf("github"),
+        )
+    }
+
     test("real pg graphql connection response preserves edges, cursors, and nested pages") {
         withRealPgGraphqlApp {
             val response = client.post("/graphql") {

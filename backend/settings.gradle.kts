@@ -38,6 +38,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "viaduct-backend"
 
+include(":dbos-runtime")
+
 includeViaductApplication {
     project(":")
     modulePackagePrefix("com.example")

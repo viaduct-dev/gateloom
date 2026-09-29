@@ -95,6 +95,8 @@ dependencies {
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
     implementation("dev.viaduct.persistence:runtime:$pgPersistenceVersion")
+    implementation("dev.viaduct.persistence:jdbc:$pgPersistenceVersion")
+    implementation(project(":dbos-runtime"))
     testImplementation("dev.viaduct.persistence:plugin:$pgPersistenceVersion")
 }
 

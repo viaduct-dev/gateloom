@@ -10,6 +10,7 @@ import com.example.services.AuthService
 import com.example.services.GroupService
 import com.example.services.ImportRequestService
 import com.example.services.PostgresAuthorizationService
+import com.example.services.PersonMergeWorkflowRuntime
 import com.example.services.UserService
 import com.example.services.ViaAccessAuthorizationService
 import com.example.services.ViaAccessService
@@ -25,6 +26,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
+import org.koin.core.definition.Callbacks
 import org.koin.dsl.module
 
 /**
@@ -64,6 +66,8 @@ fun appModule(supabaseUrl: String, supabaseKey: String, dbUrl: String? = null) =
     singleOf(::ViaAccessService)
     singleOf(::AccessRequestService)
     singleOf(::ImportRequestService)
+    single { PersonMergeWorkflowRuntime(get()) }.factory.beanDefinition.callbacks =
+        Callbacks { it?.close() }
     single {
         DbClient(
             httpClient = get(),

@@ -42,6 +42,24 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 - **Migrations**: `schema/migrations/*.sql` — applied by Flyway during deployment and by the local `supabase-start` mise task
 - **Auth**: Supabase Auth with email provider. JWT expiry: 3600s. Email confirmation disabled for local dev.
 
+### Durable database transactions — DBOS
+
+`mergePersons` runs as a registered DBOS workflow. Its group-membership reassignment,
+external-identity reassignment, and source-person deletion use one immediate JDBC transaction;
+an exception before commit rolls back all three operations, and retryable database failures replay
+the workflow with the same person IDs. Cancellation is not proof of rollback once blocking JDBC work
+has started, so database and driver timeouts remain required.
+
+The resolver performs the admin authorization check before starting the workflow. The workflow
+contains only database work—do not add email, provider API calls, or other non-transactional side
+effects because DBOS may execute the block again. Ordinary Gateloom persistence remains on the
+authenticated Supabase HTTP transport.
+
+DBOS 1.0 uses Kotlin 2.4 while Viaduct currently requires Kotlin 2.1/KSP1. The Java-only
+`backend/dbos-runtime` module isolates that dependency from the backend compiler and exposes only
+the persistence library's compatible `DbTransactions` interface. DBOS stores its workflow state in
+the `dbos` PostgreSQL schema and uses `RENDER_GIT_COMMIT` as the production application version.
+
 ## Tool Management — mise
 
 [mise](https://mise.jdx.dev/) manages all tools and orchestrates development. Running `mise install` installs:
