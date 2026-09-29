@@ -7,6 +7,7 @@ import dev.viaduct.persistence.runtime.db.PgGraphqlDelete
 import dev.viaduct.persistence.runtime.db.PgGraphqlFilter
 import dev.viaduct.persistence.runtime.db.PgGraphqlObject
 import dev.viaduct.persistence.runtime.db.PgGraphqlUpdate
+import kotlinx.coroutines.CancellationException
 import viaduct.api.grts.ExternalIdentity
 import viaduct.api.grts.GroupMember
 import viaduct.api.grts.Person
@@ -43,6 +44,8 @@ class MergePersonsResolver(
                     PgGraphqlDelete(PgGraphqlFilter.eq("uuidId", sourceId)),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))
         }

@@ -567,6 +567,51 @@ class DbClientIntegrationTest : FunSpec({
         }
     }
 
+    test("merge persons rolls back earlier writes when a later write fails") {
+        val fixture = runBlocking {
+            val source = adminClient.createPerson("Merge source $ts", "merge-source-$ts@example.com")
+            val target = adminClient.createPerson("Merge target $ts", "merge-target-$ts@example.com")
+            val group = adminClient.createGroup("merge-rollback-$ts", null, userId.toString())
+            adminClient.addGroupMember(group.id, source.id)
+            adminClient.upsertExternalIdentity(source.id, "github", "source-$ts", "source-$ts")
+            adminClient.upsertExternalIdentity(target.id, "github", "target-$ts", "target-$ts")
+            Triple(source.id, target.id, group.id)
+        }
+
+        val responseBody = withRealPgGraphqlApp {
+            client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"mutation { mergePersons(targetPersonId: \"${fixture.second}\", sourcePersonId: \"${fixture.first}\") { userErrors { message } } }"}""",
+                )
+            }.bodyAsText()
+        }
+        val response = om.readTree(responseBody)
+
+        val observed = runBlocking {
+            mapOf(
+                "graphqlErrors" to response["errors"],
+                "userErrorCount" to response["data"]["mergePersons"]["userErrors"].size(),
+                "sourceExists" to (adminClient.getPersonById(fixture.first) != null),
+                "sourceGroupIds" to adminClient.getGroupMembershipsForPerson(fixture.first).map { it.group_id },
+                "targetGroupIds" to adminClient.getGroupMembershipsForPerson(fixture.second).map { it.group_id },
+                "sourceProviders" to adminClient.getExternalIdentitiesForPerson(fixture.first).map { it.provider },
+                "targetProviders" to adminClient.getExternalIdentitiesForPerson(fixture.second).map { it.provider },
+            )
+        }
+
+        observed shouldBe mapOf(
+            "graphqlErrors" to null,
+            "userErrorCount" to 1,
+            "sourceExists" to true,
+            "sourceGroupIds" to listOf(fixture.third),
+            "targetGroupIds" to emptyList<String>(),
+            "sourceProviders" to listOf("github"),
+            "targetProviders" to listOf("github"),
+        )
+    }
+
     test("real pg graphql connection response preserves edges, cursors, and nested pages") {
         withRealPgGraphqlApp {
             val response = client.post("/graphql") {
