@@ -17,7 +17,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     val enabled = System.getProperty("production.schema.upgrade.test.enabled") == "true"
     val productionVersion = "20260730000000"
     val firstUpgradeVersion = "20260807000000"
-    val finalUpgradeVersion = "20260921000000"
+    val finalUpgradeVersion = "20260929000000"
     val databaseUser = System.getenv("MIGRATION_UPGRADE_DATABASE_USER") ?: "postgres"
     val databasePassword = System.getenv("MIGRATION_UPGRADE_DATABASE_PASSWORD") ?: "postgres"
     val adminJdbcUrl = System.getenv("MIGRATION_UPGRADE_DATABASE_URL")
@@ -140,6 +140,13 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             databasePassword,
         ).use { it.seedProductionData() }
 
+        DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
+            connection.createStatement().use {
+                it.execute("CREATE TABLE public.schema_migrations (version text PRIMARY KEY)")
+                it.execute("GRANT ALL ON TABLE public.schema_migrations TO anon, authenticated")
+            }
+        }
+
         val upgradeResult = Flyway.configure()
             .dataSource(scratchJdbcUrl, databaseUser, databasePassword)
             .locations("filesystem:$migrationDirectory")
@@ -151,7 +158,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         // hardening, the parent UPDATE RLS policy, group ownership actions, and the
         // discord_server_role_groups external_group_id split, GraphQL user
         // queries, and restoration of group relationship names apply after the baseline.
-        upgradeResult.migrationsExecuted shouldBe 13
+        upgradeResult.migrationsExecuted shouldBe 14
         upgradeResult.targetSchemaVersion shouldBe finalUpgradeVersion
 
         DriverManager.getConnection(scratchJdbcUrl, databaseUser, databasePassword).use { connection ->
@@ -163,6 +170,18 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
             ) shouldBe "false"
             connection.scalar(
                 "SELECT obj_description('public.flyway_schema_history'::regclass)"
+            ) shouldContain "totally_hidden"
+            connection.scalar(
+                "SELECT has_table_privilege('anon', 'public.schema_migrations', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT has_table_privilege('authenticated', 'public.schema_migrations', 'SELECT')::text"
+            ) shouldBe "false"
+            connection.scalar(
+                "SELECT relrowsecurity::text FROM pg_class WHERE oid = 'public.schema_migrations'::regclass"
+            ) shouldBe "true"
+            connection.scalar(
+                "SELECT obj_description('public.schema_migrations'::regclass)"
             ) shouldContain "totally_hidden"
             connection.columnType("persons", "_uuid_id") shouldBe "uuid"
             connection.columnType("persons", "id") shouldBe "text"
