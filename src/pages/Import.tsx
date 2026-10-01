@@ -13,6 +13,9 @@ import {
   type Connection,
   CREATE_GROUP_VIAACCESS,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
+const executePageQuery = createPageQueryExecutor("GetImportPage");
 
 interface OrgTeam {
   id: string;
@@ -62,17 +65,17 @@ export default function Import() {
 
   const { data: orgTeamsData, isLoading: loadingOrgTeams, error: orgTeamsError } = useQuery({
     queryKey: ["orgTeams"],
-    queryFn: () => executeGraphQL<{ orgTeams: OrgTeam[] }>(GET_ORG_TEAMS),
+    queryFn: () => executePageQuery<{ orgTeams: OrgTeam[] }>(GET_ORG_TEAMS),
   });
 
   const { data: registeredTeamsData } = useQuery({
     queryKey: ["githubTeamAssets"],
-    queryFn: () => executeGraphQL<{ githubTeamAssets: GitHubTeamAsset[] }>(GET_GITHUB_TEAM_ASSETS),
+    queryFn: () => executePageQuery<{ githubTeams: GitHubTeamAsset[] }>(GET_GITHUB_TEAM_ASSETS),
   });
 
   const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
-    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+    queryFn: ({ pageParam }) => executePageQuery<{ persons: Connection<Person> }>(GET_PERSONS, {
       first: PERSON_PAGE_SIZE,
       after: pageParam,
     }),
@@ -124,7 +127,7 @@ export default function Import() {
 
   const orgTeams = orgTeamsData?.orgTeams ?? [];
   const registeredSlugs = new Set(
-    (registeredTeamsData?.githubTeamAssets ?? []).map((t) => t.slug)
+    (registeredTeamsData?.githubTeams ?? []).map((t) => t.slug)
   );
   const persons = personsQuery.data?.pages.flatMap((page) => connectionNodes(page.persons)) ?? [];
 

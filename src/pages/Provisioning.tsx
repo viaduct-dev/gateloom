@@ -6,6 +6,9 @@ import {
   GET_GITHUB_TEAM_ASSETS,
   HAS_TENANT_PERMISSION,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
+const executePageQuery = createPageQueryExecutor("GetProvisioningPage");
 
 const DIRECT_IMPORT_TEAM = `
   mutation DirectImportTeam($input: DirectImportTeamInput!) {
@@ -45,7 +48,7 @@ export default function Provisioning() {
   const { data: editorPermData } = useQuery({
     queryKey: ["hasTenantPermission", "github", "EDITOR"],
     queryFn: () =>
-      executeGraphQL<{ hasTenantPermission: boolean }>(HAS_TENANT_PERMISSION, {
+      executePageQuery<{ hasTenantPermission: boolean }>(HAS_TENANT_PERMISSION, {
         tenantName: "github",
         permission: "EDITOR",
       }),
@@ -54,13 +57,13 @@ export default function Provisioning() {
 
   const { data: orgTeamsData, isLoading: loadingOrgTeams, error: orgTeamsError } = useQuery({
     queryKey: ["orgTeams"],
-    queryFn: () => executeGraphQL<{ orgTeams: OrgTeam[] }>(GET_ORG_TEAMS),
+    queryFn: () => executePageQuery<{ orgTeams: OrgTeam[] }>(GET_ORG_TEAMS),
     enabled: isEditor,
   });
 
   const { data: registeredTeamsData } = useQuery({
     queryKey: ["githubTeamAssets"],
-    queryFn: () => executeGraphQL<{ githubTeams: GitHubTeamAsset[] }>(GET_GITHUB_TEAM_ASSETS),
+    queryFn: () => executePageQuery<{ githubTeams: GitHubTeamAsset[] }>(GET_GITHUB_TEAM_ASSETS),
     enabled: isEditor,
   });
 

@@ -4,6 +4,7 @@ import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.RequestContext
 import com.example.config.appModule
+import com.fasterxml.jackson.core.type.TypeReference
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.kotest.core.spec.style.FunSpec
@@ -16,6 +17,14 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.headersOf
 import io.ktor.http.content.TextContent
+import io.ktor.server.cio.CIO as ServerCIO
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.post
+import io.ktor.server.routing.routing
+import io.ktor.http.ContentType
+import java.util.concurrent.TimeUnit
 import java.io.File
 import java.sql.DriverManager
 import java.util.UUID
@@ -90,10 +99,19 @@ class MigratedPageIntegrationTest : FunSpec({
     }
     val client = AuthenticatedSupabaseClient(http, "local-token", "http://database.test", "local-key")
 
-    suspend fun page(constant: String, variables: Map<String, Any?> = mapOf("first" to 50, "nestedFirst" to 10)): JsonNode {
-        val query = File("../src/lib/graphql.ts").readText()
+    fun frontendDocument(constant: String): String {
+        val source = File("../src/lib/graphql.ts").readText()
+        check("export const $constant = `" in source) { "Missing frontend document $constant" }
+        val document = source
             .substringAfter("export const $constant = `")
             .substringBefore("`;")
+        return Regex("""\$\{([A-Z_]+)}""").replace(document) { match ->
+            frontendDocument(match.groupValues[1])
+        }
+    }
+
+    suspend fun page(constant: String, variables: Map<String, Any?> = mapOf("first" to 50, "nestedFirst" to 10)): JsonNode {
+        val query = frontendDocument(constant)
         check(query.trimStart().startsWith("query ")) { "Missing frontend query $constant" }
         val result = viaduct.execute(
             ExecutionInput.create(
@@ -162,6 +180,47 @@ class MigratedPageIntegrationTest : FunSpec({
             .single { it["name"].asText() == "Production group" }
         group["members"]["edges"].map { it["node"]["person"]["displayName"].asText() } shouldContain "Production member"
         group["externalAccesses"]["edges"].map { it["node"]["externalGroup"]["name"].asText() } shouldContain "Production team"
+    }
+
+    test("React pages combine requests over live Viaduct HTTP against the migrated database") {
+        if (!enabled) return@test
+        // The shared Supabase can have an older schema. Serve the isolated database
+        // through a real Viaduct HTTP endpoint to exercise the actual React queries.
+        // Identity is fixed here; browser E2E tests cover Supabase authentication.
+        val server = embeddedServer(ServerCIO, host = "127.0.0.1", port = 0) {
+            routing {
+                post("/graphql") {
+                    check(call.request.headers["Authorization"] == "Bearer token-123")
+                    val request = mapper.readTree(call.receiveText())
+                    val result = viaduct.execute(
+                        ExecutionInput.create(
+                            operationText = request["query"].asText(),
+                            variables = mapper.convertValue(request["variables"], object : TypeReference<Map<String, Any?>>() {}) ?: emptyMap(),
+                            requestContext = RequestContext(GraphQLRequestContext(adminId, "local-token", true), client),
+                        ),
+                        SchemaId.Scoped("admin", scopes),
+                    )
+                    call.respondText(mapper.writeValueAsString(result.toSpecification()), ContentType.Application.Json)
+                }
+            }
+        }.start(wait = false)
+        try {
+            val port = server.engine.resolvedConnectors().single().port
+            val process = ProcessBuilder("node", "node_modules/vitest/vitest.mjs", "run", "src/test/migrated-page-http.test.tsx")
+                .directory(File(".."))
+                .redirectErrorStream(true)
+                .inheritIO()
+                .apply { environment()["GATELOOM_PAGE_TEST_ENDPOINT"] = "http://127.0.0.1:$port/graphql" }
+                .start()
+            try {
+                check(process.waitFor(60, TimeUnit.SECONDS)) { "Frontend HTTP tests timed out" }
+                process.exitValue() shouldBe 0
+            } finally {
+                if (process.isAlive) process.destroyForcibly()
+            }
+        } finally {
+            server.stop(100, 1000)
+        }
     }
 
     test("Discord role lookup and creation use the migrated entity name") {

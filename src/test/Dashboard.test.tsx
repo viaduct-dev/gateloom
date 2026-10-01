@@ -50,8 +50,9 @@ beforeEach(() => {
   });
   mockExecuteGraphQL.mockReset();
   mockExecuteGraphQL.mockImplementation((query: string) => {
+    const data = {};
     if (query.includes("GetDashboardSummary")) {
-      return Promise.resolve({
+      Object.assign(data, {
         dashboardSummary: {
           groupCount: 2,
           memberCount: 5,
@@ -62,19 +63,19 @@ beforeEach(() => {
       });
     }
     if (query.includes("GetGroupsWithSummary")) {
-      return Promise.resolve({
+      Object.assign(data, {
         groups: groupConnection(GROUPS),
       });
     }
     if (query.includes("GetConnectedProviders")) {
-      return Promise.resolve({
+      Object.assign(data, {
         githubTeams: [{ id: "gh-1" }],
         githubOrgs: [],
         discordServers: [],
         googleWorkspaces: [],
       });
     }
-    return Promise.resolve({});
+    return Promise.resolve(data);
   });
 });
 
@@ -87,14 +88,15 @@ describe("Dashboard", () => {
     renderWithProviders(<Dashboard />);
     await screen.findByText("Engineering");
     expect(screen.getByText("Configured providers")).toBeInTheDocument();
-    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).not.toContain(graphql.GET_CONNECTED_PROVIDERS);
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
+    expect(mockExecuteGraphQL.mock.calls[0][0]).not.toMatch(/githubTeams|githubOrgs|discordServers|googleWorkspaces/);
   });
 
   it("renders metric cards with data from API", async () => {
     renderWithProviders(<Dashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText("Permission Groups")).toBeInTheDocument();
+      expect(screen.getByText("Engineering")).toBeInTheDocument();
     });
 
     expect(screen.getByText("Total Members")).toBeInTheDocument();
@@ -120,12 +122,15 @@ describe("Dashboard", () => {
       expect(screen.getByText("Engineering")).toBeInTheDocument()
     );
     expect(screen.getByText("Design")).toBeInTheDocument();
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
+    expect(mockExecuteGraphQL.mock.calls[0][0]).toContain("GetConnectedProviders");
   });
 
   it("shows placeholder subtitle when no providers configured", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
+      const data = {};
       if (query.includes("GetDashboardSummary")) {
-        return Promise.resolve({
+        Object.assign(data, {
           dashboardSummary: {
             groupCount: 0,
             memberCount: 0,
@@ -136,19 +141,19 @@ describe("Dashboard", () => {
         });
       }
       if (query.includes("GetGroupsWithSummary")) {
-        return Promise.resolve({
+        Object.assign(data, {
           groups: groupConnection([]),
         });
       }
       if (query.includes("GetConnectedProviders")) {
-        return Promise.resolve({
+        Object.assign(data, {
           githubTeams: [],
           githubOrgs: [],
           discordServers: [],
           googleWorkspaces: [],
         });
       }
-      return Promise.resolve({});
+      return Promise.resolve(data);
     });
 
     renderWithProviders(<Dashboard />);

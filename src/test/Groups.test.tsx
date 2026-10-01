@@ -78,13 +78,14 @@ function setupMocks(groups = GROUPS) {
   mockExecuteGraphQL.mockImplementation((query: string, variables?: Record<string, unknown>) => {
     if (query.includes("GetGroupsWithSummary")) return Promise.resolve({
       groups: groupConnection(groups),
+      persons: groupConnection(PERSONS),
       githubTeams: [],
       githubOrgs: [],
       discordServers: [],
       googleWorkspaces: [],
     });
     if (query.includes("GetPersons")) return Promise.resolve({ persons: groupConnection(PERSONS) });
-    if (query.includes("GetGitHubTeams")) return Promise.resolve({ githubTeams: GITHUB_TEAMS });
+    if (query.includes("GetGitHubTeams")) return Promise.resolve({ githubTeams: GITHUB_TEAMS, githubOrgs: [], discordServers: [] });
     if (query.includes("GetAsanaProjects")) return Promise.resolve({ asanaProjects: [] });
     if (query.includes("CreateGroupViaAccess")) return Promise.resolve({ createGroup: { userErrors: [], group: { id: "grp-new", name: "New", status: "ACTIVE", createdAt: "2024-01-03" } } });
     if (query.includes("AddGroupMemberViaAccess")) return Promise.resolve({ addGroupMember: { userErrors: [], groupMember: { id: "mem-2", person: { id: "per-2", displayName: "Bob", email: "bob@example.com" }, joinedAt: "2024-01-01" } } });
@@ -128,13 +129,15 @@ describe("Groups page", () => {
     });
     renderWithProviders(<Groups />);
     await screen.findByText("Engineering");
-    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).not.toContain(graphql.GET_PERSONS);
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
+    expect(mockExecuteGraphQL.mock.calls[0][0]).not.toContain("persons(");
   });
 
   it("renders group cards", async () => {
     renderWithProviders(<Groups />);
     await waitFor(() => expect(screen.getByText("Engineering")).toBeInTheDocument());
     expect(screen.getByText("Design")).toBeInTheDocument();
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
   });
 
   it("loads the next group page with the returned cursor", async () => {
@@ -150,6 +153,7 @@ describe("Groups page", () => {
             };
         return Promise.resolve({
           groups,
+          persons: groupConnection(PERSONS),
           githubTeams: [],
           githubOrgs: [],
           discordServers: [],
@@ -166,7 +170,8 @@ describe("Groups page", () => {
 
     await waitFor(() => expect(screen.getByText("Operations")).toBeInTheDocument());
     const groupCalls = mockExecuteGraphQL.mock.calls.filter(([query]) => query.includes("GetGroupsWithSummary"));
-    expect(groupCalls[0][1]).toEqual({ first: 50, after: null, nestedFirst: 50 });
+    expect(Object.values(groupCalls[0][1] ?? {})).toContain(50);
+    expect(groupCalls[0][0]).toContain("GetPersons");
     expect(groupCalls[1][1]).toEqual({ first: 50, after: "next-cursor", nestedFirst: 50 });
   });
 
@@ -203,6 +208,7 @@ describe("Groups page", () => {
       if (query.includes("GetGroupsWithSummary")) {
         return Promise.resolve({
           groups: groupConnection([pagedGroup, GROUPS[1]]),
+          persons: groupConnection(PERSONS),
           githubTeams: [],
           githubOrgs: [],
           discordServers: [],
@@ -248,6 +254,16 @@ describe("Groups page", () => {
       expect.stringContaining("GetGroupExternalAccessesPage"),
       { id: "grp-1", first: 50, after: "access-cursor" },
     );
+  });
+
+  it("loads Manage's provider choices in one additional operation", async () => {
+    renderWithProviders(<Groups />);
+    await screen.findByText("Engineering");
+    fireEvent.click(screen.getAllByText("Manage")[0]);
+    await waitFor(() => expect(mockExecuteGraphQL).toHaveBeenCalledTimes(2));
+    expect(mockExecuteGraphQL.mock.calls[1][0]).toMatch(/githubTeams/);
+    expect(mockExecuteGraphQL.mock.calls[1][0]).toMatch(/githubOrgs/);
+    expect(mockExecuteGraphQL.mock.calls[1][0]).toMatch(/discordServers/);
   });
 
   it("shows access grants on a group card", async () => {

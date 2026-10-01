@@ -29,6 +29,9 @@ import {
   SYNC_EXTERNAL_GROUP,
   UPDATE_GROUP,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
+const executePageQuery = createPageQueryExecutor("GetGroupsPage");
 
 interface GroupMember {
   id: string;
@@ -134,7 +137,7 @@ export default function Groups() {
 
   const groupsQuery = useInfiniteQuery({
     queryKey: ["groups"],
-    queryFn: ({ pageParam }) => executeGraphQL<GroupsPage>(GET_GROUPS_WITH_SUMMARY, {
+    queryFn: ({ pageParam }) => executePageQuery<GroupsPage>(GET_GROUPS_WITH_SUMMARY, {
       first: GROUP_PAGE_SIZE,
       after: pageParam,
       nestedFirst: GROUP_PAGE_SIZE,
@@ -149,7 +152,7 @@ export default function Groups() {
   const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
     enabled: isAdmin,
-    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+    queryFn: ({ pageParam }) => executePageQuery<{ persons: Connection<Person> }>(GET_PERSONS, {
       first: PERSON_PAGE_SIZE,
       after: pageParam,
     }),
@@ -162,19 +165,19 @@ export default function Groups() {
 
   const { data: githubTeamsData } = useQuery({
     queryKey: ["githubTeams"],
-    queryFn: () => executeGraphQL<{ githubTeams: GitHubTeam[] }>(GET_GITHUB_TEAMS),
+    queryFn: () => executePageQuery<{ githubTeams: GitHubTeam[] }>(GET_GITHUB_TEAMS),
     enabled: isAdmin && !!selectedGroup,
   });
 
   const { data: githubOrgsData } = useQuery({
     queryKey: ["githubOrgsWithMemberships"],
-    queryFn: () => executeGraphQL<{ githubOrgs: { id: string; name: string; org: string }[] }>(GET_GITHUB_ORGS_WITH_MEMBERSHIPS),
+    queryFn: () => executePageQuery<{ githubOrgs: { id: string; name: string; org: string }[] }>(GET_GITHUB_ORGS_WITH_MEMBERSHIPS),
     enabled: isAdmin && !!selectedGroup,
   });
 
   const { data: discordServersData } = useQuery({
     queryKey: ["discordServers"],
-    queryFn: () => executeGraphQL<{ discordServers: { id: string; name: string; guildId: string }[] }>(GET_DISCORD_SERVERS),
+    queryFn: () => executePageQuery<{ discordServers: { id: string; name: string; guildId: string }[] }>(GET_DISCORD_SERVERS),
     enabled: isAdmin && !!selectedGroup,
   });
 

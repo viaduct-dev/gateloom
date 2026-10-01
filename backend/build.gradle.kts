@@ -199,6 +199,8 @@ val e2eTest by tasks.registering(Test::class) {
     useJUnitPlatform()
     systemProperty("e2e.tests.enabled", "true")
     include("**/e2e/*")
+    // This test owns a separate backend with provider fixtures; run its dedicated task.
+    exclude("**/ExternalGroupDiscoveryE2ETest*")
     // The running app and database can change without changing test class files.
     outputs.upToDateWhen { false }
     dependsOn(startSupabase, "testClasses")
@@ -214,6 +216,20 @@ val e2eTest by tasks.registering(Test::class) {
     // GraphQL API calls from the test JVM go directly to the backend (bypasses ngrok)
     environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10000/graphql")
     environment("E2E_API_URL", System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql")
+}
+
+tasks.register<Test>("externalGroupDiscoveryE2eTest") {
+    description = "Test discovery fragments over live Viaduct HTTP (requires Supabase and frontend on port 5174)"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/ExternalGroupDiscoveryE2ETest.class")
+    outputs.upToDateWhen { false }
+    dependsOn(startSupabase, "testClasses")
+    environment(e2eTest.get().environment)
+    environment("E2E_APP_URL", System.getenv("E2E_APP_URL") ?: "http://localhost:5174")
+    environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10002/graphql")
 }
 
 val installPlaywrightBrowsers by tasks.registering(JavaExec::class) {
@@ -353,7 +369,7 @@ tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
     useJUnitPlatform()
     include("**/ProductionSchemaUpgradeIntegrationTest.class", "**/MigratedPageIntegrationTest.class")
     systemProperty("production.schema.upgrade.test.enabled", "true")
-    inputs.file("../src/lib/graphql.ts")
+    inputs.dir("../src")
     inputs.dir("../schema/migrations/core")
     dependsOn("testClasses")
 }

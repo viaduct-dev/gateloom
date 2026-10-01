@@ -79,10 +79,10 @@ class GroupsPageE2ETest : FunSpec({
     }
 })
 
-private class GroupPageFixture {
+internal class GroupPageFixture {
     private val suffix = UUID.randomUUID().toString()
     private val supabaseUrl = System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321"
-    private val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
+    val appUrl = System.getenv("E2E_APP_URL") ?: "http://localhost:5173"
     private val anonKey = requireNotNull(System.getenv("SUPABASE_ANON_KEY"))
     private val serviceKey = requireNotNull(System.getenv("SUPABASE_SERVICE_ROLE_KEY"))
     private val serviceJwt = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: serviceKey
@@ -96,6 +96,7 @@ private class GroupPageFixture {
     private val personIds = mutableListOf<String>()
     private val groupIds = mutableListOf<String>()
     private val externalGroupIds = mutableListOf<String>()
+    val serverGlobalIds = mutableListOf<String>()
     val groupName = "Browser group $suffix"
     val roleName = "Browser role $suffix"
     val memberName = "Browser member $suffix"
@@ -125,6 +126,10 @@ private class GroupPageFixture {
         db.addGroupMember(group.id, member.id)
         val server = db.createDiscordOrgGroup("server-$suffix", "Browser server $suffix").first
         externalGroupIds += server.id
+        serverGlobalIds += Base64.getEncoder().encodeToString("DiscordServer:${server.id}".toByteArray())
+        val secondServer = db.createDiscordOrgGroup("second-server-$suffix", "Second browser server $suffix").first
+        externalGroupIds += secondServer.id
+        serverGlobalIds += Base64.getEncoder().encodeToString("DiscordServer:${secondServer.id}".toByteArray())
         val role = db.createDiscordServerRoleGroup(server.id, "role-$suffix", roleName).first
         externalGroupIds += role.id
         db.createDiscordServerRoleMembership(role.id, group.id)
@@ -176,15 +181,15 @@ private class GroupPageFixture {
             for (id in groupIds.asReversed()) db.deleteGroupAndDependencies(id)
             for (id in externalGroupIds.asReversed()) {
                 graphql.delete(PgGraphqlEntity("SyncJob"), PgGraphqlFilter.eq("externalGroupId", id),
-                    atMost = 100, headers = mapOf("apikey" to serviceKey))
+                    atMost = 100, headers = mapOf("apikey" to serviceKey, "Authorization" to "Bearer $serviceJwt"))
                 // Discord server details have a restrictive foreign key, unlike role details.
                 graphql.delete(PgGraphqlEntity("DiscordOrgGroups"), PgGraphqlFilter.eq("id", id),
-                    atMost = 1, headers = mapOf("apikey" to serviceKey))
+                    atMost = 1, headers = mapOf("apikey" to serviceKey, "Authorization" to "Bearer $serviceJwt"))
                 db.deleteExternalGroup(id)
             }
             for (id in personIds.asReversed()) {
                 graphql.delete(PgGraphqlEntity("OnboardingRequest"), PgGraphqlFilter.eq("personId", id),
-                    atMost = 1, headers = mapOf("apikey" to serviceKey))
+                    atMost = 1, headers = mapOf("apikey" to serviceKey, "Authorization" to "Bearer $serviceJwt"))
                 db.deletePerson(id)
             }
             authUserId?.let { id ->

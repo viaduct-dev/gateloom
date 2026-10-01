@@ -23,6 +23,44 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 - **Auth**: Stores Supabase JWT in memory, passes it to backend via headers
 - **Config**: Fetches Supabase URL and anon key from backend at runtime (`supabaseConfig` query) so no credentials are hardcoded in the frontend build
 
+### Page GraphQL requests
+
+Dashboard, Groups, People, Import, and Provisioning use `src/lib/page-query.ts` to
+compose reads started in the same event-loop turn into one operation with root
+fragments. Each React Query hook retains its cache, permission gate, and pagination.
+Variables and fragment names are scoped to each read. Authentication remains separate.
+
+For an uncached admin visit, successful page-data requests are:
+
+| Page/action | Requests |
+|-------------|----------|
+| Dashboard | 1 |
+| Groups | 1, then 1 more when Manage opens |
+| People | 1 |
+| Import | 1 |
+| Provisioning | 2: permission check, then team data |
+| External Groups | 2: registered groups, then provider discovery |
+
+These counts exclude application startup, mutations, and subsequent pagination.
+A GraphQL error triggers independent reads so a failed non-null root field cannot
+hide healthy sections. Transport failures do not trigger that fallback.
+
+Run `npx vitest run` for request-count, pagination, permission, and fallback tests.
+With local Supabase running and frontend dependencies installed, run
+`./gradlew productionSchemaUpgradeIntegrationTest --tests com.example.MigratedPageIntegrationTest`
+from `backend/` to also run the real Dashboard and Groups components against a live
+Viaduct HTTP endpoint and disposable migrated PostgreSQL database. This test supplies
+a fixed login identity and bridges database requests to real `pg_graphql` over JDBC.
+It does not modify the shared local database. Its frontend tests are skipped during
+the ordinary Vitest run because the Gradle test owns their server.
+
+`./gradlew externalGroupDiscoveryE2eTest` covers External Groups, People, Import,
+and Provisioning in Chromium using the production HTTP handler and real Supabase
+auth/database. Start the frontend on port 5174 with
+`VITE_GRAPHQL_ENDPOINT=http://localhost:10002/graphql`; the test owns the backend
+on port 10002. GitHub and Discord upstream APIs use HTTP fixtures. Configure the
+local Supabase keys as for other E2E tests.
+
 ### Backend — Viaduct GraphQL (Kotlin/Ktor)
 
 - **Local**: http://localhost:10000/graphql (also serves GraphiQL at `/graphiql`)

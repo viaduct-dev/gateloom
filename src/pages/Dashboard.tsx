@@ -3,13 +3,15 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
 import {
   connectionNodes,
-  executeGraphQL,
   GET_DASHBOARD_SUMMARY,
   GET_CONNECTED_PROVIDERS,
   GET_GROUPS_WITH_SUMMARY,
   GROUP_PAGE_SIZE,
   type Connection,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
+const executePageQuery = createPageQueryExecutor("GetDashboardPage");
 
 interface GroupMember {
   id: string;
@@ -80,12 +82,12 @@ export default function Dashboard() {
 
   const { data: summaryData } = useQuery({
     queryKey: ["dashboardSummary"],
-    queryFn: () => executeGraphQL<{ dashboardSummary: DashboardSummary }>(GET_DASHBOARD_SUMMARY),
+    queryFn: () => executePageQuery<{ dashboardSummary: DashboardSummary }>(GET_DASHBOARD_SUMMARY),
   });
 
   const groupsQuery = useInfiniteQuery({
     queryKey: ["dashboard"],
-    queryFn: ({ pageParam }) => executeGraphQL<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
+    queryFn: ({ pageParam }) => executePageQuery<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
       first: GROUP_PAGE_SIZE,
       after: pageParam,
       nestedFirst: GROUP_PAGE_SIZE,
@@ -99,7 +101,7 @@ export default function Dashboard() {
 
   const { data: providerData } = useQuery({
     queryKey: ["connectedProviders"],
-    queryFn: () => executeGraphQL<ConnectedProviders>(GET_CONNECTED_PROVIDERS),
+    queryFn: () => executePageQuery<ConnectedProviders>(GET_CONNECTED_PROVIDERS),
     enabled: isAdmin,
   });
   const groups = (groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => ({
