@@ -2,6 +2,9 @@
 
 package com.example.resolvers
 
+import dev.viaduct.persistence.runtime.select.toFragment
+import dev.viaduct.persistence.runtime.select.isEmpty
+
 import dev.viaduct.persistence.runtime.db.DbClient
 import graphql.language.AstPrinter
 import graphql.language.Definition

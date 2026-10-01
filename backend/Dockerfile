@@ -26,6 +26,10 @@ COPY backend/build.gradle.kts build.gradle.kts
 COPY backend/settings.gradle.kts settings.gradle.kts
 COPY backend/gradle.properties gradle.properties
 
+# Use the same unreleased Viaduct/persistence artifacts tested locally.
+COPY backend/vendor/ vendor/
+RUN cd vendor && sha256sum -c SHA256SUMS
+
 # Make gradlew executable
 RUN chmod +x gradlew
 

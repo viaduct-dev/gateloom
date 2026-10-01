@@ -11,7 +11,7 @@ class DiscordServerMembershipsResolver(
     private val platform: DiscordPlatform,
 ) : DiscordServerResolvers.Memberships() {
     override suspend fun resolve(ctx: Context): List<DiscordServerMembership> {
-        val externalGroupId = ctx.getObjectValue().getId()!!.internalID
+        val externalGroupId = ctx.getObjectValue().getIdOrThrow()!!.internalID
         return platform.listMemberships(ctx.authenticatedClient, ctx, externalGroupId)
     }
 }

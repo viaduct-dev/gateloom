@@ -1,0 +1,82 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "com.airbnb.viaduct.gradle",
+    "module": "metamodule",
+    "version": "2.1.0-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.11"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.airbnb.viaduct.gradle",
+          "module": "common",
+          "version": {
+            "requires": "2.1.0-SNAPSHOT"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "metamodule-2.1.0-SNAPSHOT.jar",
+          "url": "metamodule-2.1.0-SNAPSHOT.jar",
+          "size": 16220,
+          "sha512": "9980694a84c83cd8ca4d5333ea2e6460c17329254ddf9bbb8555b4cbc9630eb8d7d0c9db4c5ca5adf56e2662f3741524ae3ddd5a4db7c639eac6c8b63e5d5ccc",
+          "sha256": "37fc95f44560b0cd10e1bb413e567a55a087b360fd7c4532ef332063d7dcaad0",
+          "sha1": "7ed473a6a384b8161505f809340b4bafdecf8468",
+          "md5": "c72e71d9333de839248c737e4c39d628"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 17,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.airbnb.viaduct.gradle",
+          "module": "common",
+          "version": {
+            "requires": "2.1.0-SNAPSHOT"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "metamodule-2.1.0-SNAPSHOT.jar",
+          "url": "metamodule-2.1.0-SNAPSHOT.jar",
+          "size": 16220,
+          "sha512": "9980694a84c83cd8ca4d5333ea2e6460c17329254ddf9bbb8555b4cbc9630eb8d7d0c9db4c5ca5adf56e2662f3741524ae3ddd5a4db7c639eac6c8b63e5d5ccc",
+          "sha256": "37fc95f44560b0cd10e1bb413e567a55a087b360fd7c4532ef332063d7dcaad0",
+          "sha1": "7ed473a6a384b8161505f809340b4bafdecf8468",
+          "md5": "c72e71d9333de839248c737e4c39d628"
+        }
+      ]
+    }
+  ]
+}

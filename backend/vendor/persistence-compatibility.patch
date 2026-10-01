@@ -1,0 +1,765 @@
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/connection/EdgeResponseFields.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/connection/EdgeResponseFields.kt
+index 7de10dc..2b838a2 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/connection/EdgeResponseFields.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/connection/EdgeResponseFields.kt
+@@ -1,11 +1,13 @@
+ @file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+ 
+ package dev.viaduct.persistence.runtime.connection
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
+ import dev.viaduct.persistence.runtime.db.toGRT
+ import dev.viaduct.persistence.runtime.node.NodeReferenceResolver
+ import dev.viaduct.persistence.runtime.reflection.GeneratedBuilder
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.toFragment
+ import graphql.language.AstPrinter
+ import graphql.language.FragmentDefinition
+ import graphql.parser.Parser
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcher.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcher.kt
+index bb88403..152dfaa 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcher.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcher.kt
+@@ -1,12 +1,14 @@
+ @file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+ 
+ package dev.viaduct.persistence.runtime.db
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
+ import dev.viaduct.persistence.runtime.graphql.PgGraphqlTransport
+ import dev.viaduct.persistence.runtime.node.NodeListPager
+ import dev.viaduct.persistence.runtime.node.NodeReferenceHydrator
+ import dev.viaduct.persistence.runtime.node.NodeReferencePlanner
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.toFragment
+ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.JsonPrimitive
+ import kotlinx.serialization.json.buildJsonArray
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbFetcher.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbFetcher.kt
+index 8fb1b8b..1987628 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbFetcher.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbFetcher.kt
+@@ -1,12 +1,15 @@
+ @file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+ 
+ package dev.viaduct.persistence.runtime.db
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
+ import dev.viaduct.persistence.runtime.graphql.PgGraphqlTransport
+ import dev.viaduct.persistence.runtime.node.NodeListPager
+ import dev.viaduct.persistence.runtime.node.NodeReferenceHydrator
+ import dev.viaduct.persistence.runtime.node.NodeReferencePlanner
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.isEmpty
++import dev.viaduct.persistence.runtime.select.toFragment
+ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.buildJsonObject
+ import kotlinx.serialization.json.jsonObject
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbQueryPlanner.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbQueryPlanner.kt
+index 1d36040..fe4123a 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbQueryPlanner.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/DbQueryPlanner.kt
+@@ -1,7 +1,9 @@
+ package dev.viaduct.persistence.runtime.db
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslation
+ import dev.viaduct.persistence.runtime.graphql.GraphqlQuery
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.toFragment
+ import graphql.language.AstPrinter
+ import graphql.language.Document
+ import graphql.language.FragmentDefinition
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/JsonGrt.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/JsonGrt.kt
+index 13d3056..87f17dd 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/JsonGrt.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/db/JsonGrt.kt
+@@ -7,12 +7,14 @@ import kotlinx.serialization.json.Json
+ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.jsonPrimitive
+ import viaduct.api.context.ExecutionContext
++import viaduct.api.internal.InternalSelectionSet
+ import viaduct.api.internal.KeyMapping
+ import viaduct.api.mapping.GRTDomain
+ import viaduct.api.mapping.JsonDomain
+ import viaduct.api.reflect.Type
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.CompositeOutput
++import viaduct.tenant.runtime.select.SelectionSetImpl
+ 
+ /**
+  * Converts a pg_graphql JSON response into the generated Viaduct value for a typed selection set.
+@@ -41,5 +43,6 @@ internal fun <T : CompositeOutput> JsonObject.concreteSelections(selections: Sel
+     val concrete = GeneratedTypeReflection().concreteType(selections.type, get("__typename")?.jsonPrimitive?.content)
+ 
+     val concreteType = concrete as Type<T>
+-    return selections.selectionSetFor(concreteType)
++    val engineSelections = (selections as InternalSelectionSet).engineSelectionSet
++    return SelectionSetImpl(concreteType, engineSelections.selectionSetForType(concreteType.name))
+ }
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferenceHydrator.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferenceHydrator.kt
+index 62ca1c5..5852816 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferenceHydrator.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferenceHydrator.kt
+@@ -1,10 +1,12 @@
+ @file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+ 
+ package dev.viaduct.persistence.runtime.node
++
+ import dev.viaduct.persistence.runtime.connection.ConnectionReferenceBuilder
+ import dev.viaduct.persistence.runtime.db.toGRT
+ import dev.viaduct.persistence.runtime.reflection.GeneratedBuilder
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.isEmpty
+ import kotlinx.serialization.json.JsonNull
+ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.buildJsonObject
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferencePlanner.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferencePlanner.kt
+index 8825776..095df1a 100644
+--- a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferencePlanner.kt
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/node/NodeReferencePlanner.kt
+@@ -1,10 +1,12 @@
+ @file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+ 
+ package dev.viaduct.persistence.runtime.node
++
+ import dev.viaduct.persistence.pggraphql.translation.ABSTRACT_LIST_PAGE_PREFIX
+ import dev.viaduct.persistence.runtime.connection.ConnectionPaginationArguments
+ import dev.viaduct.persistence.runtime.connection.ConnectionShape
+ import dev.viaduct.persistence.runtime.reflection.GeneratedTypeReflection
++import dev.viaduct.persistence.runtime.select.toFragment
+ import viaduct.api.reflect.CompositeField
+ import viaduct.api.reflect.Type
+ import viaduct.api.select.SelectionSet
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/AbstractReadTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/AbstractReadTest.kt
+index 00c4429..cc7d538 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/AbstractReadTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/AbstractReadTest.kt
+@@ -2,6 +2,9 @@
+ 
+ package dev.viaduct.persistence.runtime.db
+ 
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
++
+ import assertk.assertThat
+ import assertk.assertions.contains
+ import assertk.assertions.isEqualTo
+@@ -20,7 +23,7 @@ import kotlinx.coroutines.runBlocking
+ import kotlinx.serialization.json.Json
+ import kotlinx.serialization.json.jsonObject
+ import kotlinx.serialization.json.jsonPrimitive
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import kotlin.test.Test
+ import kotlin.test.assertFailsWith
+@@ -113,10 +116,10 @@ class AbstractReadTest {
+     @Test
+     fun `grt conversion narrows the root using Viaduct selectionSetFor`() {
+         val abstract = selections()
+-        val concrete = mockk<SelectionSet<AbstractPerson>>()
+-        every { abstract.selectionSetFor(AbstractPerson.Reflection) } returns concrete
++        val concrete = mockk<viaduct.engine.api.EngineSelectionSet>()
++        every { abstract.engineSelections().selectionSetForType("AbstractPerson") } returns concrete
+         val response = Json.parseToJsonElement("""{"__typename":"AbstractPerson","display":"Ada"}""").jsonObject
+-        assertThat(response.concreteSelections(abstract)).isSameInstanceAs(concrete)
++        assertThat(response.concreteSelections(abstract).engineSelections()).isSameInstanceAs(concrete)
+     }
+ 
+     @Test
+@@ -140,13 +143,11 @@ class AbstractReadTest {
+     }
+ 
+     private fun selections(): SelectionSet<AbstractActor> =
+-        mockk<SelectionSet<AbstractActor>>().also {
++        mockEngineSelections<AbstractActor>().also {
+             every { it.type } returns AbstractActor.Reflection
+-            every { it.isEmpty() } returns false
+-            every { it.toFragment() } returns
+-                OutputSelectionFragment(
+-                    "Main",
+-                    "fragment Main on AbstractActor { name }",
++            every { it.engineSelections().isTransitivelyEmpty() } returns false
++            every { it.engineSelections().toFragment() } returns
++                Fragment("fragment Main on AbstractActor { name }",
+                     emptyMap(),
+                 )
+         }
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcherTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcherTest.kt
+index c9b444c..cf320e4 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcherTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbBatchFetcherTest.kt
+@@ -2,6 +2,9 @@
+ 
+ package dev.viaduct.persistence.runtime.db
+ 
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslationSchema
+ import dev.viaduct.persistence.runtime.graphql.PgGraphqlExecutor
+ import dev.viaduct.persistence.runtime.graphql.PgGraphqlTransport
+@@ -20,7 +23,7 @@ import kotlinx.serialization.json.jsonArray
+ import kotlinx.serialization.json.jsonPrimitive
+ import kotlinx.serialization.json.put
+ import viaduct.api.context.ResolverExecutionContext
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.Query
+ import viaduct.errors.ErroneousFieldException
+@@ -111,17 +114,15 @@ private class BatchFetchFixture(
+ ) {
+     val requests = mutableListOf<List<String>>()
+     private val context by lazy { mockk<ResolverExecutionContext<Query>>() }
+-    private val selections by lazy { mockk<SelectionSet<AbstractActivity>>() }
++    private val selections = mockEngineSelections<AbstractActivity>()
+     private val reflection by lazy { mockk<GeneratedTypeReflection>() }
+     private val referencePlanner by lazy { mockk<NodeReferencePlanner>() }
+     private val hydrator by lazy { mockk<NodeReferenceHydrator>() }
+ 
+     init {
+         every { selections.type } returns AbstractActivity.Reflection
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                "fragment Main on AbstractActivity { title }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on AbstractActivity { title }",
+                 emptyMap(),
+             )
+         every { reflection.translationSchema(any()) } returns PgGraphqlTranslationSchema(emptyMap(), emptyMap())
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientFetchJsonTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientFetchJsonTest.kt
+index a3177f7..faffb31 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientFetchJsonTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientFetchJsonTest.kt
+@@ -1,5 +1,8 @@
+ package dev.viaduct.persistence.runtime.db
+ 
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
++
+ import io.ktor.client.HttpClient
+ import io.ktor.client.engine.mock.MockEngine
+ import io.ktor.client.engine.mock.respond
+@@ -12,7 +15,7 @@ import kotlinx.serialization.json.JsonNull
+ import kotlinx.serialization.json.jsonPrimitive
+ import viaduct.api.context.ExecutionContext
+ import viaduct.api.reflect.Type
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.NodeObject
+ import kotlin.reflect.KClass
+@@ -24,13 +27,11 @@ class DbClientFetchJsonTest {
+     @Test
+     fun `fetchJsonResult preserves partial data and structured upstream errors`() =
+         runBlocking {
+-            val selections = mockk<SelectionSet<FetchJsonFixtureNode>>()
+-            every { selections.isEmpty() } returns false
++            val selections = mockEngineSelections<FetchJsonFixtureNode>()
++            every { selections.engineSelections().isTransitivelyEmpty() } returns false
+             every { selections.type } returns FetchJsonFixtureType
+-            every { selections.toFragment() } returns
+-                OutputSelectionFragment(
+-                    "Main",
+-                    "fragment Main on FetchJsonFixtureNode { status }",
++            every { selections.engineSelections().toFragment() } returns
++                Fragment("fragment Main on FetchJsonFixtureNode { status }",
+                     emptyMap(),
+                 )
+             val engine =
+@@ -71,13 +72,11 @@ class DbClientFetchJsonTest {
+     @Test
+     fun `fetchJson returns raw pg_graphql JSON without converting it to a GRT`() =
+         runBlocking {
+-            val selections = mockk<SelectionSet<FetchJsonFixtureNode>>()
+-            every { selections.isEmpty() } returns false
++            val selections = mockEngineSelections<FetchJsonFixtureNode>()
++            every { selections.engineSelections().isTransitivelyEmpty() } returns false
+             every { selections.type } returns FetchJsonFixtureType
+-            every { selections.toFragment() } returns
+-                OutputSelectionFragment(
+-                    "Main",
+-                    "fragment Main on FetchJsonFixtureNode { status }",
++            every { selections.engineSelections().toFragment() } returns
++                Fragment("fragment Main on FetchJsonFixtureNode { status }",
+                     emptyMap(),
+                 )
+             val engine =
+@@ -100,13 +99,11 @@ class DbClientFetchJsonTest {
+     @Test
+     fun `filtered single result validates and returns paths after unwrapping the node`() =
+         runBlocking {
+-            val selections = mockk<SelectionSet<FetchJsonFixtureNode>>()
+-            every { selections.isEmpty() } returns false
++            val selections = mockEngineSelections<FetchJsonFixtureNode>()
++            every { selections.engineSelections().isTransitivelyEmpty() } returns false
+             every { selections.type } returns FetchJsonFixtureType
+-            every { selections.toFragment() } returns
+-                OutputSelectionFragment(
+-                    "Main",
+-                    "fragment Main on FetchJsonFixtureNode { status }",
++            every { selections.engineSelections().toFragment() } returns
++                Fragment("fragment Main on FetchJsonFixtureNode { status }",
+                     emptyMap(),
+                 )
+             val engine =
+@@ -183,13 +180,11 @@ class DbClientFetchJsonTest {
+         }
+ 
+     private fun selections(): SelectionSet<FetchJsonFixtureNode> =
+-        mockk<SelectionSet<FetchJsonFixtureNode>>().also { selections ->
+-            every { selections.isEmpty() } returns false
++        mockEngineSelections<FetchJsonFixtureNode>().also { selections ->
++            every { selections.engineSelections().isTransitivelyEmpty() } returns false
+             every { selections.type } returns FetchJsonFixtureType
+-            every { selections.toFragment() } returns
+-                OutputSelectionFragment(
+-                    "Main",
+-                    "fragment Main on FetchJsonFixtureNode { status }",
++            every { selections.engineSelections().toFragment() } returns
++                Fragment("fragment Main on FetchJsonFixtureNode { status }",
+                     emptyMap(),
+                 )
+         }
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientTest.kt
+index da76f2f..2baf619 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbClientTest.kt
+@@ -1,4 +1,7 @@
+ package dev.viaduct.persistence.runtime.db
++
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
+ import dev.viaduct.persistence.runtime.connection.ConnectionFieldValueContext
+ import dev.viaduct.persistence.runtime.connection.ConnectionPageRequest
+ import dev.viaduct.persistence.runtime.connection.ConnectionPath
+@@ -34,7 +37,7 @@ import viaduct.api.reflect.CompositeField
+ import viaduct.api.reflect.Field
+ import viaduct.api.reflect.Type
+ import viaduct.api.select.FieldCoordinate
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.CompositeOutput
+ import viaduct.api.types.GRT
+@@ -401,12 +404,10 @@ class DbClientTest {
+ 
+     @Test
+     fun `translates association-backed connections in ordinary db queries`() {
+-        val selections = mockk<SelectionSet<FixtureNode>>()
++        val selections = mockEngineSelections<FixtureNode>()
+         every { selections.type } returns FixtureTypes.node
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                "fragment Main on FixtureNode { members { edges { cursor node { uuidId } weight } } }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixtureNode { members { edges { cursor node { uuidId } weight } } }",
+                 emptyMap(),
+             )
+ 
+@@ -423,12 +424,10 @@ class DbClientTest {
+ 
+     @Test
+     fun `translates plain mutual connections in ordinary db queries`() {
+-        val selections = mockk<SelectionSet<FixturePlainGroup>>()
++        val selections = mockEngineSelections<FixturePlainGroup>()
+         every { selections.type } returns FixtureTypes.plainGroup
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                "fragment Main on FixturePlainGroup { members { edges { cursor node { uuidId } } } }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixturePlainGroup { members { edges { cursor node { uuidId } } } }",
+                 emptyMap(),
+             )
+ 
+@@ -508,15 +507,13 @@ class DbClientTest {
+ 
+     @Test
+     fun `does not request subselections for enum-valued fields`() {
+-        val requestedSelections = mockk<SelectionSet<FixtureNode>>()
++        val requestedSelections = mockEngineSelections<FixtureNode>()
+         every { requestedSelections.contains<FixtureNode>(any()) } returns true
+-        every { requestedSelections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                "fragment Main on FixtureNode { members status }",
++        every { requestedSelections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixtureNode { members status }",
+                 emptyMap(),
+             )
+-        val ownedSelections = mockk<SelectionSet<FixtureNode>>()
++        val ownedSelections = mockEngineSelections<FixtureNode>()
+         every { ownedSelections.type } returns FixtureTypes.node
+         stubConnectionSelections(requestedSelections)
+ 
+@@ -530,11 +527,9 @@ class DbClientTest {
+ 
+     @Test
+     fun `forwards all Viaduct connection pagination arguments to node references`() {
+-        val requestedSelections = mockk<SelectionSet<FixtureNode>>()
+-        every { requestedSelections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                """
++        val requestedSelections = mockEngineSelections<FixtureNode>()
++        every { requestedSelections.engineSelections().toFragment() } returns
++            Fragment("""
+                 fragment Main on FixtureNode {
+                   members(first: ${'$'}first, after: ${'$'}after, last: ${'$'}last, before: ${'$'}before)
+                 }
+@@ -547,7 +542,7 @@ class DbClientTest {
+                 ),
+             )
+         every { requestedSelections.contains<FixtureNode>(any()) } returns true
+-        val ownedSelections = mockk<SelectionSet<FixtureNode>>()
++        val ownedSelections = mockEngineSelections<FixtureNode>()
+         every { ownedSelections.type } returns FixtureTypes.node
+         stubConnectionSelections(requestedSelections)
+ 
+@@ -566,11 +561,9 @@ class DbClientTest {
+ 
+     @Test
+     fun `preserves schema-specific connection arguments and input values`() {
+-        val requestedSelections = mockk<SelectionSet<FixtureNode>>()
+-        every { requestedSelections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                """
++        val requestedSelections = mockEngineSelections<FixtureNode>()
++        every { requestedSelections.engineSelections().toFragment() } returns
++            Fragment("""
+                 fragment Main on FixtureNode {
+                   members(
+                     first: ${'$'}first,
+@@ -594,7 +587,7 @@ class DbClientTest {
+                 ),
+             )
+         every { requestedSelections.contains<FixtureNode>(any()) } returns true
+-        val ownedSelections = mockk<SelectionSet<FixtureNode>>()
++        val ownedSelections = mockEngineSelections<FixtureNode>()
+         every { ownedSelections.type } returns FixtureTypes.node
+         stubConnectionSelections(requestedSelections)
+ 
+@@ -612,9 +605,9 @@ class DbClientTest {
+     }
+ 
+     private fun stubConnectionSelections(requestedSelections: SelectionSet<FixtureNode>) {
+-        val connectionSelections = mockk<SelectionSet<FixtureConnection>>(relaxed = true)
+-        val edgeSelections = mockk<SelectionSet<FixtureEdge>>(relaxed = true)
+-        val pageInfoSelections = mockk<SelectionSet<FixturePageInfo>>(relaxed = true)
++        val connectionSelections = mockEngineSelections<FixtureConnection>(relaxed = true)
++        val edgeSelections = mockEngineSelections<FixtureEdge>(relaxed = true)
++        val pageInfoSelections = mockEngineSelections<FixturePageInfo>(relaxed = true)
+         every {
+             requestedSelections.selectionSetFor(FixtureNode.Fields.members)
+         } returns connectionSelections
+@@ -650,12 +643,10 @@ class DbClientTest {
+ class StoredEdgeResponseFieldTest {
+     @Test
+     fun `supports non-node composite edge associations`() {
+-        val selections = mockk<SelectionSet<FixtureAssociation>>()
++        val selections = mockEngineSelections<FixtureAssociation>()
+         every { selections.type } returns FixtureTypes.association
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Association",
+-                "fragment Association on FixtureAssociation { label }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixtureAssociation { label }",
+                 emptyMap(),
+             )
+         val field =
+@@ -682,12 +673,10 @@ class StoredEdgeResponseFieldTest {
+ 
+     @Test
+     fun `abstract connection selects custom fields directly on the public edge`() {
+-        val selections = mockk<SelectionSet<FixtureAssociation>>()
++        val selections = mockEngineSelections<FixtureAssociation>()
+         every { selections.type } returns FixtureTypes.association
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Association",
+-                "fragment Association on FixtureAssociation { label }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixtureAssociation { label }",
+                 emptyMap(),
+             )
+         val field =
+@@ -725,12 +714,10 @@ class StoredEdgeResponseFieldTest {
+ 
+     @Test
+     fun `translates nested connections on composite edge fields`() {
+-        val selections = mockk<SelectionSet<FixtureAssociation>>()
++        val selections = mockEngineSelections<FixtureAssociation>()
+         every { selections.type } returns FixtureTypes.association
+-        every { selections.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Association",
+-                "fragment Association on FixtureAssociation { related { nodes { uuidId } } }",
++        every { selections.engineSelections().toFragment() } returns
++            Fragment("fragment Main on FixtureAssociation { related { nodes { uuidId } } }",
+                 emptyMap(),
+             )
+         val field =
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbFetcherReferenceTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbFetcherReferenceTest.kt
+index 307e937..989740a 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbFetcherReferenceTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/DbFetcherReferenceTest.kt
+@@ -2,6 +2,9 @@
+ 
+ package dev.viaduct.persistence.runtime.db
+ 
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
++
+ import dev.viaduct.persistence.pggraphql.translation.PgGraphqlTranslationSchema
+ import dev.viaduct.persistence.pggraphql.translation.abstractAlias
+ import dev.viaduct.persistence.runtime.graphql.GraphqlQuery
+@@ -26,7 +29,7 @@ import kotlinx.serialization.json.JsonObject
+ import kotlinx.serialization.json.jsonPrimitive
+ import org.junit.jupiter.api.Test
+ import viaduct.api.context.ResolverExecutionContext
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.Query
+ import kotlin.test.assertEquals
+@@ -80,7 +83,7 @@ class DbFetcherReferenceTest {
+     fun `empty owned selections still fetch and hydrate references`() =
+         withFixture { fixture ->
+             runBlocking {
+-                every { fixture.owned.isEmpty() } returns true
++                every { fixture.owned.engineSelections().isTransitivelyEmpty() } returns true
+                 val actual = fixture.fetch("""{"data":{"activity":{"edges":[{"node":{"subject":null}}]}}}""")
+                 assertSame(fixture.node, actual)
+                 assertEquals(1, fixture.requests)
+@@ -139,8 +142,8 @@ class DbFetcherReferenceTest {
+ }
+ 
+ private class ReferenceFetchFixture {
+-    val owned by lazy { mockk<SelectionSet<AbstractActivity>>() }
+-    private val requested by lazy { mockk<SelectionSet<AbstractActivity>>() }
++    val owned = mockEngineSelections<AbstractActivity>()
++    private val requested = mockEngineSelections<AbstractActivity>()
+     val planner by lazy { mockk<DbQueryPlanner>() }
+     val hydrator by lazy { mockk<NodeReferenceHydrator>() }
+     val reference by lazy { mockk<NodeReferenceSelection>() }
+@@ -151,17 +154,15 @@ private class ReferenceFetchFixture {
+         private set
+ 
+     init {
+-        every { owned.isEmpty() } returns false
++        every { owned.engineSelections().isTransitivelyEmpty() } returns false
+     }
+ 
+     suspend fun fetch(response: String): AbstractActivity {
+         val referencePlanner = mockk<NodeReferencePlanner>()
+         val reflection = mockk<GeneratedTypeReflection>()
+         every { owned.type } returns AbstractActivity.Reflection
+-        every { owned.toFragment() } returns
+-            OutputSelectionFragment(
+-                "Main",
+-                "fragment Main on AbstractActivity { title }",
++        every { owned.engineSelections().toFragment() } returns
++            Fragment("fragment Main on AbstractActivity { title }",
+                 emptyMap(),
+             )
+         every { referencePlanner.plan(requested, owned) } returns listOf(reference)
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/NodeListReferenceTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/NodeListReferenceTest.kt
+index 6da4978..2ff3e6d 100644
+--- a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/NodeListReferenceTest.kt
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/db/NodeListReferenceTest.kt
+@@ -2,6 +2,9 @@
+ 
+ package dev.viaduct.persistence.runtime.db
+ 
++import dev.viaduct.persistence.runtime.select.mockEngineSelections
++import dev.viaduct.persistence.runtime.select.engineSelections
++
+ import dev.viaduct.persistence.runtime.node.NodeReferenceHydrator
+ import dev.viaduct.persistence.runtime.node.NodeReferenceKind
+ import dev.viaduct.persistence.runtime.node.NodeReferencePlanner
+@@ -13,7 +16,7 @@ import kotlinx.serialization.json.jsonObject
+ import viaduct.api.context.ResolverExecutionContext
+ import viaduct.api.globalid.GlobalID
+ import viaduct.api.reflect.Type
+-import viaduct.api.select.OutputSelectionFragment
++import viaduct.engine.api.fragment.Fragment
+ import viaduct.api.select.SelectionSet
+ import viaduct.api.types.NodeObject
+ import viaduct.api.types.Query
+@@ -26,13 +29,11 @@ class NodeListReferenceTest {
+     private fun reference() =
+         NodeReferencePlanner(reflection)
+             .plan(
+-                mockk<SelectionSet<ListOwner>> {
++                mockEngineSelections<ListOwner> {
+                     every { type } returns ListOwner.Reflection
+                     every { contains(ListOwner.Fields.records) } returns true
+-                    every { toFragment() } returns
+-                        OutputSelectionFragment(
+-                            "Main",
+-                            "fragment Main on ListOwner { records { id } }",
++                    every { engineSelections().toFragment() } returns
++                        Fragment("fragment Main on ListOwner { records { id } }",
+                             emptyMap(),
+                         )
+                 },
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index 41eeeb1..6d09f0a 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -1,21 +1,25 @@
+ pluginManagement {
+-    val viaductVersion: String by settings
+-
+     repositories {
+-        if (viaductVersion.endsWith("-SNAPSHOT")) {
+-            maven("https://central.sonatype.com/repository/maven-snapshots/")
++        providers.gradleProperty("viaductRepository").orNull?.let { repository ->
++            exclusiveContent {
++                forRepository { maven(repository) }
++                filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
++            }
+         }
++        maven("https://central.sonatype.com/repository/maven-snapshots/")
+         gradlePluginPortal()
+     }
+ }
+ 
+ dependencyResolutionManagement {
+-    val viaductVersion: String by settings
+-
+     repositories {
+-        if (viaductVersion.endsWith("-SNAPSHOT")) {
+-            maven("https://central.sonatype.com/repository/maven-snapshots/")
++        providers.gradleProperty("viaductRepository").orNull?.let { repository ->
++            exclusiveContent {
++                forRepository { maven(repository) }
++                filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
++            }
+         }
++        maven("https://central.sonatype.com/repository/maven-snapshots/")
+         mavenCentral()
+         gradlePluginPortal()
+     }
+diff --git a/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExport.kt b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExport.kt
+new file mode 100644
+index 0000000..16b3207
+--- /dev/null
++++ b/runtime/src/main/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExport.kt
+@@ -0,0 +1,29 @@
++@file:OptIn(viaduct.apiannotations.InternalApi::class, viaduct.apiannotations.ExperimentalApi::class)
++
++package dev.viaduct.persistence.runtime.select
++
++import viaduct.api.internal.InternalSelectionSet
++import viaduct.api.select.OutputSelectionFragment
++import viaduct.api.select.SelectionSet
++import viaduct.graphql.utils.SelectionsParserUtils.EntryPointFragmentName
++
++/** Serializes selections at the persistence boundary, where database query generation needs the engine representation. */
++fun SelectionSet<*>.toFragment(): OutputSelectionFragment {
++    val engineSelections = (this as? InternalSelectionSet)?.engineSelectionSet
++    val fragment = engineSelections?.toFragment()
++    if (engineSelections == null && selectedFieldCoordinates().isNotEmpty()) {
++        throw UnsupportedOperationException("Database query generation requires engine-backed selections")
++    }
++    return OutputSelectionFragment(
++        name = EntryPointFragmentName,
++        document =
++            fragment?.document?.takeIf { it.isNotEmpty() }
++                ?: "fragment $EntryPointFragmentName on ${type.name} { __typename }",
++        variables = if (fragment == null || fragment.document.isEmpty()) emptyMap() else fragment.variables.asMap(),
++    )
++}
++
++/** Includes directive and fragment expansion when deciding whether database work is needed. */
++fun SelectionSet<*>.isEmpty(): Boolean =
++    (this as? InternalSelectionSet)?.engineSelectionSet?.isTransitivelyEmpty()
++        ?: selectedFieldCoordinates().isEmpty()
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/MockEngineSelections.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/MockEngineSelections.kt
+new file mode 100644
+index 0000000..8d4e40e
+--- /dev/null
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/MockEngineSelections.kt
+@@ -0,0 +1,23 @@
++@file:OptIn(viaduct.apiannotations.InternalApi::class)
++
++package dev.viaduct.persistence.runtime.select
++
++import io.mockk.every
++import io.mockk.mockk
++import viaduct.api.internal.InternalSelectionSet
++import viaduct.api.select.SelectionSet
++import viaduct.api.types.CompositeOutput
++import viaduct.engine.api.EngineSelectionSet
++
++internal inline fun <reified T : CompositeOutput> mockEngineSelections(
++    relaxed: Boolean = false,
++    block: SelectionSet<T>.() -> Unit = {},
++): SelectionSet<T> {
++    val selections = mockk<SelectionSet<T>>(relaxed = relaxed, moreInterfaces = arrayOf(InternalSelectionSet::class))
++    val engine = mockk<EngineSelectionSet>(relaxed = true)
++    every { (selections as InternalSelectionSet).engineSelectionSet } returns engine
++    selections.block()
++    return selections
++}
++
++internal fun SelectionSet<*>.engineSelections(): EngineSelectionSet = (this as InternalSelectionSet).engineSelectionSet
+diff --git a/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExportTest.kt b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExportTest.kt
+new file mode 100644
+index 0000000..d6f3a9a
+--- /dev/null
++++ b/runtime/src/test/kotlin/dev/viaduct/persistence/runtime/select/SelectionSetExportTest.kt
+@@ -0,0 +1,46 @@
++@file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
++
++package dev.viaduct.persistence.runtime.select
++
++import io.mockk.every
++import io.mockk.mockk
++import viaduct.api.reflect.Type
++import viaduct.api.select.FieldCoordinate
++import viaduct.api.select.OutputSelectionFragment
++import viaduct.api.select.SelectionSet
++import viaduct.api.types.CompositeOutput
++import viaduct.engine.api.fragment.Fragment
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertTrue
++
++class SelectionSetExportTest {
++    @Test
++    fun `export preserves aliases fragments and variable values`() {
++        val selections = mockEngineSelections<CompositeOutput>()
++        val document = "fragment Main on User { alias: name ...Details } fragment Details on User { friends(first: ${'$'}count) { id } }"
++        val variables = mapOf("count" to 3)
++        every { selections.engineSelections().toFragment() } returns Fragment(document, variables)
++
++        assertEquals(OutputSelectionFragment("Main", document, variables), selections.toFragment())
++    }
++
++    @Test
++    fun `empty public selections export a valid fragment`() {
++        val type = mockk<Type<CompositeOutput>>()
++        every { type.name } returns "User"
++        val selections = SelectionSet.empty(type)
++
++        assertEquals(OutputSelectionFragment("Main", "fragment Main on User { __typename }", emptyMap()), selections.toFragment())
++        assertTrue(selections.isEmpty())
++    }
++
++    @Test
++    fun `nonempty selections without engine data fail explicitly`() {
++        val selections = mockk<SelectionSet<CompositeOutput>>()
++        every { selections.selectedFieldCoordinates() } returns setOf(FieldCoordinate("User", "name"))
++
++        assertFailsWith<UnsupportedOperationException> { selections.toFragment() }
++    }
++}

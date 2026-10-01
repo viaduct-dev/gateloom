@@ -3,6 +3,13 @@ pluginManagement {
     val pgPersistenceVersion: String by settings
 
     repositories {
+        exclusiveContent {
+            forRepository { maven(file("vendor/repository")) }
+            filter {
+                includeGroupByRegex("com\\.airbnb\\.viaduct.*")
+                includeGroupByRegex("dev\\.viaduct.*")
+            }
+        }
         if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
@@ -23,6 +30,13 @@ val pgPersistenceVersion: String by settings
 
 dependencyResolutionManagement {
     repositories {
+        exclusiveContent {
+            forRepository { maven(file("vendor/repository")) }
+            filter {
+                includeGroupByRegex("com\\.airbnb\\.viaduct.*")
+                includeGroupByRegex("dev\\.viaduct.*")
+            }
+        }
         if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }

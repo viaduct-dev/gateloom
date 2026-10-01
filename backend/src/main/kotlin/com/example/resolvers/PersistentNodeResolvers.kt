@@ -1,5 +1,7 @@
 package com.example.resolvers
 
+import dev.viaduct.persistence.runtime.select.toFragment
+
 import com.example.resolvers.resolverbases.NodeResolvers
 import dev.viaduct.persistence.runtime.db.DbClient
 import viaduct.api.FieldValue

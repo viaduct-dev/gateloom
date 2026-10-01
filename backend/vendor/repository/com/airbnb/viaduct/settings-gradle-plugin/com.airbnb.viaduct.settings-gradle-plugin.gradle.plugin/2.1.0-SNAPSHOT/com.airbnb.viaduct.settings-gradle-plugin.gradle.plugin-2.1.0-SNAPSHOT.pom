@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.airbnb.viaduct.settings-gradle-plugin</groupId>
+  <artifactId>com.airbnb.viaduct.settings-gradle-plugin.gradle.plugin</artifactId>
+  <version>2.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>Viaduct :: Settings Gradle Plugin</name>
+  <description>Gradle settings plugin for declaring Viaduct application topology.</description>
+  <url>https://viaduct.airbnb.tech/</url>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>airbnb</id>
+      <name>Airbnb, Inc.</name>
+      <email>viaduct-maintainers@airbnb.com</email>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:git://github.com/airbnb/viaduct.git</connection>
+    <developerConnection>scm:git:ssh://github.com/airbnb/viaduct.git</developerConnection>
+    <url>https://github.com/airbnb/viaduct</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>com.airbnb.viaduct.gradle</groupId>
+      <artifactId>settings</artifactId>
+      <version>2.1.0-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+</project>
