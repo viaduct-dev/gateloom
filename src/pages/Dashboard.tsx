@@ -3,12 +3,15 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
 import {
   connectionNodes,
-  executeGraphQL,
   GET_DASHBOARD_SUMMARY,
+  GET_CONNECTED_PROVIDERS,
   GET_GROUPS_WITH_SUMMARY,
   GROUP_PAGE_SIZE,
   type Connection,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
+const executePageQuery = createPageQueryExecutor("GetDashboardPage");
 
 interface GroupMember {
   id: string;
@@ -45,6 +48,9 @@ interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
 
 interface DashboardPage {
   groups: Connection<GroupResponse>;
+}
+
+interface ConnectedProviders {
   githubTeams: { id: string }[];
   githubOrgs: { id: string }[];
   discordServers: { id: string }[];
@@ -76,12 +82,12 @@ export default function Dashboard() {
 
   const { data: summaryData } = useQuery({
     queryKey: ["dashboardSummary"],
-    queryFn: () => executeGraphQL<{ dashboardSummary: DashboardSummary }>(GET_DASHBOARD_SUMMARY),
+    queryFn: () => executePageQuery<{ dashboardSummary: DashboardSummary }>(GET_DASHBOARD_SUMMARY),
   });
 
   const groupsQuery = useInfiniteQuery({
     queryKey: ["dashboard"],
-    queryFn: ({ pageParam }) => executeGraphQL<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
+    queryFn: ({ pageParam }) => executePageQuery<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
       first: GROUP_PAGE_SIZE,
       after: pageParam,
       nestedFirst: GROUP_PAGE_SIZE,
@@ -93,7 +99,11 @@ export default function Dashboard() {
         : undefined,
   });
 
-  const firstPage = groupsQuery.data?.pages[0];
+  const { data: providerData } = useQuery({
+    queryKey: ["connectedProviders"],
+    queryFn: () => executePageQuery<ConnectedProviders>(GET_CONNECTED_PROVIDERS),
+    enabled: isAdmin,
+  });
   const groups = (groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => ({
     ...group,
     members: connectionNodes(group.members),
@@ -110,9 +120,9 @@ export default function Dashboard() {
   const totalMembers = summary?.memberCount ?? groups.reduce((sum, g) => sum + g.members.length, 0);
 
   const providers = [
-    ((firstPage?.githubTeams?.length ?? 0) + (firstPage?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
-    (firstPage?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
-    (firstPage?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
+    ((providerData?.githubTeams?.length ?? 0) + (providerData?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
+    (providerData?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
+    (providerData?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
 
   const failedSyncs = groups.flatMap((g) =>
@@ -143,7 +153,7 @@ export default function Dashboard() {
         <MetricCard
           title="Connected Providers"
           value={(summary?.connectedProviderCount ?? providers.length).toString()}
-          subtitle={providers.join(", ") || "None configured"}
+          subtitle={providers.join(", ") || (summary?.connectedProviderCount ? "Configured providers" : "None configured")}
         />
       </section>
 

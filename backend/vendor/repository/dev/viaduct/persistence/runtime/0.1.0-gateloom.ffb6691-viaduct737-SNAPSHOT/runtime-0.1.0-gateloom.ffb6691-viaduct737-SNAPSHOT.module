@@ -1,0 +1,185 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "dev.viaduct.persistence",
+    "module": "runtime",
+    "version": "0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT",
+    "attributes": {
+      "org.gradle.status": "integration"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14.3"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.airbnb.viaduct",
+          "module": "api",
+          "version": {
+            "requires": "2.1.0-SNAPSHOT"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-core",
+          "version": {
+            "requires": "3.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-json",
+          "version": {
+            "requires": "1.7.3"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT.jar",
+          "url": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT.jar",
+          "size": 704463,
+          "sha512": "ec5fcdd50bccb3d16dfca26086f907177f6673809f03ea04b9a5caf16690a7c2a0caa20aaa1774b131265ce2860a5f43d252e66a3cca53c8b44d09cfeb97a128",
+          "sha256": "2878f7d8b1d04b7cde06623839800183303a640f955a8a0cc471b10b4ffb19f1",
+          "sha1": "2308049329e5004492389a60ad05bb5187789276",
+          "md5": "34fbb6cbb67ca770345112445aa7d91c"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.environment": "standard-jvm",
+        "org.gradle.jvm.version": 21,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime",
+        "org.jetbrains.kotlin.platform.type": "jvm"
+      },
+      "dependencies": [
+        {
+          "group": "com.airbnb.viaduct",
+          "module": "runtime",
+          "version": {
+            "requires": "2.1.0-SNAPSHOT"
+          }
+        },
+        {
+          "group": "com.graphql-java",
+          "module": "graphql-java",
+          "version": {
+            "requires": "22.3"
+          }
+        },
+        {
+          "group": "org.antlr",
+          "module": "ST4",
+          "version": {
+            "requires": "4.3.1"
+          }
+        },
+        {
+          "group": "com.airbnb.viaduct",
+          "module": "api",
+          "version": {
+            "requires": "2.1.0-SNAPSHOT"
+          }
+        },
+        {
+          "group": "io.ktor",
+          "module": "ktor-client-core",
+          "version": {
+            "requires": "3.2.0"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlinx",
+          "module": "kotlinx-serialization-json",
+          "version": {
+            "requires": "1.7.3"
+          }
+        },
+        {
+          "group": "org.jetbrains.kotlin",
+          "module": "kotlin-stdlib",
+          "version": {
+            "requires": "2.1.0"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT.jar",
+          "url": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT.jar",
+          "size": 704463,
+          "sha512": "ec5fcdd50bccb3d16dfca26086f907177f6673809f03ea04b9a5caf16690a7c2a0caa20aaa1774b131265ce2860a5f43d252e66a3cca53c8b44d09cfeb97a128",
+          "sha256": "2878f7d8b1d04b7cde06623839800183303a640f955a8a0cc471b10b4ffb19f1",
+          "sha1": "2308049329e5004492389a60ad05bb5187789276",
+          "md5": "34fbb6cbb67ca770345112445aa7d91c"
+        }
+      ]
+    },
+    {
+      "name": "sourcesElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "sources",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT-sources.jar",
+          "url": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT-sources.jar",
+          "size": 110939,
+          "sha512": "692de341dd41190a4b9f8c84e670fc73fd5c4bdbd9b974d762a661fcc6021703c87fed0df278cf4c3fb9f5718398e262addb8ba91869b1c4f5a573fc78049842",
+          "sha256": "c5d33e27ad31daec321dec177555f19c1fb6b7ed183f008070466aa1ee9cd047",
+          "sha1": "0549d8138e3912b66822ee78a4da533eabdf7246",
+          "md5": "ba46a4304e21b7463d02e695e3d1b4ac"
+        }
+      ]
+    },
+    {
+      "name": "javadocElements",
+      "attributes": {
+        "org.gradle.category": "documentation",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.docstype": "javadoc",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT-javadoc.jar",
+          "url": "runtime-0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT-javadoc.jar",
+          "size": 4317,
+          "sha512": "322fd3ceb7e0917c03acbdd80fd5b516343418af6d36b385e667bb68686c85eaf9522e121e381d427697718c6a00fc4ccef2f4b4c2a42d08b91acacc55c08346",
+          "sha256": "550ec14973f8b578934e463b335dadd611f1d007ca7ee583fde3bb2279e221ea",
+          "sha1": "1909115b313ed72c90609220d06ff383261b2e6b",
+          "md5": "ed0b456f333ada78c449573bbc02b48b"
+        }
+      ]
+    }
+  ]
+}

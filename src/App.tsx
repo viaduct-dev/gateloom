@@ -5,6 +5,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import AppShell from "@/components/AppShell";
+import LoadingIndicator from "@/components/LoadingIndicator";
+import QueryStatus from "@/components/QueryStatus";
 import { ImpersonationProvider } from "@/contexts/ImpersonationContext";
 import ImpersonationBanner from "@/components/ImpersonationBanner";
 import Auth from "./pages/Auth";
@@ -30,29 +32,32 @@ const App = () => {
   const [isInitializing, setIsInitializing] = useState(!supabaseConfigured);
   const [initError, setInitError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(supabaseConfigured);
+  const [initAttempt, setInitAttempt] = useState(0);
 
   useEffect(() => {
     if (supabaseConfigured) return;
 
+    let active = true;
+    setIsInitializing(true);
+    setInitError(null);
     initSupabase()
       .then(() => {
-        setIsReady(true);
-        setIsInitializing(false);
+        if (active) setIsReady(true);
       })
       .catch((error) => {
         console.error("[App] Failed to initialize Supabase:", error);
-        setInitError(error.message);
-        setIsInitializing(false);
+        if (active) setInitError(error.message);
+      })
+      .finally(() => {
+        if (active) setIsInitializing(false);
       });
-  }, []);
+    return () => { active = false; };
+  }, [initAttempt]);
 
   if (isInitializing) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950">
-        <div className="text-center">
-          <div className="mx-auto mb-4 h-8 w-8 animate-spin rounded-full border-b-2 border-blue-500" />
-          <p className="text-slate-400">Connecting to backend…</p>
-        </div>
+        <LoadingIndicator message="Connecting to backend…" detail="The server may be waking up. Please wait." />
       </div>
     );
   }
@@ -65,7 +70,7 @@ const App = () => {
           <Sonner />
           <BrowserRouter future={routerFuture}>
             <Routes>
-              <Route path="*" element={<Setup error={initError} />} />
+              <Route path="*" element={<Setup error={initError} onRetry={() => setInitAttempt((attempt) => attempt + 1)} />} />
             </Routes>
           </BrowserRouter>
         </TooltipProvider>
@@ -77,6 +82,7 @@ const App = () => {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ImpersonationProvider>
+          <QueryStatus />
           <Toaster />
           <Sonner />
           <ImpersonationBanner />

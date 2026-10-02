@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import People from "@/pages/People";
 import * as graphql from "@/lib/graphql";
 import { renderWithProviders } from "./helpers";
@@ -8,6 +9,8 @@ vi.mock("@/lib/graphql", async (importOriginal) => ({
   ...(await importOriginal<typeof graphql>()),
   executeGraphQL: vi.fn(),
 }));
+
+vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: vi.fn() }));
 
 const mockExecuteGraphQL = vi.mocked(graphql.executeGraphQL);
 
@@ -27,12 +30,15 @@ function connection<T>(nodes: T[]) {
 }
 
 beforeEach(() => {
+  mockExecuteGraphQL.mockReset();
+  vi.mocked(useImpersonation).mockReturnValue({ isAdmin: false, impersonation: null, startImpersonation: vi.fn(), stopImpersonation: vi.fn() });
   mockExecuteGraphQL.mockImplementation((query: string) => {
+    const data = {};
     if (query.includes("GetPersons")) {
-      return Promise.resolve({ persons: connection([PERSON]) });
+      Object.assign(data, { persons: connection([PERSON]) });
     }
     if (query.includes("GetExternalIdentities")) {
-      return Promise.resolve({ externalIdentities: connection([{
+      Object.assign(data, { externalIdentities: connection([{
         id: "RXh0ZXJuYWxJZGVudGl0eTppZGVudGl0eS0x",
         person: { id: PERSON.id },
         provider: "github",
@@ -41,7 +47,8 @@ beforeEach(() => {
         verifiedAt: null,
       }]) });
     }
-    return Promise.resolve({});
+    if (query.includes("PendingOnboardingRequests")) Object.assign(data, { pendingOnboardingRequests: [] });
+    return Promise.resolve(data);
   });
 });
 
@@ -53,10 +60,19 @@ describe("People", () => {
 
     expect(screen.getByText("GitHub")).toBeInTheDocument();
     expect(screen.getByText("@octocat")).toBeInTheDocument();
-    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(2);
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
+    expect(mockExecuteGraphQL.mock.calls[0][0]).not.toContain("PendingOnboardingRequests");
     expect(mockExecuteGraphQL.mock.calls.some(([query]) => query.includes("GetPersons"))).toBe(true);
     expect(mockExecuteGraphQL.mock.calls.some(([query]) => query.includes("GetExternalIdentities"))).toBe(true);
     expect(mockExecuteGraphQL.mock.calls.every(([query]) => !query.includes("GetPersonExternalIdentities"))).toBe(true);
+  });
+
+  it("includes the admin onboarding queue in the same request", async () => {
+    vi.mocked(useImpersonation).mockReturnValue({ isAdmin: true, impersonation: null, startImpersonation: vi.fn(), stopImpersonation: vi.fn() });
+    renderWithProviders(<People />);
+    await screen.findByText("Ada Lovelace");
+    expect(mockExecuteGraphQL).toHaveBeenCalledTimes(1);
+    expect(mockExecuteGraphQL.mock.calls[0][0]).toContain("PendingOnboardingRequests");
   });
 
   it("pages people and identities independently with their returned cursors", async () => {
@@ -76,9 +92,10 @@ describe("People", () => {
     };
 
     mockExecuteGraphQL.mockImplementation((query, variables) => {
+      const data = {};
       if (query.includes("GetPersons")) {
         const nextPage = variables?.after === "person-cursor";
-        return Promise.resolve({
+        Object.assign(data, {
           persons: {
             edges: [{ cursor: nextPage ? "person-cursor-2" : "person-cursor", node: nextPage ? nextPerson : PERSON }],
             pageInfo: {
@@ -90,7 +107,7 @@ describe("People", () => {
       }
       if (query.includes("GetExternalIdentities")) {
         const nextPage = variables?.after === "identity-cursor";
-        return Promise.resolve({
+        Object.assign(data, {
           externalIdentities: {
             edges: [{
               cursor: nextPage ? "identity-cursor-2" : "identity-cursor",
@@ -110,7 +127,7 @@ describe("People", () => {
           },
         });
       }
-      return Promise.resolve({});
+      return Promise.resolve(data);
     });
 
     renderWithProviders(<People />);

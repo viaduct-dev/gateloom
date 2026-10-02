@@ -10,7 +10,7 @@ class GitHubTeamProviderUsersResolver(
     private val viaAccessService: ViaAccessService,
 ) : GitHubTeamResolvers.ProviderUsers() {
     override suspend fun resolve(ctx: Context): List<ProviderUserView> {
-        val externalGroupId = ctx.getObjectValue().getId().internalID
+        val externalGroupId = ctx.getObjectValue().getIdOrThrow()!!.internalID
         val memberships = viaAccessService.getGitHubTeamMembershipsByGroup(ctx.authenticatedClient, externalGroupId)
         val groupIds = memberships.map { it.group_id }.distinct()
         return buildProviderUserViews(ctx, ctx.authenticatedClient, viaAccessService, groupIds, "github")

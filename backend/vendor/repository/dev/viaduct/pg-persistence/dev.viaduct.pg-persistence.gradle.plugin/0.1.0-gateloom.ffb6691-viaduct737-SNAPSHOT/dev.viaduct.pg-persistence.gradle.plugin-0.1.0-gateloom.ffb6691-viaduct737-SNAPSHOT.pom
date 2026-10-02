@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.viaduct.pg-persistence</groupId>
+  <artifactId>dev.viaduct.pg-persistence.gradle.plugin</artifactId>
+  <version>0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>PG Persistence: plugin</name>
+  <description>Schema-first PostgreSQL persistence tooling for Viaduct GraphQL applications</description>
+  <url>https://github.com/viaduct-dev/pg-persistence</url>
+  <inceptionYear>2026</inceptionYear>
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>viaduct-dev</id>
+      <name>Viaduct Developers</name>
+      <url>https://github.com/viaduct-dev</url>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:git://github.com/viaduct-dev/pg-persistence.git</connection>
+    <developerConnection>scm:git:ssh://github.com/viaduct-dev/pg-persistence.git</developerConnection>
+    <url>https://github.com/viaduct-dev/pg-persistence</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>dev.viaduct.persistence</groupId>
+      <artifactId>plugin</artifactId>
+      <version>0.1.0-gateloom.ffb6691-viaduct737-SNAPSHOT</version>
+    </dependency>
+  </dependencies>
+</project>

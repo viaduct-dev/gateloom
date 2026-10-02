@@ -77,7 +77,7 @@ jobs:
 
       - name: Run backend tests
         working-directory: backend
-        run: ./gradlew -x startSupabase test hibernateSchemaModelTest schemaGenerationIntegrationTest
+        run: ./gradlew -x startSupabase test productionSchemaUpgradeIntegrationTest hibernateSchemaModelTest schemaGenerationIntegrationTest
 
       - name: Install Chromium for Playwright
         working-directory: backend
@@ -116,6 +116,31 @@ jobs:
           E2E_GRAPHQL_URL: http://127.0.0.1:10000/graphql
         run: ./gradlew -x startSupabase e2eTest
 
+      - name: Run composed page browser tests
+        shell: bash
+        env:
+          VITE_GRAPHQL_ENDPOINT: http://127.0.0.1:10002/graphql
+          E2E_APP_URL: http://127.0.0.1:5174
+          E2E_API_URL: http://127.0.0.1:10002/graphql
+          E2E_GRAPHQL_URL: http://127.0.0.1:10002/graphql
+        run: |
+          set -euo pipefail
+          export VITE_SUPABASE_URL="$SUPABASE_URL"
+          export VITE_SUPABASE_PUBLISHABLE_KEY="$SUPABASE_ANON_KEY"
+          node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort > "$RUNNER_TEMP/gateloom-page-frontend.log" 2>&1 &
+          page_frontend_pid=$!
+          trap 'kill "$page_frontend_pid" 2>/dev/null || true; wait "$page_frontend_pid" 2>/dev/null || true' EXIT
+
+          for attempt in {1..60}; do
+            kill -0 "$page_frontend_pid"
+            if curl --silent --fail "$E2E_APP_URL" >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          curl --silent --fail "$E2E_APP_URL" >/dev/null
+          ./backend/gradlew -p backend -x startSupabase externalGroupDiscoveryE2eTest --console=plain
+
       - name: Upload service logs on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -124,6 +149,7 @@ jobs:
           path: |
             ${{ runner.temp }}/gateloom-frontend.log
             ${{ runner.temp }}/gateloom-backend.log
+            ${{ runner.temp }}/gateloom-page-frontend.log
             backend/build/reports/tests/**
             backend/build/test-results/**
 

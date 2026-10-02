@@ -77,7 +77,7 @@ class GroupMembersConnectionResolver(
             context = context,
             request =
                 NestedConnectionRequest(
-                    parentId = context.getObjectValue().getId().internalID,
+                    parentId = context.getObjectValue().getIdOrThrow()!!.internalID,
                     context = context,
                     pagination =
                         ConnectionPagination(
@@ -170,7 +170,7 @@ class GroupExternalAccessesConnectionResolver(
             context = context,
             request =
                 NestedConnectionRequest(
-                    parentId = context.getObjectValue().getId().internalID,
+                    parentId = context.getObjectValue().getIdOrThrow()!!.internalID,
                     context = context,
                     pagination =
                         ConnectionPagination(

@@ -14,8 +14,12 @@ import {
   IMPERSONATE_USER,
   INVITE_USER,
 } from "@/lib/graphql";
+import { createPageQueryExecutor } from "@/lib/page-query";
+
 import OnboardingModal from "@/components/OnboardingModal";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
+
+const executePageQuery = createPageQueryExecutor("GetPeoplePage");
 
 const PENDING_ONBOARDING_REQUESTS = `
   query PendingOnboardingRequests {
@@ -114,7 +118,7 @@ export default function People() {
 
   const personsQuery = useInfiniteQuery({
     queryKey: ["persons"],
-    queryFn: ({ pageParam }) => executeGraphQL<{ persons: Connection<Person> }>(GET_PERSONS, {
+    queryFn: ({ pageParam }) => executePageQuery<{ persons: Connection<Person> }>(GET_PERSONS, {
       first: PERSON_PAGE_SIZE,
       after: pageParam,
     }),
@@ -128,7 +132,7 @@ export default function People() {
 
   const identitiesQuery = useInfiniteQuery({
     queryKey: ["externalIdentities"],
-    queryFn: ({ pageParam }) => executeGraphQL<{ externalIdentities: Connection<ExternalIdentity> }>(GET_EXTERNAL_IDENTITIES, {
+    queryFn: ({ pageParam }) => executePageQuery<{ externalIdentities: Connection<ExternalIdentity> }>(GET_EXTERNAL_IDENTITIES, {
       first: PERSON_PAGE_SIZE,
       after: pageParam,
     }),
@@ -142,7 +146,7 @@ export default function People() {
 
   const { data: onboardingData } = useQuery({
     queryKey: ["pendingOnboardingRequests"],
-    queryFn: () => executeGraphQL<{ pendingOnboardingRequests: OnboardingRequest[] }>(PENDING_ONBOARDING_REQUESTS),
+    queryFn: () => executePageQuery<{ pendingOnboardingRequests: OnboardingRequest[] }>(PENDING_ONBOARDING_REQUESTS),
     enabled: isAdmin,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
@@ -210,8 +214,10 @@ export default function People() {
       await setIdentity.mutateAsync({ personId: editForm.person.id, ...id });
     }
 
-    await queryClient.invalidateQueries({ queryKey: ["persons"] });
-    await queryClient.invalidateQueries({ queryKey: ["externalIdentities"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["persons"] }),
+      queryClient.invalidateQueries({ queryKey: ["externalIdentities"] }),
+    ]);
     setEditForm(null);
   }
 

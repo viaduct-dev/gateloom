@@ -7,10 +7,12 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
     alias(libs.plugins.viaduct.module)
-    id("dev.viaduct.pg-persistence") version "0.1.0-SNAPSHOT"
+    id("dev.viaduct.pg-persistence")
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
+
+val pgPersistenceVersion: String by project
 
 dependencies {
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
@@ -81,6 +83,7 @@ dependencies {
     // Ktor test dependencies (upgraded to 3.2.0)
     testImplementation("io.ktor:ktor-server-test-host:3.2.0")
     testImplementation("io.ktor:ktor-client-content-negotiation:3.2.0")
+    testImplementation("io.ktor:ktor-client-mock:3.2.0")
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
@@ -91,12 +94,11 @@ dependencies {
     testImplementation(libs.hibernate.core)
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
-    implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
-    testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+    implementation("dev.viaduct.persistence:runtime:$pgPersistenceVersion")
+    testImplementation("dev.viaduct.persistence:plugin:$pgPersistenceVersion")
 }
 
 viaductPgPersistence {
-    packageName.set("com.example.schema.model")
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
@@ -169,7 +171,6 @@ tasks.withType<Test> {
         dependsOn(startSupabase)
     }
     exclude("**/examples/**")
-    // e2e.tests.enabled not set — E2E tests will skip themselves
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
     environment("SUPABASE_ANON_KEY", System.getenv("SUPABASE_ANON_KEY") ?: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH")
     environment("SUPABASE_SERVICE_ROLE_KEY", System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: "sb_secret_N7UND0UgjKTVK-Uodkm0Hg_xSvEMPvz")
@@ -177,13 +178,14 @@ tasks.withType<Test> {
 
 tasks.named<Test>("test") {
     exclude(
+        "**/e2e/**",
         "**/HibernateSchemaModelTest.class",
         "**/SchemaGenerationIntegrationTest.class",
         "**/ProductionSchemaUpgradeIntegrationTest.class",
+        "**/MigratedPageIntegrationTest.class",
     )
 }
 
-// ── Isolated test Supabase (spun up/down around E2E tests) ───────────────────
 // ── E2E tests — shared Supabase, per-test data isolation ─────────────────────
 // Podman's gvproxy on Apple Silicon doesn't support multiple simultaneous Supabase
 // instances (host port forwarding can't be customized per-container). E2E tests use
@@ -196,8 +198,11 @@ val e2eTest by tasks.registering(Test::class) {
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
     systemProperty("e2e.tests.enabled", "true")
-    // Only include the E2E test class — Kotest uses class name for JUnit discovery
-    include("**/OnboardingFlowE2ETest.class", "**/e2e/*")
+    include("**/e2e/*")
+    // This test owns a separate backend with provider fixtures; run its dedicated task.
+    exclude("**/ExternalGroupDiscoveryE2ETest*")
+    // The running app and database can change without changing test class files.
+    outputs.upToDateWhen { false }
     dependsOn(startSupabase, "testClasses")
 
     environment("SUPABASE_URL", System.getenv("SUPABASE_URL") ?: "http://127.0.0.1:54321")
@@ -211,6 +216,20 @@ val e2eTest by tasks.registering(Test::class) {
     // GraphQL API calls from the test JVM go directly to the backend (bypasses ngrok)
     environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10000/graphql")
     environment("E2E_API_URL", System.getenv("E2E_API_URL") ?: "http://localhost:10000/graphql")
+}
+
+tasks.register<Test>("externalGroupDiscoveryE2eTest") {
+    description = "Test discovery fragments over live Viaduct HTTP (requires Supabase and frontend on port 5174)"
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform()
+    include("**/ExternalGroupDiscoveryE2ETest.class")
+    outputs.upToDateWhen { false }
+    dependsOn(startSupabase, "testClasses")
+    environment(e2eTest.get().environment)
+    environment("E2E_APP_URL", System.getenv("E2E_APP_URL") ?: "http://localhost:5174")
+    environment("E2E_GRAPHQL_URL", System.getenv("E2E_GRAPHQL_URL") ?: "http://localhost:10002/graphql")
 }
 
 val installPlaywrightBrowsers by tasks.registering(JavaExec::class) {
@@ -262,13 +281,9 @@ val generateSchemaGenerationTestModel =
         dependsOn("assembleViaductCentralSchema")
         centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
         outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
-        packageName.set("com.example.schema.fixture")
         persistenceConfigFile.from(fixturePersistenceConfigFile)
     }
 
-sourceSets["test"].kotlin.srcDir(
-    layout.buildDirectory.dir("generated/schema-generation-test-model/kotlin")
-)
 sourceSets["test"].resources.srcDir(
     layout.buildDirectory.dir("generated/schema-generation-test-model/resources")
 )
@@ -291,11 +306,10 @@ val buildSchemaGenerationTestEffectiveModel =
                 task.persistenceConfigFile.from(fixturePersistenceConfigFile)
                 task.mappingFile.set(
             layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+                "generated/schema-generation-test-model/resources/META-INF/viaduct-persistence.hbm.xml"
             )
                 )
                 task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-                task.packageName.set("com.example.schema.fixture")
                 task.outputDirectory.set(
             layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
                 )
@@ -311,11 +325,10 @@ val buildCustomizedSchemaGenerationTestEffectiveModel =
             task.persistenceConfigFile.from(fixturePersistenceConfigFile)
             task.mappingFile.set(
             layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
+                "generated/schema-generation-test-model/resources/META-INF/viaduct-persistence.hbm.xml"
             )
             )
             task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-            task.packageName.set("com.example.schema.fixture")
             task.physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
             task.metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
             task.outputDirectory.set(
@@ -354,7 +367,9 @@ tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
-    include("**/ProductionSchemaUpgradeIntegrationTest.class")
+    include("**/ProductionSchemaUpgradeIntegrationTest.class", "**/MigratedPageIntegrationTest.class")
     systemProperty("production.schema.upgrade.test.enabled", "true")
+    inputs.dir("../src")
+    inputs.dir("../schema/migrations/core")
     dependsOn("testClasses")
 }

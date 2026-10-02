@@ -61,6 +61,7 @@ class OnboardingFlowE2ETest : FunSpec({
     lateinit var browser: Browser
     var adminToken: String? = null
     var adminUserId: String? = null
+    var adminPersonId: String? = null
     var newUserAuthId: String? = null
     var newUserPersonId: String? = null
 
@@ -90,6 +91,9 @@ class OnboardingFlowE2ETest : FunSpec({
 
     beforeSpec {
         if (!e2eEnabled) return@beforeSpec
+        require(java.net.URI(supabaseUrl).host in setOf("localhost", "127.0.0.1")) {
+            "Browser fixtures may only be created in local Supabase"
+        }
 
         playwright = Playwright.create()
         browser = playwright.chromium().launch()
@@ -103,10 +107,11 @@ class OnboardingFlowE2ETest : FunSpec({
             adminUserId = om.readTree(adminResp.bodyAsText())["id"].asText()
 
             // Ensure admin person record exists
-            http.databasePatch("$supabaseUrl/database/persons?auth_user_id=eq.$adminUserId") {
+            val adminPerson = http.databasePatch("$supabaseUrl/database/persons?auth_user_id=eq.$adminUserId") {
                 restHeaders(this)
                 setBody("""{"display_name":"E2E Admin"}""")
             }
+            adminPersonId = om.readTree(adminPerson.bodyAsText()).single()["_uuid_id"].asText()
 
             // Sign in as admin
             val tokenResp = http.post(apiUrl) {
@@ -136,20 +141,18 @@ class OnboardingFlowE2ETest : FunSpec({
         if (!e2eEnabled) return@afterSpec
 
         runBlocking {
-            newUserPersonId?.let { personId ->
+            for (personId in listOfNotNull(newUserPersonId, adminPersonId)) {
                 http.databaseDelete("$supabaseUrl/database/external_identities?person_id=eq.$personId") {
                     header("apikey", supabaseServiceKey)
                 }
                 http.databaseDelete("$supabaseUrl/database/onboarding_requests?person_id=eq.$personId") {
                     header("apikey", supabaseServiceKey)
                 }
+                http.databaseDelete("$supabaseUrl/database/persons?_uuid_id=eq.$personId") {
+                    header("apikey", supabaseServiceKey)
+                }
             }
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
-                http.databasePatch("$supabaseUrl/database/persons?auth_user_id=eq.$uid") {
-                    header("apikey", supabaseServiceKey)
-                    contentType(ContentType.Application.Json)
-                    setBody("""{"auth_user_id":null}""")
-                }
                 http.delete("$supabaseUrl/auth/v1/admin/users/$uid") {
                     header("Authorization", "Bearer $supabaseServiceJwt")
                     header("apikey", supabaseServiceKey)
@@ -158,6 +161,7 @@ class OnboardingFlowE2ETest : FunSpec({
         }
         browser.close()
         playwright.close()
+        http.close()
     }
 
     test("new user is gated to /onboard after first sign-in and cannot access app until approved") {
@@ -225,6 +229,7 @@ class OnboardingFlowE2ETest : FunSpec({
         val context: BrowserContext = browser.newContext(contextOptions)
         storageStateFile.delete()
         val page: Page = context.newPage()
+        val graphqlErrors = mutableListOf<String>()
 
         page.onConsoleMessage { message ->
             if (message.type() == "error" || message.type() == "warning") {
@@ -241,6 +246,7 @@ class OnboardingFlowE2ETest : FunSpec({
             if (response.url().endsWith("/graphql")) {
                 val body = runCatching { response.text() }.getOrNull()
                 if (body?.contains("\"errors\"") == true) {
+                    graphqlErrors += body
                     println("[E2E GraphQL error] ${response.status()} ${body.take(2000)}")
                 }
             }
@@ -308,11 +314,18 @@ class OnboardingFlowE2ETest : FunSpec({
             com.microsoft.playwright.Page.WaitForURLOptions().setTimeout(10000.0))
         page.url() shouldBe "$appUrl/"
 
-        // 7. Can navigate to groups without being redirected
-        page.navigate("$appUrl/groups")
-        page.waitForTimeout(2000.0)
+        // 7. The non-admin Groups page must actually load, not merely keep its URL.
+        val groupsResponse = page.waitForResponse({ it.url().endsWith("/graphql") &&
+            it.request().postData()?.contains("GetGroupsWithSummary") == true }) {
+            page.navigate("$appUrl/groups")
+        }
+        groupsResponse.status() shouldBe 200
+        val groupsResult = om.readTree(groupsResponse.text())
+        groupsResult["errors"] shouldBe null
+        groupsResult["data"]["groups"]["edges"].isArray shouldBe true
         page.url() shouldContain "/groups"
 
+        graphqlErrors shouldBe emptyList()
         context.close()
     }
 })

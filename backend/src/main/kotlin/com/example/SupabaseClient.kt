@@ -1261,7 +1261,7 @@ class AuthenticatedSupabaseClient internal constructor(
         val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_SERVER_ROLE" }
         return groups.mapNotNull { group ->
             val detail = selectRecords(
-                "DiscordServerRoleGroups", DISCORD_SERVER_ROLE_GROUP_FIELDS,
+                "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
                 com.example.services.DiscordServerRoleGroupEntity.serializer(),
                 PgGraphqlFilter.eq("externalGroupId", group.id), first = 1,
             ).firstOrNull()
@@ -1272,7 +1272,7 @@ class AuthenticatedSupabaseClient internal constructor(
     /** Looks up a Discord role group by the id of the ExternalGroup it backs (not its own row id). */
     suspend fun getDiscordServerRoleGroupById(externalGroupId: String): com.example.services.DiscordServerRoleGroupEntity? {
         return selectRecords(
-            "DiscordServerRoleGroups", DISCORD_SERVER_ROLE_GROUP_FIELDS,
+            "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
             com.example.services.DiscordServerRoleGroupEntity.serializer(),
             PgGraphqlFilter.eq("externalGroupId", externalGroupId), first = 1,
         ).firstOrNull()
@@ -1280,7 +1280,7 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun getDiscordServerRoleGroupsByServer(serverId: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
         val details = selectRecords(
-            "DiscordServerRoleGroups", DISCORD_SERVER_ROLE_GROUP_FIELDS,
+            "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
             com.example.services.DiscordServerRoleGroupEntity.serializer(),
             PgGraphqlFilter.eq("serverId", serverId),
         )
@@ -1293,7 +1293,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun createDiscordServerRoleGroup(serverId: String, roleId: String, roleName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity> {
         val group = createExternalGroup("DISCORD_SERVER_ROLE", "discord", roleId, roleName)
         val detail = insertRecord(
-            "DiscordServerRoleGroups", DISCORD_SERVER_ROLE_GROUP_FIELDS,
+            "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
             com.example.services.DiscordServerRoleGroupEntity.serializer(),
             PgGraphqlObject.of(
                 "externalGroupId" to group.id, "serverId" to serverId,

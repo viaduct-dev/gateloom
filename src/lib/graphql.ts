@@ -53,7 +53,15 @@ function debugError(...args: unknown[]) {
   }
 }
 
-export class PermissionError extends Error {
+/** A GraphQL response failure, distinct from a network or HTTP failure. */
+export class GraphQLResponseError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GraphQLResponseError";
+  }
+}
+
+export class PermissionError extends GraphQLResponseError {
   constructor(message: string) {
     super(message);
     this.name = "PermissionError";
@@ -157,7 +165,7 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
   if (result.errors) {
     debugError("[GraphQL] GraphQL errors:", result.errors);
     const message = result.errors[0]?.message || "GraphQL error";
-    throw PERMISSION_PATTERNS.test(message) ? new PermissionError(message) : new Error(message);
+    throw PERMISSION_PATTERNS.test(message) ? new PermissionError(message) : new GraphQLResponseError(message);
   }
 
   // Check for mutation payload userErrors (mutation payload pattern)
@@ -449,10 +457,6 @@ export const GET_GROUPS_WITH_SUMMARY = `
       }
       pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
-    githubTeams { id }
-    githubOrgs { id }
-    discordServers { id }
-    googleWorkspaces { id }
   }
 `;
 
@@ -465,6 +469,15 @@ export const GET_DASHBOARD_SUMMARY = `
       syncHealth
       failedSyncCount
     }
+  }
+`;
+
+export const GET_CONNECTED_PROVIDERS = `
+  query GetConnectedProviders {
+    githubTeams { id }
+    githubOrgs { id }
+    discordServers { id }
+    googleWorkspaces { id }
   }
 `;
 
@@ -740,8 +753,8 @@ export const GET_ASANA_PROJECTS = `
   }
 `;
 
-export const GET_EXTERNAL_GROUPS_PAGE = `
-  query GetExternalGroupsPage($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
+export const EXTERNAL_GROUPS_PAGE_FRAGMENT = `
+  fragment ExternalGroupsPageFields on Query {
     hasTenantPermission(tenantName: "github", permission: EDITOR)
     githubTeams {
       id name org slug createdAt
@@ -777,6 +790,13 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
+`;
+
+export const GET_EXTERNAL_GROUPS_PAGE = `
+  query GetExternalGroupsPage($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
+    ...ExternalGroupsPageFields
+  }
+  ${EXTERNAL_GROUPS_PAGE_FRAGMENT}
 `;
 
 export const GET_GITHUB_TEAMS_WITH_MEMBERSHIPS = `
@@ -815,8 +835,8 @@ export const DELETE_GITHUB_TEAM_MEMBERSHIP = `
   }
 `;
 
-export const GET_AVAILABLE_GITHUB_ORGS = `
-  query GetAvailableGitHubOrgs {
+export const AVAILABLE_GITHUB_ORGS_FRAGMENT = `
+  fragment AvailableGitHubOrgsFields on Query {
     availableGitHubOrgs {
       org
       teams {
@@ -828,6 +848,11 @@ export const GET_AVAILABLE_GITHUB_ORGS = `
       }
     }
   }
+`;
+
+export const GET_AVAILABLE_GITHUB_ORGS = `
+  query GetAvailableGitHubOrgs { ...AvailableGitHubOrgsFields }
+  ${AVAILABLE_GITHUB_ORGS_FRAGMENT}
 `;
 
 export const REGISTER_GITHUB_ORG = `
@@ -1029,10 +1054,15 @@ export const GET_DISCORD_SERVERS = `
   }
 `;
 
-export const GET_DISCORD_GUILDS = `
-  query GetDiscordGuilds {
+export const DISCORD_GUILDS_FRAGMENT = `
+  fragment DiscordGuildsFields on Query {
     discordGuilds { id name guildId createdAt }
   }
+`;
+
+export const GET_DISCORD_GUILDS = `
+  query GetDiscordGuilds { ...DiscordGuildsFields }
+  ${DISCORD_GUILDS_FRAGMENT}
 `;
 
 export const REGISTER_DISCORD_SERVER = `
@@ -1070,10 +1100,17 @@ export const SYNC_DISCORD_SERVER = `
   }
 `;
 
+export const AVAILABLE_DISCORD_ROLE_FRAGMENT = `
+  fragment AvailableDiscordRoleFields on DiscordServerRole {
+    id roleId name serverId
+  }
+`;
+
 export const GET_DISCORD_ROLES_FOR_SERVER = `
   query DiscordRolesForServer($serverId: ID!) {
-    discordRolesForServer(serverId: $serverId) { id roleId name serverId }
+    discordRolesForServer(serverId: $serverId) { ...AvailableDiscordRoleFields }
   }
+  ${AVAILABLE_DISCORD_ROLE_FRAGMENT}
 `;
 
 export const REGISTER_DISCORD_SERVER_ROLE = `

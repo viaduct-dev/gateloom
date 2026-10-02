@@ -1,8 +1,9 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import ExternalGroups from "@/pages/ExternalGroups";
 import * as graphql from "@/lib/graphql";
 import { renderWithProviders } from "./helpers";
+import { useQueryClient } from "@tanstack/react-query";
 
 vi.mock("@/lib/graphql", async (importOriginal) => ({
   ...(await importOriginal<typeof graphql>()),
@@ -67,8 +68,8 @@ const DISCORD_SERVER_ROLES = [
   },
 ];
 
-function setupMocks() {
-  mockExecuteGraphQL.mockImplementation((query: string) => {
+function setupMocks(pageOverrides: Record<string, unknown> = {}) {
+  mockExecuteGraphQL.mockImplementation((query: string, variables) => {
     if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
       hasTenantPermission: true,
       githubTeams: GITHUB_TEAMS,
@@ -77,10 +78,21 @@ function setupMocks() {
       discordServerRoles: [],
       googleWorkspaces: [],
       groups: groupConnection(),
+      ...pageOverrides,
+    });
+    if (query.includes("GetExternalGroupDiscovery")) return Promise.resolve({
+      availableGitHubOrgs: [],
+      discordGuilds: [],
+      ...Object.fromEntries(Object.entries(variables ?? {}).map(([alias, serverId]) => [alias, [{
+        id: `${serverId}:role-new`, roleId: "role-new", name: `Available role ${serverId}`, serverId,
+      }]])),
+    });
+    if (query.includes("RegisterDiscordServerRole")) return Promise.resolve({
+      registerDiscordServerRole: { userErrors: [], discordServerRole: { id: "new-role" } },
     });
     if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
     if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
-    if (query.includes("GetDiscordRoles")) return Promise.resolve({ discordRoles: [] });
+    if (query.includes("DiscordRolesForServer")) return Promise.resolve({ discordRolesForServer: [] });
     if (query.includes("SyncExternalGroup")) return Promise.resolve({ syncAsset: { userErrors: [], syncJob: { id: "gh-team-1", status: "PENDING" } } });
     if (query.includes("SyncDiscordServer")) return Promise.resolve({ syncDiscordServer: { userErrors: [], syncJob: { id: "sync-1", status: "PENDING" } } });
     if (query.includes("CreateGitHubTeamMembership")) return Promise.resolve({
@@ -319,5 +331,79 @@ describe("ExternalGroups page", () => {
 
     renderWithProviders(<ExternalGroups />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Sync Providers" })).toBeDisabled());
+  });
+});
+
+// Exercise the same cache invalidation used by sync polling without starting
+// long-lived timers in the component tests.
+function RefreshRegisteredGroups() {
+  const client = useQueryClient();
+  return <button onClick={() => client.invalidateQueries({ queryKey: ["externalGroupsPage"] })}>Refresh registered</button>;
+}
+
+describe("external group request consolidation", () => {
+  it("uses two page requests even with multiple registered Discord servers", async () => {
+    setupMocks({ discordServers: [...DISCORD_SERVERS, { ...DISCORD_SERVERS[0], id: "ds-2", name: "Second server" }] });
+    renderWithProviders(<ExternalGroups />);
+    await screen.findByText("Available role ds-2");
+    expect(mockExecuteGraphQL.mock.calls).toEqual([
+      [graphql.GET_EXTERNAL_GROUPS_PAGE, { first: graphql.GROUP_PAGE_SIZE, after: null, nestedFirst: graphql.GROUP_PAGE_SIZE }],
+      [expect.stringContaining("query GetExternalGroupDiscovery"), { server0: "ds-1", server1: "ds-2" }],
+    ]);
+  });
+
+  it("does not request discovery for non-editors", async () => {
+    setupMocks({ hasTenantPermission: false });
+    renderWithProviders(<ExternalGroups />);
+    await screen.findByText("platform-team");
+    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).toEqual([graphql.GET_EXTERNAL_GROUPS_PAGE]);
+  });
+
+  it("does not reload discovery when registered groups refresh or change order", async () => {
+    const servers = [...DISCORD_SERVERS, { ...DISCORD_SERVERS[0], id: "ds-2", name: "Second server" }];
+    setupMocks({ discordServers: servers });
+    renderWithProviders(<><RefreshRegisteredGroups /><ExternalGroups /></>);
+    await screen.findByText("Available role ds-2");
+    setupMocks({ discordServers: [...servers].reverse() });
+    await act(async () => fireEvent.click(screen.getByText("Refresh registered")));
+    expect(mockExecuteGraphQL.mock.calls.map(([query]) => query)).toEqual([
+      graphql.GET_EXTERNAL_GROUPS_PAGE,
+      expect.stringContaining("query GetExternalGroupDiscovery"),
+      graphql.GET_EXTERNAL_GROUPS_PAGE,
+    ]);
+  });
+
+  it("refreshes discovery after registering a role using its owning server", async () => {
+    renderWithProviders(<ExternalGroups />);
+    const roleName = await screen.findByText("Available role ds-1");
+    const card = roleName.parentElement!.parentElement!;
+    fireEvent.click(within(card).getByRole("button", { name: "Register" }));
+    await waitFor(() => expect(mockExecuteGraphQL.mock.calls.filter(([query]) => query.includes("query GetExternalGroupDiscovery"))).toHaveLength(2));
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(graphql.REGISTER_DISCORD_SERVER_ROLE, {
+      input: { serverId: "ds-1", roleId: "role-new", name: "Available role ds-1" },
+    });
+  });
+
+  it("shows partial discovery failures and can retry without reloading registered groups", async () => {
+    const normalMock = mockExecuteGraphQL.getMockImplementation()!;
+    let failing = true;
+    mockExecuteGraphQL.mockImplementation((query, variables) => {
+      if (failing && (query.includes("query GetExternalGroupDiscovery") || query === graphql.GET_AVAILABLE_GITHUB_ORGS)) {
+        return Promise.reject(new graphql.GraphQLResponseError("GitHub unavailable"));
+      }
+      if (query === graphql.GET_DISCORD_GUILDS) return Promise.resolve({
+        discordGuilds: [{ id: "guild-new", name: "Available Discord server", guildId: "guild-123", createdAt: "" }],
+      });
+      return normalMock(query, variables);
+    });
+    renderWithProviders(<ExternalGroups />);
+    await screen.findByText("Available Discord server");
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load: GitHub organizations");
+    expect(screen.getByText("platform-team")).toBeInTheDocument();
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry discovery" }));
+    await screen.findByText("Available role ds-1");
+    expect({ alert: screen.queryByRole("alert"), pageLoads: mockExecuteGraphQL.mock.calls.filter(([query]) => query === graphql.GET_EXTERNAL_GROUPS_PAGE).length })
+      .toEqual({ alert: null, pageLoads: 1 });
   });
 });

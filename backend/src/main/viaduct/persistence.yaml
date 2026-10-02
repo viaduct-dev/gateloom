@@ -1,3 +1,18 @@
+denyList:
+  types:
+    - AsanaProject
+    - AsanaProjectMembership
+    - DiscordServer
+    - DiscordServerMembership
+    - DiscordServerRole
+    - DiscordServerRoleMembership
+    - GitHubOrg
+    - GitHubOrgMembership
+    - GitHubTeam
+    - GitHubTeamMembership
+    - GoogleWorkspace
+    - GoogleWorkspaceMembership
+
 relationships:
   unidirectionalTargetForeignKeyFields:
     - Group.members
