@@ -60,6 +60,8 @@ auth/database. Start the frontend on port 5174 with
 `VITE_GRAPHQL_ENDPOINT=http://localhost:10002/graphql`; the test owns the backend
 on port 10002. GitHub and Discord upstream APIs use HTTP fixtures. Configure the
 local Supabase keys as for other E2E tests.
+CI runs this suite with its own frontend on port 5174, alongside the ordinary
+browser tests on port 5173, and includes both suites' reports in failure artifacts.
 
 ### Backend — Viaduct GraphQL (Kotlin/Ktor)
 
