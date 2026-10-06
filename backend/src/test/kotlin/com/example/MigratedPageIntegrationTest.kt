@@ -28,6 +28,9 @@ import java.util.concurrent.TimeUnit
 import java.io.File
 import java.sql.DriverManager
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import org.flywaydb.core.Flyway
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
@@ -57,6 +60,7 @@ class MigratedPageIntegrationTest : FunSpec({
     val serverId = "b0000000-0000-0000-0000-000000000001"
     val roleId = "b0000000-0000-0000-0000-000000000002"
     val claims = """{"sub":"$adminId","role":"authenticated","app_metadata":{"is_admin":true}}"""
+    val delayDescriptionReads = AtomicBoolean(false)
 
     fun connection() = DriverManager.getConnection(jdbcUrl, user, password)
     fun flyway() = Flyway.configure().dataSource(jdbcUrl, user, password)
@@ -83,6 +87,7 @@ class MigratedPageIntegrationTest : FunSpec({
             connection.commit()
             result
         }
+        if (delayDescriptionReads.get() && body["query"].asText().contains("{description}")) delay(100)
         respond(response, headers = headersOf(HttpHeaders.ContentType, "application/json"))
     })
     val injector = DelegatingTenantCodeInjector()
@@ -110,20 +115,47 @@ class MigratedPageIntegrationTest : FunSpec({
         }
     }
 
-    suspend fun page(constant: String, variables: Map<String, Any?> = mapOf("first" to 50, "nestedFirst" to 10)): JsonNode {
-        val query = frontendDocument(constant)
-        check(query.trimStart().startsWith("query ")) { "Missing frontend query $constant" }
-        val result = viaduct.execute(
-            ExecutionInput.create(
-                operationText = query,
-                variables = variables,
-                requestContext = RequestContext(GraphQLRequestContext(adminId, "local-token", true), client),
-            ),
-            SchemaId.Scoped("admin", scopes),
-        )
+    suspend fun execute(query: String, variables: Map<String, Any?> = emptyMap()): JsonNode {
+        val result = withTimeout(15_000) {
+            viaduct.execute(
+                ExecutionInput.create(
+                    operationText = query,
+                    variables = variables,
+                    requestContext = RequestContext(GraphQLRequestContext(adminId, "local-token", true), client),
+                ),
+                SchemaId.Scoped("admin", scopes),
+            )
+        }
         val response = mapper.valueToTree<JsonNode>(result.toSpecification())
         response["errors"]?.toString() shouldBe null
         return response["data"]
+    }
+
+    suspend fun page(constant: String, variables: Map<String, Any?> = mapOf("first" to 50, "nestedFirst" to 10)): JsonNode {
+        val query = frontendDocument(constant)
+        check(query.trimStart().startsWith("query ")) { "Missing frontend query $constant" }
+        return execute(query, variables)
+    }
+
+    fun seedBatchGroups() {
+        connection().use { connection ->
+            connection.createStatement().use { statement ->
+                statement.execute("""
+                    INSERT INTO public.persons (_uuid_id, display_name, email)
+                    SELECT gen_random_uuid(), 'Batch member ' || i, 'batch-' || i || '@example.com'
+                    FROM generate_series(1, 6) AS i
+                    WHERE NOT EXISTS (SELECT 1 FROM public.persons WHERE email = 'batch-' || i || '@example.com');
+                    INSERT INTO public.groups (_uuid_id, name, created_by)
+                    SELECT gen_random_uuid(), 'Batch group ' || i, '$adminId'::uuid
+                    FROM generate_series(1, 6) AS i
+                    WHERE NOT EXISTS (SELECT 1 FROM public.groups WHERE name = 'Batch group ' || i);
+                    INSERT INTO public.group_members (group_id, person_id)
+                    SELECT g._uuid_id, p._uuid_id FROM public.groups g CROSS JOIN public.persons p
+                    WHERE g.name LIKE 'Batch group %' AND p.display_name LIKE 'Batch member %'
+                    ON CONFLICT (group_id, person_id) DO NOTHING;
+                """.trimIndent())
+            }
+        }
     }
 
     beforeSpec {
@@ -156,6 +188,7 @@ class MigratedPageIntegrationTest : FunSpec({
                 """.trimIndent())
             }
         }
+
     }
 
     afterSpec {
@@ -233,22 +266,9 @@ class MigratedPageIntegrationTest : FunSpec({
 
     test("a page can hydrate more members than pg_graphql returns in one batch") {
         if (!enabled) return@test
+        seedBatchGroups()
         val names = (1..6).map { "Batch member $it" }
-        connection().use { connection ->
-            connection.createStatement().use { statement ->
-                statement.execute("""
-                    INSERT INTO public.persons (_uuid_id, display_name, email)
-                    SELECT gen_random_uuid(), 'Batch member ' || i, 'batch-' || i || '@example.com'
-                    FROM generate_series(1, 6) AS i;
-                    INSERT INTO public.groups (_uuid_id, name, created_by)
-                    SELECT gen_random_uuid(), 'Batch group ' || i, '$adminId'::uuid
-                    FROM generate_series(1, 6) AS i;
-                    INSERT INTO public.group_members (group_id, person_id)
-                    SELECT g._uuid_id, p._uuid_id FROM public.groups g CROSS JOIN public.persons p
-                    WHERE g.name LIKE 'Batch group %' AND p.display_name LIKE 'Batch member %';
-                """.trimIndent())
-            }
-        }
+
         val data = page("GET_GROUPS_WITH_SUMMARY")
         val groups = data["groups"]["edges"].map { it["node"] }
             .filter { it["name"].asText().startsWith("Batch group ") }
@@ -258,4 +278,100 @@ class MigratedPageIntegrationTest : FunSpec({
                 .shouldContainAll(names)
         }
     }
+    test("connection nodes and edges return the same persisted rows") {
+        if (!enabled) return@test
+        val data = execute("""
+            query {
+                groups(first: 20) {
+                    nodes { id name }
+                    edges { node { id name } }
+                }
+            }
+        """.trimIndent())
+        data["groups"]["nodes"].toList() shouldBe data["groups"]["edges"].map { it["node"] }
+    }
+
+    test("nodes and edges hydrate different selections of the same persisted node") {
+        if (!enabled) return@test
+        seedBatchGroups()
+        delayDescriptionReads.set(true)
+        try {
+            val data = execute("""
+                query { groups(first: 20) { nodes { id name } edges { node { id description } } } }
+            """.trimIndent())["groups"]
+            val group = data["nodes"].single { it["name"].asText() == "Production group" }
+            val edge = data["edges"].map { it["node"] }.single { it["id"] == group["id"] }
+            edge["description"].asText() shouldBe "Seeded before schema conversion"
+        } finally {
+            delayDescriptionReads.set(false)
+        }
+    }
+
+    test("root connections continue and page backwards with Viaduct cursors") {
+        if (!enabled) return@test
+        seedBatchGroups()
+        val first = execute("""
+            query { groups(first: 1) { edges { node { id } } pageInfo { endCursor } } }
+        """.trimIndent())["groups"]
+        val next = execute("""
+            query(${'$'}after: String!) {
+                groups(first: 1, after: ${'$'}after) {
+                    edges { node { id } }
+                    pageInfo { startCursor hasPreviousPage }
+                }
+            }
+        """.trimIndent(), mapOf("after" to first["pageInfo"]["endCursor"].asText()))["groups"]
+        val previous = execute("""
+            query(${'$'}before: String!) {
+                groups(last: 1, before: ${'$'}before) { edges { node { id } } }
+            }
+        """.trimIndent(), mapOf("before" to next["pageInfo"]["startCursor"].asText()))["groups"]
+        previous["edges"] shouldBe first["edges"]
+    }
+
+    test("nested aliases keep their independent page sizes") {
+        if (!enabled) return@test
+        seedBatchGroups()
+        val data = execute("""
+            query {
+                groups(first: 20) {
+                    edges { node {
+                        name
+                        one: members(first: 1) { edges { node { id } } }
+                        two: members(first: 2) { edges { node { id } } }
+                    } }
+                }
+            }
+        """.trimIndent())
+        val groups = data["groups"]["edges"].map { it["node"] }
+            .filter { it["name"].asText().startsWith("Batch group ") }
+        groups.map { it["one"]["edges"].size() to it["two"]["edges"].size() } shouldBe List(6) { 1 to 2 }
+    }
+
+    test("nested connections continue and page backwards with Viaduct cursors") {
+        if (!enabled) return@test
+        seedBatchGroups()
+        val group = execute("""
+            query {
+                groups(first: 20) {
+                    edges { node { id name members(first: 1) { edges { node { id } } pageInfo { endCursor } } } }
+                }
+            }
+        """.trimIndent())["groups"]["edges"].map { it["node"] }
+            .first { it["name"].asText().startsWith("Batch group ") }
+        val next = execute("""
+            query(${'$'}id: ID!, ${'$'}after: String!) {
+                group(id: ${'$'}id) {
+                    members(first: 1, after: ${'$'}after) { edges { node { id } } pageInfo { startCursor } }
+                }
+            }
+        """.trimIndent(), mapOf("id" to group["id"].asText(), "after" to group["members"]["pageInfo"]["endCursor"].asText()))["group"]["members"]
+        val previous = execute("""
+            query(${'$'}id: ID!, ${'$'}before: String!) {
+                group(id: ${'$'}id) { members(last: 1, before: ${'$'}before) { edges { node { id } } } }
+            }
+        """.trimIndent(), mapOf("id" to group["id"].asText(), "before" to next["pageInfo"]["startCursor"].asText()))["group"]["members"]
+        previous["edges"] shouldBe group["members"]["edges"]
+    }
+
 })

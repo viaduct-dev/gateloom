@@ -2,6 +2,18 @@ import java.io.ByteArrayOutputStream
 import dev.viaduct.persistence.gradle.BuildEffectiveHibernateModelTask
 import dev.viaduct.persistence.gradle.GenerateHibernateSchemaModelTask
 
+buildscript {
+    configurations.classpath {
+        resolutionStrategy.eachDependency {
+            if (requested.group.startsWith("com.airbnb.viaduct")) {
+                useVersion(providers.gradleProperty("viaductVersion").get())
+            } else if (requested.group == "dev.viaduct.persistence" && requested.name == "runtime") {
+                useVersion(providers.gradleProperty("pgPersistenceVersion").get())
+            }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
@@ -13,6 +25,18 @@ plugins {
 }
 
 val pgPersistenceVersion: String by project
+val pgPersistencePluginVersion: String by project
+// Keep the persistence dependencies on Gateloom's pinned Viaduct engine.
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group.startsWith("com.airbnb.viaduct")) {
+            useVersion(libs.versions.viaduct.get())
+        } else if (requested.group == "dev.viaduct.persistence" && requested.name == "runtime") {
+            useVersion(pgPersistenceVersion)
+        }
+    }
+}
+
 
 dependencies {
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
@@ -95,7 +119,7 @@ dependencies {
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
     implementation("dev.viaduct.persistence:runtime:$pgPersistenceVersion")
-    testImplementation("dev.viaduct.persistence:plugin:$pgPersistenceVersion")
+    testImplementation("dev.viaduct.persistence:plugin:$pgPersistencePluginVersion")
 }
 
 viaductPgPersistence {
@@ -274,7 +298,7 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-val fixturePersistenceConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence.yaml")
+val fixturePersistenceConfigFile = layout.projectDirectory.file("src/main/viaduct/pg-persistence.yaml")
 
 val generateSchemaGenerationTestModel =
     tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {

@@ -309,6 +309,18 @@ class AuthenticatedSupabaseClient internal constructor(
     private val pgGraphqlClient = PgGraphqlClient(httpClient, "$supabaseUrl/graphql/v1")
     private val pgGraphqlHeaders = mapOf("Authorization" to "Bearer $accessToken", "apikey" to supabaseKey)
 
+    suspend fun selectNodeIds(
+        type: String,
+        filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
+    ): List<String> =
+        pgGraphqlClient.selectRecords(
+            entity = PgGraphqlEntity(type),
+            selection = "id: uuidId",
+            recordDeserializer = StoredNodeId.serializer(),
+            filter = filter,
+            headers = pgGraphqlHeaders,
+        ).map(StoredNodeId::id)
+
     private suspend fun executeDatabase(
         document: String,
         variables: JsonObject = buildJsonObject {},
@@ -319,21 +331,18 @@ class AuthenticatedSupabaseClient internal constructor(
 
     private suspend fun groupMembers(
         filter: PgGraphqlFilter,
-        first: Int = 10_000,
     ): List<com.example.services.GroupMemberEntity> =
         pgGraphqlClient.selectRecords(
             entity = PgGraphqlEntity("GroupMember"),
             selection = GROUP_MEMBER_FIELDS,
             recordDeserializer = com.example.services.GroupMemberEntity.serializer(),
             filter = filter,
-            first = first,
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
         )
 
     private suspend fun persons(
         filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
-        first: Int = 10_000,
         ordered: Boolean = false,
     ): List<com.example.services.PersonEntity> =
         pgGraphqlClient.selectRecords(
@@ -341,7 +350,6 @@ class AuthenticatedSupabaseClient internal constructor(
             selection = PERSON_FIELDS,
             recordDeserializer = com.example.services.PersonEntity.serializer(),
             filter = filter,
-            first = first,
             orderBy =
                 if (ordered) {
                     listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST))
@@ -406,14 +414,12 @@ class AuthenticatedSupabaseClient internal constructor(
 
     private suspend fun externalGroups(
         filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
-        first: Int = 10_000,
     ): List<com.example.services.ExternalGroupEntity> =
         pgGraphqlClient.selectRecords(
             entity = PgGraphqlEntity("ExternalGroup"),
             selection = EXTERNAL_GROUP_FIELDS,
             recordDeserializer = com.example.services.ExternalGroupEntity.serializer(),
             filter = filter,
-            first = first,
             orderBy = listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST)),
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
@@ -421,28 +427,24 @@ class AuthenticatedSupabaseClient internal constructor(
 
     private suspend fun tenantAssets(
         filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
-        first: Int = 10_000,
     ): List<com.example.services.TenantAssetEntity> =
         pgGraphqlClient.selectRecords(
             entity = PgGraphqlEntity("TenantAsset"),
             selection = TENANT_ASSET_FIELDS,
             recordDeserializer = com.example.services.TenantAssetEntity.serializer(),
             filter = filter,
-            first = first,
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
         )
 
     private suspend fun tenantAssetPolicies(
         filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
-        first: Int = 10_000,
     ): List<com.example.services.TenantAssetPolicyEntity> =
         pgGraphqlClient.selectRecords(
             entity = PgGraphqlEntity("TenantAssetPolicy"),
             selection = TENANT_ASSET_POLICY_FIELDS,
             recordDeserializer = com.example.services.TenantAssetPolicyEntity.serializer(),
             filter = filter,
-            first = first,
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
         )
@@ -452,14 +454,12 @@ class AuthenticatedSupabaseClient internal constructor(
         selection: String,
         serializer: KSerializer<T>,
         filter: PgGraphqlFilter = PgGraphqlFilter.empty(),
-        first: Int = 10_000,
     ): List<T> =
         pgGraphqlClient.selectRecords(
             entity = PgGraphqlEntity(type),
             selection = selection,
             recordDeserializer = serializer,
             filter = filter,
-            first = first,
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
         )
@@ -639,7 +639,6 @@ class AuthenticatedSupabaseClient internal constructor(
                 selection = GROUP_FIELDS,
                 recordDeserializer = com.example.services.CheckboxGroupEntity.serializer(),
                 filter = PgGraphqlFilter.eq("uuidId", groupId),
-                first = 1,
                 naming = PgGraphqlRecordNaming.SNAKE_CASE,
                 headers = pgGraphqlHeaders,
             ).firstOrNull()
@@ -679,7 +678,7 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
-        return groupMembers(PgGraphqlFilter.eq("uuidId", memberId), first = 1).firstOrNull()
+        return groupMembers(PgGraphqlFilter.eq("uuidId", memberId)).firstOrNull()
     }
 
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
@@ -739,7 +738,7 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getPersonById(personId: String): com.example.services.PersonEntity? {
-        return persons(PgGraphqlFilter.eq("uuidId", personId), first = 1).firstOrNull()
+        return persons(PgGraphqlFilter.eq("uuidId", personId)).firstOrNull()
     }
 
     suspend fun getPersonsByIds(personIds: List<String>): List<com.example.services.PersonEntity> {
@@ -760,7 +759,7 @@ class AuthenticatedSupabaseClient internal constructor(
             )
         if (authUserId != null) {
             val existing =
-                persons(PgGraphqlFilter.eq("authUserId", authUserId), first = 1).firstOrNull()
+                persons(PgGraphqlFilter.eq("authUserId", authUserId)).firstOrNull()
             if (existing != null) return updatePersonFields(PgGraphqlFilter.eq("uuidId", existing.id), values)
         }
         return insertPerson(values)
@@ -768,7 +767,7 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun upsertPersonByEmail(email: String, displayName: String): com.example.services.PersonEntity {
         // Check if a person already exists for this email
-        val existingList = persons(PgGraphqlFilter.eq("email", email), first = 1)
+        val existingList = persons(PgGraphqlFilter.eq("email", email))
         if (existingList.isNotEmpty()) {
             return updatePersonFields(
                 PgGraphqlFilter.eq("uuidId", existingList.first().id),
@@ -835,7 +834,7 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
-        return externalGroups(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
+        return externalGroups(PgGraphqlFilter.eq("uuidId", id)).firstOrNull()
     }
 
     suspend fun createExternalGroup(
@@ -907,11 +906,11 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getTenantAssetByName(tenantName: String): com.example.services.TenantAssetEntity? {
-        return tenantAssets(PgGraphqlFilter.eq("tenantName", tenantName), first = 1).firstOrNull()
+        return tenantAssets(PgGraphqlFilter.eq("tenantName", tenantName)).firstOrNull()
     }
 
     suspend fun getTenantAssetById(id: String): com.example.services.TenantAssetEntity? {
-        return tenantAssets(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
+        return tenantAssets(PgGraphqlFilter.eq("uuidId", id)).firstOrNull()
     }
 
     suspend fun getTenantAssetPolicies(tenantAssetId: String): List<com.example.services.TenantAssetPolicyEntity> {
@@ -919,7 +918,7 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun getTenantAssetPolicyById(id: String): com.example.services.TenantAssetPolicyEntity? {
-        return tenantAssetPolicies(PgGraphqlFilter.eq("uuidId", id), first = 1).firstOrNull()
+        return tenantAssetPolicies(PgGraphqlFilter.eq("uuidId", id)).firstOrNull()
     }
 
     suspend fun userHasTenantAccess(userId: String, tenantName: String): Boolean {
@@ -1010,7 +1009,6 @@ class AuthenticatedSupabaseClient internal constructor(
                     GITHUB_TEAM_GROUP_FIELDS,
                     com.example.services.GitHubTeamGroupEntity.serializer(),
                     PgGraphqlFilter.eq("id", group.id),
-                    first = 1,
                 ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1038,7 +1036,6 @@ class AuthenticatedSupabaseClient internal constructor(
                     GITHUB_ORG_GROUP_FIELDS,
                     com.example.services.GitHubOrgGroupEntity.serializer(),
                     PgGraphqlFilter.eq("id", group.id),
-                    first = 1,
                 ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1107,7 +1104,6 @@ class AuthenticatedSupabaseClient internal constructor(
                     ASANA_PROJECT_GROUP_FIELDS,
                     com.example.services.AsanaProjectGroupEntity.serializer(),
                     PgGraphqlFilter.eq("id", group.id),
-                    first = 1,
                 ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1121,7 +1117,6 @@ class AuthenticatedSupabaseClient internal constructor(
                 ASANA_PROJECT_GROUP_FIELDS,
                 com.example.services.AsanaProjectGroupEntity.serializer(),
                 PgGraphqlFilter.eq("id", id),
-                first = 1,
             ).firstOrNull()
             ?: return null
         return group to detail
@@ -1187,7 +1182,7 @@ class AuthenticatedSupabaseClient internal constructor(
             val detail = selectRecords(
                 "DiscordOrgGroups", DISCORD_ORG_GROUP_FIELDS,
                 com.example.services.DiscordOrgGroupEntity.serializer(),
-                PgGraphqlFilter.eq("id", group.id), first = 1,
+                PgGraphqlFilter.eq("id", group.id),
             ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1241,7 +1236,7 @@ class AuthenticatedSupabaseClient internal constructor(
         return selectRecords(
             "DiscordOrgMemberships", DISCORD_ORG_MEMBERSHIP_FIELDS,
             com.example.services.DiscordOrgMembershipEntity.serializer(),
-            PgGraphqlFilter.eq("id", id), first = 1,
+            PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
@@ -1263,7 +1258,7 @@ class AuthenticatedSupabaseClient internal constructor(
             val detail = selectRecords(
                 "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
                 com.example.services.DiscordServerRoleGroupEntity.serializer(),
-                PgGraphqlFilter.eq("externalGroupId", group.id), first = 1,
+                PgGraphqlFilter.eq("externalGroupId", group.id),
             ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1274,7 +1269,7 @@ class AuthenticatedSupabaseClient internal constructor(
         return selectRecords(
             "DiscordServerRoleGroup", DISCORD_SERVER_ROLE_GROUP_FIELDS,
             com.example.services.DiscordServerRoleGroupEntity.serializer(),
-            PgGraphqlFilter.eq("externalGroupId", externalGroupId), first = 1,
+            PgGraphqlFilter.eq("externalGroupId", externalGroupId),
         ).firstOrNull()
     }
 
@@ -1315,7 +1310,7 @@ class AuthenticatedSupabaseClient internal constructor(
         return selectRecords(
             "DiscordServerRoleMemberships", DISCORD_SERVER_ROLE_MEMBERSHIP_FIELDS,
             com.example.services.DiscordServerRoleMembershipEntity.serializer(),
-            PgGraphqlFilter.eq("id", id), first = 1,
+            PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
@@ -1356,7 +1351,7 @@ class AuthenticatedSupabaseClient internal constructor(
             val detail = selectRecords(
                 "GoogleOrgGroups", GOOGLE_ORG_GROUP_FIELDS,
                 com.example.services.GoogleOrgGroupEntity.serializer(),
-                PgGraphqlFilter.eq("id", group.id), first = 1,
+                PgGraphqlFilter.eq("id", group.id),
             ).firstOrNull()
             detail?.let { group to it }
         }
@@ -1410,7 +1405,7 @@ class AuthenticatedSupabaseClient internal constructor(
         return selectRecords(
             "GoogleOrgMemberships", GOOGLE_ORG_MEMBERSHIP_FIELDS,
             com.example.services.GoogleOrgMembershipEntity.serializer(),
-            PgGraphqlFilter.eq("id", id), first = 1,
+            PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
@@ -1456,7 +1451,6 @@ class AuthenticatedSupabaseClient internal constructor(
                     PgGraphqlFilter.lte("nextRetryAt", now),
                 ),
             ),
-            first = 1,
             orderBy = listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.ASC_NULLS_FIRST)),
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
@@ -1482,7 +1476,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getSyncJobById(id: String): com.example.services.SyncJobEntity? {
         return selectRecords(
             "SyncJob", SYNC_JOB_FIELDS, com.example.services.SyncJobEntity.serializer(),
-            PgGraphqlFilter.eq("uuidId", id), first = 1,
+            PgGraphqlFilter.eq("uuidId", id),
         ).firstOrNull()
     }
 
@@ -1524,7 +1518,7 @@ class AuthenticatedSupabaseClient internal constructor(
                 PgGraphqlFilter.eq("externalGroupId", externalGroupId),
                 PgGraphqlFilter.eq("action", "RECONCILE_ASSET"),
                 PgGraphqlFilter.oneOf("status", listOf("PENDING", "RUNNING", "FAILED")),
-            ), first = 1,
+            ),
         ).isNotEmpty()
     }
 
@@ -1559,7 +1553,6 @@ class AuthenticatedSupabaseClient internal constructor(
                 PgGraphqlFilter.eq("action", action),
                 PgGraphqlFilter.oneOf("status", listOf("PENDING", "RUNNING")),
             ),
-            first = 1,
             orderBy = listOf(PgGraphqlOrder("createdAt", PgGraphqlOrderDirection.DESC_NULLS_LAST)),
             naming = PgGraphqlRecordNaming.SNAKE_CASE,
             headers = pgGraphqlHeaders,
@@ -1776,7 +1769,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getGitHubTeamMembershipById(id: String): com.example.services.GitHubTeamMembershipEntity? {
         return selectRecords(
             "GithubTeamMemberships", GITHUB_TEAM_MEMBERSHIP_FIELDS,
-            com.example.services.GitHubTeamMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id), first = 1,
+            com.example.services.GitHubTeamMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
@@ -1808,14 +1801,14 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getGitHubOrgMembershipById(id: String): com.example.services.GitHubOrgMembershipEntity? {
         return selectRecords(
             "GithubOrgMemberships", GITHUB_ORG_MEMBERSHIP_FIELDS,
-            com.example.services.GitHubOrgMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id), first = 1,
+            com.example.services.GitHubOrgMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
     suspend fun getAsanaProjectMembershipById(id: String): com.example.services.AsanaProjectMembershipEntity? {
         return selectRecords(
             "AsanaProjectMemberships", ASANA_PROJECT_MEMBERSHIP_FIELDS,
-            com.example.services.AsanaProjectMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id), first = 1,
+            com.example.services.AsanaProjectMembershipEntity.serializer(), PgGraphqlFilter.eq("id", id),
         ).firstOrNull()
     }
 
@@ -1867,7 +1860,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getAccessRequestById(id: String): com.example.services.AccessRequestEntity? {
         return selectRecords(
             "AccessRequest", ACCESS_REQUEST_FIELDS, com.example.services.AccessRequestEntity.serializer(),
-            PgGraphqlFilter.eq("uuidId", id), first = 1,
+            PgGraphqlFilter.eq("uuidId", id),
         ).firstOrNull()
     }
 
@@ -1937,7 +1930,7 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getImportRequestById(id: String): com.example.services.ImportRequestEntity? {
         return selectRecords(
             "ImportRequest", IMPORT_REQUEST_FIELDS, com.example.services.ImportRequestEntity.serializer(),
-            PgGraphqlFilter.eq("uuidId", id), first = 1,
+            PgGraphqlFilter.eq("uuidId", id),
         ).firstOrNull()
     }
 
@@ -2067,14 +2060,14 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getOnboardingRequestByPerson(personId: String): com.example.services.OnboardingRequestEntity? {
         return selectRecords(
             "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
-            PgGraphqlFilter.eq("personId", personId), first = 1,
+            PgGraphqlFilter.eq("personId", personId),
         ).firstOrNull()
     }
 
     suspend fun getOnboardingRequestById(id: String): com.example.services.OnboardingRequestEntity? {
         return selectRecords(
             "OnboardingRequest", ONBOARDING_REQUEST_FIELDS, com.example.services.OnboardingRequestEntity.serializer(),
-            PgGraphqlFilter.eq("uuidId", id), first = 1,
+            PgGraphqlFilter.eq("uuidId", id),
         ).firstOrNull()
     }
 
@@ -2168,3 +2161,6 @@ class AuthenticatedSupabaseClient internal constructor(
         }
     }
 }
+
+@Serializable
+private data class StoredNodeId(val id: String)

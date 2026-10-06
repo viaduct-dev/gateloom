@@ -8,6 +8,8 @@ import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.any
 import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.equalTo
+import com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
@@ -31,6 +33,7 @@ import org.koin.logger.slf4jLogger
 import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
+import viaduct.api.types.OffsetCursor
 
 /**
  * Integration tests for DbClient — verifies the shape of requests forwarded to the
@@ -224,67 +227,68 @@ class DbClientIntegrationTest : FunSpec({
         query shouldContain "fragment Main on"
     }
 
-    test("groups expose pg_graphql cursors and page info") {
+    test("groups expose Viaduct cursors and page info") {
         stubDbUpstream()
         dbUpstream.resetRequests()
+        val afterCursor = OffsetCursor.fromOffset(0).value
 
         testWithApp {
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ groups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                    """{"query":"{ groups(first: 1, after: \"$afterCursor\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
-            body["data"]["groups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
+            body["data"]["groups"]["edges"][0]["cursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
             body["data"]["groups"]["pageInfo"]["hasNextPage"].asBoolean() shouldBe false
-            body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+            body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
         }
 
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["first"].asInt() shouldBe 1
-        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+        forwarded["query"].asText().replace(Regex("\\s+"), "") shouldContain "first:1,offset:1"
     }
 
     test("myGroups preserves the connection arguments") {
         stubDbUpstream()
         dbUpstream.resetRequests()
+        val afterCursor = OffsetCursor.fromOffset(0).value
 
         testWithApp {
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ myGroups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                    """{"query":"{ myGroups(first: 1, after: \"$afterCursor\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
-            body["data"]["myGroups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
-            body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+            body["data"]["myGroups"]["edges"][0]["cursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
+            body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
         }
 
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["first"].asInt() shouldBe 1
-        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+        forwarded["query"].asText().replace(Regex("\\s+"), "") shouldContain "first:1,offset:1"
     }
 
-    test("groups forwards backward connection arguments") {
+    test("groups translates backward Viaduct bounds to database offsets") {
         stubDbUpstream()
         dbUpstream.resetRequests()
+        val beforeCursor = OffsetCursor.fromOffset(3).value
 
         testWithApp {
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ groups(last: 1, before: \"cursor-3\") { edges { cursor } pageInfo { hasPreviousPage startCursor } } }"}"""
+                    """{"query":"{ groups(last: 1, before: \"$beforeCursor\") { edges { cursor } pageInfo { hasPreviousPage startCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
@@ -294,8 +298,7 @@ class DbClientIntegrationTest : FunSpec({
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["last"].asInt() shouldBe 1
-        forwarded["variables"]["before"].asText() shouldBe "cursor-3"
+        forwarded["query"].asText().replace(Regex("\\s+"), "") shouldContain "first:1,offset:2"
     }
 
     test("hydrates all group nodes through one native batch db request") {
@@ -338,8 +341,16 @@ class DbClientIntegrationTest : FunSpec({
         requests.count { it.bodyAsString.contains("uuidId: {eq:") } shouldBe 0
     }
 
-    test("hydrates nodes and edges.node together with one merged db request") {
+    test("hydrates nodes and edges with their separately owned selections") {
         stubDbUpstream()
+        dbUpstream.stubFor(
+            post(urlEqualTo("/"))
+                .atPriority(0)
+                .withRequestBody(containing("{description}"))
+                .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(
+                    """{"data":{"groupCollection":{"edges":[{"node":{"uuidId":"$wireGroupUuid","description":"Description"}}]}}}""",
+                )),
+        )
         dbUpstream.resetRequests()
 
         testWithApp {
@@ -358,7 +369,7 @@ class DbClientIntegrationTest : FunSpec({
         }
 
         val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
+        requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 2
     }
 
     // ── Empty projection handling ────────────────────────────────────────────────
@@ -424,7 +435,7 @@ class DbClientIntegrationTest : FunSpec({
         query shouldContain "description"
     }
 
-    test("nested compatibility nodes are hydrated without one db request per group") {
+    test("nested compatibility nodes resolve through independently filtered parent pages") {
         val secondUuid = "00000000-0000-0000-0000-000000000002"
         val memberUuid = "00000000-0000-0000-0000-000000000003"
         val firstId = java.util.Base64.getEncoder()
@@ -448,21 +459,19 @@ class DbClientIntegrationTest : FunSpec({
                     ),
                 ),
         )
-        dbUpstream.stubFor(
-            post(urlEqualTo("/"))
-                .atPriority(1)
-                .withRequestBody(containing("parentIds"))
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupCollection":{"edges":[
-                          {"node":{"uuidId":"$wireGroupUuid","members":{"edges":[
-                            {"cursor":"m-1","node":{"uuidId":"$memberUuid"}}
-                          ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"m-1","endCursor":"m-1"}}}},
-                          {"node":{"uuidId":"$secondUuid","members":{"edges":[],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":null,"endCursor":null}}}}
-                        ]}}}"""
-                    ),
-                ),
-        )
+        listOf(wireGroupUuid to true, secondUuid to false).forEach { (parentId, hasMember) ->
+            val edges = if (hasMember) """[{"cursor":"m-1","node":{"uuidId":"$memberUuid"}}]""" else "[]"
+            dbUpstream.stubFor(
+                post(urlEqualTo("/"))
+                    .atPriority(0)
+                    .withRequestBody(matchingJsonPath("$.variables.id", equalTo(parentId)))
+                    .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(
+                        """{"data":{"groupCollection":{"edges":[{"node":{"members":{
+                          "edges":$edges,"pageInfo":{"hasNextPage":false,"endCursor":null}
+                        }}}]}}}""",
+                    )),
+            )
+        }
         dbUpstream.stubFor(
             post(urlEqualTo("/"))
                 .atPriority(1)
@@ -517,7 +526,7 @@ class DbClientIntegrationTest : FunSpec({
 
         val nestedRequests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .count { it.bodyAsString.contains("members(first:") }
-        nestedRequests shouldBe 1
+        nestedRequests shouldBe 2
     }
 
     test("real pg graphql response maps through Viaduct selection and GRT") {

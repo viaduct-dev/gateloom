@@ -1,6 +1,5 @@
 package com.example.resolvers
 
-import dev.viaduct.persistence.runtime.select.toFragment
 
 import com.example.resolvers.resolverbases.NodeResolvers
 import dev.viaduct.persistence.runtime.db.DbClient
@@ -29,8 +28,6 @@ class AccessRequestNodeResolver(
             ctx,
             "accessRequestCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -43,8 +40,6 @@ class DiscordServerRoleGroupNodeResolver(
             ctx,
             "discordServerRoleGroupCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -57,8 +52,6 @@ class ExternalGroupNodeResolver(
             ctx,
             "externalGroupCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -71,8 +64,6 @@ class ExternalGroupAccessNodeResolver(
             ctx,
             "externalGroupAccessCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -85,8 +76,6 @@ class ExternalIdentityNodeResolver(
             ctx,
             "externalIdentityCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -95,42 +84,8 @@ class GroupNodeResolver(
     private val dbClient: DbClient,
 ) : NodeResolvers.Group() {
     override suspend fun batchResolve(contexts: List<Context>): Map<Context, FieldValue<Group>> =
-        contexts
-            .groupBy(::selectionKey)
-            .values
-            .flatMap { batch ->
-                val representative = batch.first()
-                val groups =
-                    dbClient.fetchByInternalIds(
-                        ctx = representative,
-                        collectionField = "groupCollection",
-                        ids = batch.map { it.id.internalID }.distinct(),
-                        ownedSelections = representative.ownedSelections(),
-                        requestedSelections = representative.selections(),
-                    )
-                batch.map { context ->
-                    context to FieldValue.ofValue(groups.getValue(context.id.internalID))
-                }
-            }.toMap()
-
-    private fun selectionKey(context: Context): GroupSelectionKey {
-        val owned = context.ownedSelections().toFragment()
-        val requested = context.selections().toFragment()
-        return GroupSelectionKey(
-            ownedDocument = owned.document,
-            ownedVariables = owned.variables,
-            requestedDocument = requested.document,
-            requestedVariables = requested.variables,
-        )
-    }
+        dbClient.fetchByInternalIdsResult(contexts, "groupCollection")
 }
-
-private data class GroupSelectionKey(
-    val ownedDocument: String,
-    val ownedVariables: Map<String, Any?>,
-    val requestedDocument: String,
-    val requestedVariables: Map<String, Any?>,
-)
 
 @Resolver
 class GroupMemberNodeResolver(
@@ -141,8 +96,6 @@ class GroupMemberNodeResolver(
             ctx,
             "groupMemberCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -155,8 +108,6 @@ class ImportRequestNodeResolver(
             ctx,
             "importRequestCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -169,8 +120,6 @@ class OnboardingRequestNodeResolver(
             ctx,
             "onboardingRequestCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -183,8 +132,6 @@ class PersonNodeResolver(
             ctx,
             "personCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -197,8 +144,6 @@ class SyncJobNodeResolver(
             ctx,
             "syncJobCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -211,8 +156,6 @@ class TenantAssetNodeResolver(
             ctx,
             "tenantAssetCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }
 
@@ -225,7 +168,5 @@ class TenantAssetPolicyNodeResolver(
             ctx,
             "tenantAssetPolicyCollection",
             ctx.id.internalID,
-            ctx.ownedSelections(),
-            ctx.selections(),
         )
 }

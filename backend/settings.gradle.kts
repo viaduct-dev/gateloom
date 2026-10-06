@@ -1,23 +1,24 @@
 pluginManagement {
     val viaductVersion: String by settings
-    val pgPersistenceVersion: String by settings
+    val pgPersistencePluginVersion: String by settings
 
     repositories {
         exclusiveContent {
             forRepository { maven(file("vendor/repository")) }
-            filter {
-                includeGroupByRegex("com\\.airbnb\\.viaduct.*")
-                includeGroupByRegex("dev\\.viaduct.*")
+            filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
+        }
+        maven("https://central.sonatype.com/repository/maven-snapshots/")
+        gradlePluginPortal()
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == "dev.viaduct.pg-persistence") {
+                useModule("dev.viaduct.persistence:plugin:$pgPersistencePluginVersion")
             }
         }
-        if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
-            maven("https://central.sonatype.com/repository/maven-snapshots/")
-        }
-        gradlePluginPortal()
     }
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
-        id("dev.viaduct.pg-persistence") version pgPersistenceVersion
     }
 }
 
@@ -26,25 +27,18 @@ plugins {
 }
 
 val viaductVersion: String by settings
-val pgPersistenceVersion: String by settings
 
 dependencyResolutionManagement {
     repositories {
         exclusiveContent {
             forRepository { maven(file("vendor/repository")) }
-            filter {
-                includeGroupByRegex("com\\.airbnb\\.viaduct.*")
-                includeGroupByRegex("dev\\.viaduct.*")
-            }
+            filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
         }
-        if (viaductVersion.endsWith("-SNAPSHOT") || pgPersistenceVersion.endsWith("-SNAPSHOT")) {
-            maven("https://central.sonatype.com/repository/maven-snapshots/")
-        }
+        maven("https://central.sonatype.com/repository/maven-snapshots/")
         mavenCentral()
     }
     versionCatalogs {
         create("libs") {
-            // This injects a dynamic value that your TOML can reference.
             version("viaduct", viaductVersion)
         }
     }
