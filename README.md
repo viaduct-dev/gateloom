@@ -48,21 +48,19 @@ Services:
 
 ### Persistence dependency and database checks
 
-`backend/gradle.properties` pins `pgPersistenceVersion` for both the pg-persistence
-Gradle plugin and runtime. The current Viaduct and persistence artifacts are pinned
-in `backend/vendor/repository` so builds and deployments use a coherent snapshot
-containing the resolver hang fix. Docker verifies `backend/vendor/SHA256SUMS`;
-`backend/vendor/snapshot.json` records the source commits. See
-[`backend/vendor/README.md`](backend/vendor/README.md) for rebuild instructions.
-The build does not depend on a developer's local Maven repository or a sibling checkout.
+`backend/gradle.properties` pins the pg-persistence runtime and plugin artifacts
+from Maven Central's snapshot repository. Gateloom retains its Viaduct engine in
+`backend/vendor/repository`, including the resolver hang fix. Gradle uses the same
+engine for the persistence plugin and application; Docker verifies its
+`SHA256SUMS`. See [`backend/vendor/README.md`](backend/vendor/README.md) for provenance.
+No developer's local Maven repository or sibling checkout is required.
 
-Gateloom's database node resolvers use the requested selections, so their schema declarations
-explicitly include `@resolver(isSelective: true)`; `Group` also sets `isBatching: true`.
-This is an application choice, not a pg-persistence requirement. Fixed-selection resolvers can
-remain nonselective. Database node resolvers are implemented in
-`backend/src/main/kotlin/com/example/resolvers/PersistentNodeResolvers.kt`.
-External provider types remain excluded from persistence in
-`backend/src/main/viaduct/persistence.yaml`.
+Every persisted Node declares `@resolver(isSelective: true)`, as required by the
+pg-persistence plugin; `Group` also sets `isBatching: true`. The library derives
+scalar ownership and requested relationships from each generated node context.
+Connection field resolvers use `DbClient.fetchConnection` with Viaduct's modern
+connection arguments and cursors. External provider types remain excluded in
+`backend/src/main/viaduct/pg-persistence.yaml`.
 
 With local Supabase running, run these checks from `backend/`:
 

@@ -72,6 +72,22 @@ browser tests on port 5173, and includes both suites' reports in failure artifac
 - **Entry point**: `CracMain.kt` (CRaC path) or standard `embeddedServer` (non-CRaC path)
 - **DI**: Koin standalone container (not a Ktor plugin — survives checkpoint/restore)
 
+### Persistence dependencies
+
+`backend/gradle.properties` pins the published pg-persistence runtime and plugin
+snapshots. Gradle and Docker resolve persistence from Maven Central's snapshot
+repository. Viaduct remains pinned in `backend/vendor/repository` to preserve the
+VIADUCT-737 resolver hang fix; Docker verifies the recorded checksums. Gradle aligns
+the plugin's transitive Viaduct dependencies with this same engine.
+
+Root and nested connections call `DbClient.fetchConnection` with their generated
+Viaduct contexts. Viaduct validates paging arguments and supplies offset cursors
+and PageInfo. Plain list queries use `PgGraphqlClient.selectRecords`, which loads
+all accessible records and keeps database continuation cursors internal.
+Selective node resolvers pass their contexts to the runtime; batch node resolvers
+use `fetchByInternalIdsResult` to preserve independent successes and failures.
+Persistence policies live in `backend/src/main/viaduct/pg-persistence.yaml`.
+
 ### Database — Supabase PostgreSQL
 
 - **Local**: Runs in Podman containers via Supabase CLI

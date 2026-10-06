@@ -10,9 +10,9 @@ type Group implements Node @scope(to: ["default"]) @db @resolver(isSelective: tr
   """Audit metadata only — carries no permission weight."""
   createdBy: ID!
   status: GroupStatus!
-  members(first: Int, after: String, last: Int, before: String): GroupMemberCollection! @resolver(isSelective: true, isBatching: true)
+  members(first: Int, after: String, last: Int, before: String): GroupMemberCollection! @resolver(isSelective: true)
   """External groups this group grants access to."""
-  externalAccesses(first: Int, after: String, last: Int, before: String): ExternalGroupAccessCollection! @resolver(isSelective: true, isBatching: true)
+  externalAccesses(first: Int, after: String, last: Int, before: String): ExternalGroupAccessCollection! @resolver(isSelective: true)
   createdAt: DateTime!
   updatedAt: DateTime!
 }

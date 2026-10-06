@@ -1,0 +1,30 @@
+types:
+  AsanaProject:
+    excluded: true
+  AsanaProjectMembership:
+    excluded: true
+  DiscordServer:
+    excluded: true
+  DiscordServerMembership:
+    excluded: true
+  DiscordServerRole:
+    excluded: true
+  DiscordServerRoleMembership:
+    excluded: true
+  GitHubOrg:
+    excluded: true
+  GitHubOrgMembership:
+    excluded: true
+  GitHubTeam:
+    excluded: true
+  GitHubTeamMembership:
+    excluded: true
+  GoogleWorkspace:
+    excluded: true
+  GoogleWorkspaceMembership:
+    excluded: true
+  Group:
+    fields:
+      members:
+        relationship:
+          storage: targetForeignKey

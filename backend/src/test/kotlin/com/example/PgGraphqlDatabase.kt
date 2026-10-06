@@ -139,11 +139,10 @@ internal class PgGraphqlDatabase(
             entity = PgGraphqlEntity(table.type),
             selection = selection(table, parameters["select"]),
             filter = filter,
-            first = first,
             orderBy = parameters["order"]?.let(::orderValues) ?: JsonArray(emptyList()),
             headers = credentials.headers,
         )
-        return json.encodeToString(JsonArray(nodes.map(::toDatabaseNames)))
+        return json.encodeToString(JsonArray(nodes.take(first).map(::toDatabaseNames)))
     }
 
     private suspend fun insert(

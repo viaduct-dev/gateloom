@@ -26,7 +26,7 @@ COPY backend/build.gradle.kts build.gradle.kts
 COPY backend/settings.gradle.kts settings.gradle.kts
 COPY backend/gradle.properties gradle.properties
 
-# Use the same unreleased Viaduct/persistence artifacts tested locally.
+# Preserve the pinned Viaduct engine; pg-persistence resolves from Maven Central snapshots.
 COPY backend/vendor/ vendor/
 RUN cd vendor && sha256sum -c SHA256SUMS
 
