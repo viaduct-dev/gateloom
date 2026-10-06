@@ -7,6 +7,9 @@ pluginManagement {
             forRepository { maven(file("vendor/repository")) }
             filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
         }
+        providers.gradleProperty("pgPersistencePluginRepository").orNull?.let { repository ->
+            maven(repository)
+        }
         maven("https://central.sonatype.com/repository/maven-snapshots/")
         gradlePluginPortal()
     }
@@ -33,6 +36,9 @@ dependencyResolutionManagement {
         exclusiveContent {
             forRepository { maven(file("vendor/repository")) }
             filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
+        }
+        providers.gradleProperty("pgPersistencePluginRepository").orNull?.let { repository ->
+            maven(repository)
         }
         maven("https://central.sonatype.com/repository/maven-snapshots/")
         mavenCentral()

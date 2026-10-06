@@ -55,12 +55,19 @@ engine for the persistence plugin and application; Docker verifies its
 `SHA256SUMS`. See [`backend/vendor/README.md`](backend/vendor/README.md) for provenance.
 No developer's local Maven repository or sibling checkout is required.
 
-Every persisted Node declares `@resolver(isSelective: true)`, as required by the
-pg-persistence plugin; `Group` also sets `isBatching: true`. The library derives
-scalar ownership and requested relationships from each generated node context.
+Persistent node resolver implementations retain Kotlin `@Resolver`. The pg-persistence
+plugin supplies their missing SDL `@resolver(isSelective: true)` declarations automatically;
+`Group` also gets `isBatching: true` from its `batchResolve` implementation. Explicit SDL
+metadata remains authoritative. The library derives scalar ownership and requested
+relationships from each generated node context.
 Connection field resolvers use `DbClient.fetchConnection` with Viaduct's modern
 connection arguments and cursors. External provider types remain excluded in
 `backend/src/main/viaduct/pg-persistence.yaml`.
+
+To verify an unpublished plugin build, publish it to a local Maven directory using the
+version in `pgPersistencePluginVersion` and pass
+`-PpgPersistencePluginRepository=/path/to/repository` to Gradle. This optional override
+uses the same runtime pin and vendored Viaduct engine as the published build.
 
 With local Supabase running, run these checks from `backend/`:
 
