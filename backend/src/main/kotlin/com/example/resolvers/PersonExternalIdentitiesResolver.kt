@@ -11,7 +11,6 @@ import viaduct.api.grts.ExternalIdentity
 @Resolver
 class PersonExternalIdentitiesResolver : QueryResolvers.PersonExternalIdentities() {
     override suspend fun resolve(ctx: Context): List<ExternalIdentity> {
-        require(ctx.isAdmin) { "Admin required" }
         return ctx.authenticatedClient.selectNodeIds(
             type = "ExternalIdentity",
             filter = PgGraphqlFilter.eq("personId", ctx.arguments.personId.internalID),

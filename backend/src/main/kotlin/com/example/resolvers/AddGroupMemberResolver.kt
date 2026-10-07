@@ -15,7 +15,6 @@ class AddGroupMemberResolver(
     override suspend fun resolve(ctx: Context): AddGroupMemberPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
 
             val input = ctx.arguments.input
             val groupId = input.groupId.internalID

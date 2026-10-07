@@ -231,13 +231,13 @@ extend type Query @scope(to: ["default"]) {
   myExternalIdentities: [ExternalIdentity!]! @resolver(isSelective: true)
 
   """List all persons. Requires admin."""
-  persons(first: Int, after: String, last: Int, before: String): PersonCollection! @resolver(isSelective: true)
+  persons(first: Int, after: String, last: Int, before: String): PersonCollection! @resolver(isSelective: true) @requiresAdmin
 
   """List all external identities. Requires admin."""
-  externalIdentities(first: Int, after: String, last: Int, before: String): ExternalIdentityCollection! @resolver(isSelective: true)
+  externalIdentities(first: Int, after: String, last: Int, before: String): ExternalIdentityCollection! @resolver(isSelective: true) @requiresAdmin
 
   """Get external identities for a specific person. Requires admin."""
-  personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver(isSelective: true)
+  personExternalIdentities(personId: ID! @idOf(type: "Person")): [ExternalIdentity!]! @resolver(isSelective: true) @requiresAdmin
 
   """
   List all registered external groups for a tenant, including their requestable flag.
@@ -252,7 +252,7 @@ extend type Query @scope(to: ["default"]) {
   hasTenantPermission(tenantName: String!, permission: TenantPermission!): Boolean! @resolver
 
   """List pending onboarding requests. Admin only."""
-  pendingOnboardingRequests: [OnboardingRequest!]! @resolver(isSelective: true)
+  pendingOnboardingRequests: [OnboardingRequest!]! @resolver(isSelective: true) @requiresAdmin
 
   """Get the current user's own onboarding request, if any."""
   myOnboardingRequest: OnboardingRequest @resolver(isSelective: true)
@@ -260,22 +260,22 @@ extend type Query @scope(to: ["default"]) {
 
 extend type Mutation @scope(to: ["default"]) {
   """Create a new person. Requires admin."""
-  createPerson(input: CreatePersonInput!): PersonPayload! @resolver
+  createPerson(input: CreatePersonInput!): PersonPayload! @resolver @requiresAdmin
 
   """Update a person's display name and email. Requires admin."""
-  updatePerson(input: UpdatePersonInput!): PersonPayload! @resolver
+  updatePerson(input: UpdatePersonInput!): PersonPayload! @resolver @requiresAdmin
 
   """Delete a person and all their group memberships and external identities. Requires admin."""
-  deletePerson(personId: ID! @idOf(type: "Person")): VoidPayload! @resolver
+  deletePerson(personId: ID! @idOf(type: "Person")): VoidPayload! @resolver @requiresAdmin
 
   """Remove a specific external identity from a person. Requires admin."""
-  removeExternalIdentity(identityId: ID! @idOf(type: "ExternalIdentity")): VoidPayload! @resolver
+  removeExternalIdentity(identityId: ID! @idOf(type: "ExternalIdentity")): VoidPayload! @resolver @requiresAdmin
 
   """
   Set or update an external identity for a person (github, asana, or any future provider).
   Requires admin.
   """
-  setIdentity(input: SetIdentityInput!): ExternalIdentityPayload! @resolver
+  setIdentity(input: SetIdentityInput!): ExternalIdentityPayload! @resolver @requiresAdmin
 
   """
   Grant a group access to a tenant. Requires OWNER on that TenantAsset.
@@ -303,15 +303,15 @@ extend type Mutation @scope(to: ["default"]) {
   Merge two persons into one. All group memberships and external identities from
   sourcePersonId are re-parented to targetPersonId; the source person is deleted.
   Use when you discover that two imported persons represent the same human.
-  Requires EDITOR on the default tenant.
+  Requires admin and EDITOR on the default tenant.
   """
-  mergePersons(targetPersonId: String!, sourcePersonId: String!): VoidPayload! @resolver
+  mergePersons(targetPersonId: String!, sourcePersonId: String!): VoidPayload! @resolver @requiresAdmin
 
   """
   Invite a new user by email. Creates a Person record and sends a magic link
   to /onboard. Admin only.
   """
-  inviteUser(email: String!, displayName: String): PersonPayload! @resolver
+  inviteUser(email: String!, displayName: String): PersonPayload! @resolver @requiresAdmin
 
   """
   Submit the current user's external identities for admin review.
@@ -322,10 +322,10 @@ extend type Mutation @scope(to: ["default"]) {
   """
   Approve a pending onboarding request. Sets identities on the person. Admin only.
   """
-  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
+  approveOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver @requiresAdmin
 
   """
   Reject a pending onboarding request. Admin only.
   """
-  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver
+  rejectOnboardingRequest(id: ID! @idOf(type: "OnboardingRequest"), note: String): OnboardingRequestPayload! @resolver @requiresAdmin
 }

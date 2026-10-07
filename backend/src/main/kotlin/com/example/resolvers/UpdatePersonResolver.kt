@@ -12,7 +12,6 @@ class UpdatePersonResolver : MutationResolvers.UpdatePerson() {
         var person: viaduct.api.grts.Person? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             val entity = ctx.authenticatedClient.updatePerson(input.personId.internalID, input.displayName, input.email)
             person = ctx.personRef(entity.id)

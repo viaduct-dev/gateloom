@@ -20,7 +20,6 @@ class MergePersonsResolver(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val targetId = ctx.arguments.targetPersonId
             val sourceId = ctx.arguments.sourcePersonId
             require(targetId != sourceId) { "Cannot merge a person with themselves" }

@@ -12,7 +12,6 @@ class CreatePersonResolver : MutationResolvers.CreatePerson() {
         var person: viaduct.api.grts.Person? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             val entity = ctx.authenticatedClient.createPerson(input.displayName, input.email)
             person = ctx.personRef(entity.id)

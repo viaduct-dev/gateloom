@@ -10,7 +10,6 @@ class RemoveExternalIdentityResolver : MutationResolvers.RemoveExternalIdentity(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             ctx.authenticatedClient.removeExternalIdentity(ctx.arguments.identityId.internalID)
         } catch (e: Exception) {
             errors.add(ctx.buildUserError(e))

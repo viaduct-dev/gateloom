@@ -12,7 +12,6 @@ import viaduct.api.resolver.Resolver
 @Resolver
 class ExternalIdentitiesQueryResolver(private val dbClient: DbClient) : QueryResolvers.ExternalIdentities() {
     override suspend fun resolve(ctx: Context): ExternalIdentityCollection {
-        require(ctx.isAdmin) { "Admin required" }
         return dbClient.fetchConnection(
             ctx = ctx,
             dbRead = DbRead(DbRoot("externalIdentityCollection")),

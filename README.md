@@ -48,6 +48,12 @@ Services:
 
 ### Persistence dependency and database checks
 
+Administrator-only operations use `@requiresAdmin` in the GraphQL schema. Viaduct's
+checker enforces it using the verified request identity, before mutations run, even
+when the caller selects the admin schema. Group membership, tenant permissions, and
+"admin or self" policies remain separate checks. Authorization denials are GraphQL
+errors; mutation `userErrors` remain for business validation failures.
+
 `backend/gradle.properties` pins the pg-persistence runtime and plugin artifacts
 from Maven Central's snapshot repository. Gateloom retains its Viaduct engine in
 `backend/vendor/repository`, including the resolver hang fix. Gradle uses the same

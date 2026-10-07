@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.checkers.AdminCheckerExecutorFactory
+
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
@@ -69,6 +71,7 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
     )
 
     val viaduct = ViaductBuilder()
+        .withCheckerExecutorFactoryCreator { AdminCheckerExecutorFactory() }
         .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
         .withScopedSchemas(scopes)
         .build()

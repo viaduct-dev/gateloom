@@ -150,14 +150,14 @@ extend type Query @scope(to: ["default"]) {
 }
 
 extend type Mutation @scope(to: ["default"]) {
-  """Create a new group. The creator automatically becomes a member."""
-  createGroup(input: CreateGroupInput!): CreateGroupPayload! @resolver
+  """Create a new group. Requires admin. The creator automatically becomes a member."""
+  createGroup(input: CreateGroupInput!): CreateGroupPayload! @resolver @requiresAdmin
 
   """Update a group's name and description. Requires admin. Cannot rename the Admins group."""
-  updateGroup(input: UpdateGroupInput!): UpdateGroupPayload! @resolver
+  updateGroup(input: UpdateGroupInput!): UpdateGroupPayload! @resolver @requiresAdmin
 
-  """Add a member to a group. Requires TenantAsset(default) EDITOR or higher."""
-  addGroupMember(input: AddGroupMemberInput!): AddGroupMemberPayload! @resolver
+  """Add a member to a group. Requires admin and TenantAsset(default) EDITOR or higher."""
+  addGroupMember(input: AddGroupMemberInput!): AddGroupMemberPayload! @resolver @requiresAdmin
 
   """Remove a member from a group. The member themselves or an EDITOR+ can remove."""
   removeGroupMember(input: RemoveGroupMemberInput!): VoidPayload! @resolver
@@ -167,16 +167,16 @@ extend type Mutation @scope(to: ["default"]) {
   Enqueues CLEAR_ASSET sync jobs to remove members from all linked external systems,
   then deletes the group record and all its memberships.
   """
-  deleteGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
+  deleteGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver @requiresAdmin
 
   """
   Archive a group. Sets status to DELETING and enqueues RECONCILE_ASSET jobs for
   all affected assets. Once all reconcile jobs complete successfully, the background
   sync worker transitions the group to ARCHIVED. The returned group will have status
   DELETING; poll or watch for the final ARCHIVED transition.
-  Requires TenantAsset(default) EDITOR.
+  Requires admin and TenantAsset(default) EDITOR.
   """
-  archiveGroup(input: ArchiveGroupInput!): ArchiveGroupPayload! @resolver
+  archiveGroup(input: ArchiveGroupInput!): ArchiveGroupPayload! @resolver @requiresAdmin
 
   """
   Remove all ViaAccess-provisioned memberships from every external group linked to this group,
@@ -184,5 +184,5 @@ extend type Mutation @scope(to: ["default"]) {
   This is a bootstrap reset — it allows wiping and regenerating all external provisioning from scratch.
   Requires admin.
   """
-  clearGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver
+  clearGroup(groupId: ID! @idOf(type: "Group")): VoidPayload! @resolver @requiresAdmin
 }

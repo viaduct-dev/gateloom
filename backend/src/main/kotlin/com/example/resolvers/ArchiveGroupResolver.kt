@@ -14,7 +14,6 @@ class ArchiveGroupResolver(
         var group: viaduct.api.grts.Group? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
 
             val groupId = ctx.arguments.input.groupId.internalID
             val affectedAssets = ctx.authenticatedClient.getExternalGroupsAffectedByGroup(groupId)

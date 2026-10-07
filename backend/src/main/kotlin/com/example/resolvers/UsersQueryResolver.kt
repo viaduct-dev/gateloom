@@ -12,7 +12,6 @@ class UsersQueryResolver(
     private val userService: UserService
 ) : QueryResolvers.Users() {
     override suspend fun resolve(ctx: Context): List<User> {
-        require(ctx.isAdmin) { "Admin required" }
         val userEntities = userService.getAllUsers(ctx.authenticatedClient)
 
         return userEntities.map { entity ->

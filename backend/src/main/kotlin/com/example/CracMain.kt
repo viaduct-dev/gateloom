@@ -1,6 +1,7 @@
 package com.example
 
 import com.typesafe.config.ConfigFactory
+import com.example.checkers.AdminCheckerExecutorFactory
 import com.example.checkers.GroupMembershipCheckerExecutorFactory
 import com.example.checkers.TenantAccessCheckerExecutorFactory
 import com.example.services.ViaAccessService
@@ -127,13 +128,16 @@ fun main() {
         .withScopedSchemas(scopes)
         .withCheckerExecutorFactoryCreator { _ ->
             object : CheckerExecutorFactory {
+                private val adminChecker = AdminCheckerExecutorFactory()
                 private val groupChecker = GroupMembershipCheckerExecutorFactory(groupService)
                 private val tenantChecker = TenantAccessCheckerExecutorFactory(viaAccessService)
                 override fun checkerExecutorForField(schema: EngineSchema, typeName: String, fieldName: String): CheckerExecutor? =
-                    groupChecker.checkerExecutorForField(schema, typeName, fieldName)
+                    adminChecker.checkerExecutorForField(schema, typeName, fieldName)
+                        ?: groupChecker.checkerExecutorForField(schema, typeName, fieldName)
                         ?: tenantChecker.checkerExecutorForField(schema, typeName, fieldName)
                 override fun checkerExecutorForType(schema: EngineSchema, typeName: String): CheckerExecutor? =
-                    groupChecker.checkerExecutorForType(schema, typeName)
+                    adminChecker.checkerExecutorForType(schema, typeName)
+                        ?: groupChecker.checkerExecutorForType(schema, typeName)
                         ?: tenantChecker.checkerExecutorForType(schema, typeName)
             }
         }

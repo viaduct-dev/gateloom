@@ -13,7 +13,6 @@ class DeleteGroupResolver(
     override suspend fun resolve(ctx: Context): VoidPayload {
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val groupId = ctx.arguments.groupId.internalID
 
             val group = ctx.authenticatedClient.getGroupById(groupId)
