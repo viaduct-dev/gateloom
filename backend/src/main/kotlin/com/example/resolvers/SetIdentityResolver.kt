@@ -15,7 +15,6 @@ class SetIdentityResolver(
         var externalIdentity: viaduct.api.grts.ExternalIdentity? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val input = ctx.arguments.input
             val entity = viaAccessService.upsertExternalIdentity(
                 ctx.authenticatedClient,

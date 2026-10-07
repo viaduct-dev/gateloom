@@ -16,12 +16,6 @@ class ImpersonateUserResolver(
         var impersonationToken: viaduct.api.grts.ImpersonationToken? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            val requestContext = ctx.requestContext as? com.example.config.RequestContext
-                ?: error("No request context")
-            if (!requestContext.graphQLContext.isAdmin) {
-                error("Admin required")
-            }
-
             val personId = ctx.arguments.personId.internalID
             val person = ctx.authenticatedClient.getPersonById(personId)
                 ?: error("Person $personId not found")

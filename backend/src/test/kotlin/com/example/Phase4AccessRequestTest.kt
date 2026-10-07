@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.checkers.AdminCheckerExecutorFactory
+
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
@@ -70,6 +72,7 @@ class Phase4AccessRequestTest : FunSpec({
     )
 
     val viaduct = ViaductBuilder()
+        .withCheckerExecutorFactoryCreator { AdminCheckerExecutorFactory() }
         .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
         .withScopedSchemas(scopes)
         .build()
@@ -562,10 +565,12 @@ class Phase4AccessRequestTest : FunSpec({
             val resp = client.post("/graphql/admin") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $requesterToken")
-                setBody(gql(requesterToken, "{ users { id } }"))
+                setBody(gql(requesterToken, """mutation {
+                    setUserAdmin(input: {userId: "$requesterUserId", isAdmin: true}) { userErrors { message } }
+                }"""))
             }
             resp.status shouldBe HttpStatusCode.OK
-            resp.bodyAsText() shouldContain "Admin required"
+            resp.bodyAsText() shouldContain "Administrator access required"
         }
     }
 

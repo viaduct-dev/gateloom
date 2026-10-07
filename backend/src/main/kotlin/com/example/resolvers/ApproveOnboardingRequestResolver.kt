@@ -20,7 +20,6 @@ class ApproveOnboardingRequestResolver(
         var onboardingRequest: viaduct.api.grts.OnboardingRequest? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val id = ctx.arguments.id.internalID
             val note = ctx.arguments.note
 

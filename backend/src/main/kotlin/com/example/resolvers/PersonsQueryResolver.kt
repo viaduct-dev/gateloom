@@ -12,7 +12,6 @@ import viaduct.api.resolver.Resolver
 @Resolver
 class PersonsQueryResolver(private val dbClient: DbClient) : QueryResolvers.Persons() {
     override suspend fun resolve(ctx: Context): PersonCollection {
-        require(ctx.isAdmin) { "Admin required" }
         return dbClient.fetchConnection(
             ctx = ctx,
             dbRead = DbRead(DbRoot("personCollection")),

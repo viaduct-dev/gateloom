@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.checkers.AdminCheckerExecutorFactory
+
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
@@ -75,6 +77,7 @@ class DbClientIntegrationTest : FunSpec({
     )
 
     val viaduct = ViaductBuilder()
+        .withCheckerExecutorFactoryCreator { AdminCheckerExecutorFactory() }
         .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
         .withScopedSchemas(scopes)
         .build()

@@ -1,2 +1,5 @@
 """Marks a type as entirely owned by the db — no @resolver fields allowed."""
 directive @db on OBJECT
+
+"""Require a verified administrator, independently of schema visibility."""
+directive @requiresAdmin on FIELD_DEFINITION | OBJECT

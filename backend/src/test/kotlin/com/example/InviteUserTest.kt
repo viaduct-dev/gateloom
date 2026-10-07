@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.checkers.AdminCheckerExecutorFactory
+
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.appModule
@@ -59,6 +61,7 @@ class InviteUserTest : FunSpec({
     )
 
     val viaduct = ViaductBuilder()
+        .withCheckerExecutorFactoryCreator { AdminCheckerExecutorFactory() }
         .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(cracInjector))
         .withScopedSchemas(scopes)
         .build()
@@ -266,11 +269,8 @@ class InviteUserTest : FunSpec({
 
             resp.status shouldBe HttpStatusCode.OK
             val body = om.readTree(resp.bodyAsText())
-            body["errors"] shouldBe null
-            val userErrors = body["data"]["inviteUser"]["userErrors"]
-            userErrors shouldNotBe null
-            userErrors.size() shouldBe 1
-            userErrors[0]["message"].asText() shouldContain "Admin required"
+            (body["data"].isNull to body["errors"].map { it["message"].asText() }) shouldBe
+                (true to listOf("java.lang.IllegalAccessException: Administrator access required"))
         }
     }
 

@@ -17,7 +17,6 @@ class InviteUserResolver(
         var person: viaduct.api.grts.Person? = null
         val errors = mutableListOf<viaduct.api.grts.UserError>()
         try {
-            require(ctx.isAdmin) { "Admin required" }
             val email = ctx.arguments.email
             val displayName = ctx.arguments.displayName ?: email
 

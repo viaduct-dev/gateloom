@@ -1,7 +1,7 @@
 extend type Mutation @scope(to: ["admin"]) {
   """Set a user's admin status. Only admins can set admin status."""
-  setUserAdmin(input: SetUserAdminInput!): VoidPayload! @resolver
+  setUserAdmin(input: SetUserAdminInput!): VoidPayload! @resolver @requiresAdmin
 
   """Delete a user from the system. Only admins can delete users."""
-  deleteUser(input: DeleteUserInput!): VoidPayload! @resolver
+  deleteUser(input: DeleteUserInput!): VoidPayload! @resolver @requiresAdmin
 }

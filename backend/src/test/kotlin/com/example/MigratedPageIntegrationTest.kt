@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.checkers.AdminCheckerExecutorFactory
+
 import com.example.config.DelegatingTenantCodeInjector
 import com.example.config.KoinTenantCodeInjector
 import com.example.config.RequestContext
@@ -98,6 +100,7 @@ class MigratedPageIntegrationTest : FunSpec({
     val scopes = setOf("default", "github", "asana", "discord", "google", "admin", "public")
     val viaduct by lazy {
         ViaductBuilder()
+            .withCheckerExecutorFactoryCreator { AdminCheckerExecutorFactory() }
             .withTenantModuleInjectorFactory(SharedTenantModuleInjectorFactory(injector))
             .withScopedSchemas(listOf(SchemaScopeInfo.Scoped("admin", scopes)))
             .build()
