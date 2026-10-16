@@ -83,8 +83,14 @@ workers, apply the migration, then start the modular application. Render's pre-d
 command does not enforce that sequence. Rolling back application code alone cannot
 undo the table moves.
 
-The implementation has not been deployed to production. The persistence plugin and
-runtime use the published `0.1.0-SNAPSHOT` from the end of the pg-persistence PR stack.
+The schema split was deployed to production on October 16, 2026, at commit `4ce0b17`,
+after stopping the backend and worker and taking a database backup. All three pending
+Flyway migrations succeeded; all 25 moved tables retain RLS. Both services currently
+deploy from `codex/tenant-schema-production`, with automatic deployments disabled
+until `main` includes this release. See the [release record](docs/TENANT_MODULES.md#production-release--2026-10-16).
+
+The persistence plugin and runtime use the published `0.1.0-SNAPSHOT` from the end of
+the pg-persistence PR stack.
 Gateloom uses its typed lookups, selective Node batching and Viaduct connection API.
 Connection cursors are Viaduct offset cursors; nested aliases retain independent
 pagination and selections. Persistence lookups read all matching provider pages.

@@ -198,3 +198,13 @@ Chromium/Pulumi Google regression passed again (70-second browser workflow), inc
 same-tab editor-to-viewer logout/login with the provider response deliberately held:
 no cached editor controls or data appeared while the viewer's request was pending.
 The existing simulation registration was preserved.
+
+Production release `4ce0b17` completed on October 16, 2026, after stopping the backend
+and embedded worker, taking a final backup and applying all three pending Flyway
+migrations through Render's pre-deploy command. All 25 moved tables retain RLS;
+anonymous GraphQL wrapper execution and API-role schema creation are denied.
+Maintenance mode was disabled after database checks passed. Public health/configuration,
+frontend delivery and unauthenticated provider-query rejection passed. Full GitHub CI,
+including upgrade and browser checks, passed. See the
+[release record](TENANT_MODULES.md#production-release--2026-10-16) for deployment IDs
+and the temporary automatic-deployment hold.

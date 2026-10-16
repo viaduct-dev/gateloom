@@ -77,7 +77,8 @@ Flyway history stays in public. Auth, storage and extension-owned objects stay i
 The migration rewrites only 13 explicitly listed application function signatures that
 reference moved tables and sets their restricted search paths. It rejects missing or
 extension-owned functions, preserves owners/security modes/grants, and leaves unrelated
-functions and overloads untouched. API roles cannot create objects in the trusted paths. It rejects missing sources and existing destination objects.
+functions and overloads untouched. API roles cannot create objects in the trusted paths.
+The table move rejects missing sources and existing destination objects.
 A ten-second lock timeout aborts the transaction rather than waiting indefinitely.
 
 This release requires a maintenance window: stop old application writers and background
@@ -113,3 +114,27 @@ seeds the previous production schema, runs all intervening migrations and verifi
 identities, rows, constraints, RLS, grants, function behavior, mixed-schema rollback and
 restricted-user GraphQL reads. With `TENANT_SCHEMA_HTTP_URL=http://127.0.0.1:55325` and a
 PostgREST fixture, it also checks the actual HTTP GraphQL/REST paths and unauthorized reads.
+
+## Production release — 2026-10-16
+
+Backend and frontend deployed commit `4ce0b17078cd71c90a99f1054e1a6029e28dc564`.
+The backend was suspended and Render confirmed no service instances remained, stopping
+both request handling and the embedded sync worker. With maintenance mode enabled,
+a final application/auth database backup was taken before resuming on the release branch.
+Render's pre-deploy Flyway runner applied `20261012000000`, `20261013000000` and
+`20261014000000` successfully. No Flyway history repair was needed.
+
+Production checks confirmed 25 application tables in `core` (13), `github` (4),
+`asana` (2), `discord` (4) and `google` (2), all with RLS enabled. Neither `anon` nor
+`authenticated` can create objects in the application schemas, `public` or `auth`.
+The GraphQL wrapper uses SECURITY INVOKER and denies anonymous execution; the auth-only
+user search retains its restricted search path. Backend health, public configuration,
+frontend delivery and rejection of unauthenticated provider queries passed after
+maintenance mode was disabled. GitHub CI, including upgrade and browser checks, passed.
+
+Backend deployment: `dep-db94qtl9fdbs738vi1n0`; frontend deployment:
+`dep-db94r2g473hc73b1faug`. The final private backup is retained locally at
+`.local/release-backups/before-tenant-split-20261016T161331Z.dump` and must not be committed.
+Both services use branch `codex/tenant-schema-production`; automatic deployment remains
+disabled until `main` contains this release. Do not redeploy the previous application
+against the moved tables. An application-only rollback cannot reverse this migration.
