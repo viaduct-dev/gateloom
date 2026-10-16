@@ -68,17 +68,10 @@ class SchemaGenerationIntegrationTest : FunSpec({
     afterSpec {
         entityManagerFactory?.close()
         DriverManager.getConnection(adminJdbcUrl, databaseUser, databasePassword).use {
-            it.prepareStatement(
-                """
-                SELECT pg_terminate_backend(pid)
-                FROM pg_stat_activity
-                WHERE datname = ? AND pid <> pg_backend_pid()
-                """.trimIndent()
-            ).use { statement ->
-                statement.setString(1, databaseName)
-                statement.execute()
+            // Terminating sessions separately leaves a race with reconnecting clients.
+            it.createStatement().use { statement ->
+                statement.execute("""DROP DATABASE IF EXISTS "$databaseName" WITH (FORCE)""")
             }
-            it.createStatement().execute("""DROP DATABASE IF EXISTS "$databaseName"""")
         }
     }
 

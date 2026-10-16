@@ -19,6 +19,7 @@ lerna-debug.log*
 backend/build/
 backend/**/build/
 backend/**/.gradle/
+backend/**/.kotlin/
 backend/.gradle/
 backend/bin/
 backend/out/

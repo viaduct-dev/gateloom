@@ -85,8 +85,10 @@ undo the table moves.
 
 The schema split was deployed to production on October 16, 2026, at commit `4ce0b17`,
 after stopping the backend and worker and taking a database backup. All three pending
-Flyway migrations succeeded; all 25 moved tables retain RLS. Both services currently
-deploy from `codex/tenant-schema-production`, with automatic deployments disabled
+Flyway migrations succeeded; all 25 moved tables retain RLS. Backend hotfix `c3f7189`
+subsequently excluded system catalogs from GraphQL reflection to eliminate signed-in
+query timeouts; production browser checks passed for all four main pages. Both services
+currently deploy from `codex/tenant-schema-production`, with automatic deployments disabled
 until `main` includes this release. See the [release record](docs/TENANT_MODULES.md#production-release--2026-10-16).
 
 The persistence plugin and runtime use the published `0.1.0-SNAPSHOT` from the end of

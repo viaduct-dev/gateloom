@@ -208,3 +208,12 @@ frontend delivery and unauthenticated provider-query rejection passed. Full GitH
 including upgrade and browser checks, passed. See the
 [release record](TENANT_MODULES.md#production-release--2026-10-16) for deployment IDs
 and the temporary automatic-deployment hold.
+
+
+The signed-in production regression subsequently exposed timeouts on dashboard, People
+and Groups reads. Backend hotfix `c3f7189` and Flyway migration `20261016000000` exclude
+explicit system-catalog reflection while preserving implicit catalog precedence,
+SECURITY INVOKER and RLS. The same production queries then completed without errors
+in 0.6–1.22 seconds. Signed-in Chromium checks passed for dashboard, People, Groups
+and External Groups, including provider queries. The diagnostic browser made no
+provider or membership changes, and its temporary authentication session was revoked.

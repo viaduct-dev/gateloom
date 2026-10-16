@@ -138,3 +138,38 @@ Backend deployment: `dep-db94qtl9fdbs738vi1n0`; frontend deployment:
 Both services use branch `codex/tenant-schema-production`; automatic deployment remains
 disabled until `main` contains this release. Do not redeploy the previous application
 against the moved tables. An application-only rollback cannot reverse this migration.
+
+### GraphQL performance correction
+
+The initial release's health checks did not detect failures in signed-in production
+pages. Dashboard, People and Groups reads could exceed the database's eight-second
+statement timeout; the HTTP persistence executor then reported the PostgREST error
+as a GraphQL response containing neither data nor errors.
+
+`V20261016000000__exclude_system_catalog_from_graphql_reflection.sql` removes explicit
+`pg_catalog` from the wrapper's search path. pg_graphql reflects every explicitly
+listed schema; the old path included roughly 3,400 functions and 171 relations in
+production. Read-only profiling reduced schema introspection from about 808 ms to
+103 ms by omitting the explicit system catalog. PostgreSQL still implicitly searches
+`pg_catalog` before the application schemas. `pg_temp` remains explicit and last,
+and SECURITY INVOKER, RLS and existing execution grants are preserved. The upgrade
+regression verifies both implicit catalog precedence and exclusion from reflection.
+
+Backend hotfix commit `c3f71890dbb148cd931c86ca21475dba7e303404` deployed as
+`dep-db962ifbtjjs7399skj0`. Render applied migration `20261016000000` successfully.
+The wrapper remains SECURITY INVOKER and anonymous execution remains denied; all
+25 application tables still have RLS enabled. This function-setting change is
+compatible with the running modular application and did not require another table-move
+maintenance window. The frontend remains on `4ce0b17`.
+
+The exact signed-in production queries were repeated: app shell 1.02 s, People 0.69 s,
+Groups 1.22 s and dashboard groups 0.60 s, all without GraphQL errors. Before the fix,
+Groups took 32.5 s and dashboard groups 25.25 s with errors. A real Chromium session
+then loaded the dashboard, People, Groups and External Groups, verified rendered records,
+and found no GraphQL or browser errors. Only read operations were exercised; the
+temporary diagnostic session was revoked afterward. Both isolated production-upgrade
+checks and the tenant-schema regression passed using pg_graphql `1.5.11`, matching
+production. Hotfix CI subsequently failed during schema-generation scratch-database
+teardown. Cleanup now uses `DROP DATABASE ... WITH (FORCE)` instead of separately
+terminating connections and dropping the database, avoiding the reconnect race.
+The schema-generation suite passed locally after this test-only correction.
