@@ -81,7 +81,7 @@ class TenantSchemaMigrationIntegrationTest : FunSpec({
             FROM pg_proc WHERE pronamespace='public'::regnamespace
         """.trimIndent()) }
         val before = connect().use { db -> TenantStorage.tableSchemas.mapValues { (table, _) -> db.tableState("public", table) } }
-        migrate().migrationsExecuted shouldBe 1
+        migrate().migrationsExecuted shouldBe 2
         connect().use { db ->
             for ((table, schema) in TenantStorage.tableSchemas) {
                 db.tableState(schema, table) shouldBe before.getValue(table)
@@ -91,6 +91,8 @@ class TenantSchemaMigrationIntegrationTest : FunSpec({
             db.value("SELECT count(*) FROM google.google_org_groups WHERE email='seed@example.test'") shouldBe "1"
             db.value("SELECT prosecurity::text FROM (SELECT prosecdef AS prosecurity FROM pg_proc WHERE oid='public.gateloom_graphql(text,jsonb,text,jsonb)'::regprocedure) f") shouldBe "false"
             db.value("SELECT has_function_privilege('anon','public.gateloom_graphql(text,jsonb,text,jsonb)','EXECUTE')") shouldBe "f"
+            db.value("SELECT proconfig::text FROM pg_proc WHERE oid='public.gateloom_graphql(text,jsonb,text,jsonb)'::regprocedure") shouldBe
+                "{\"search_path=core, github, asana, discord, google, buffer, public, extensions, pg_temp\"}"
             db.value("SELECT has_schema_privilege('authenticated','google','CREATE')") shouldBe "f"
 
             for ((signature, definition) in untouchedFunctions) {
@@ -119,6 +121,16 @@ class TenantSchemaMigrationIntegrationTest : FunSpec({
                     statement.execute("SET LOCAL ROLE authenticated")
                 }
                 db.value("SELECT public.is_group_member('${seed.groupId}'::uuid)") shouldBe "t"
+                // pg_catalog must resolve first implicitly, without being reflected by
+                // pg_graphql. Explicit pg_temp stays last to prevent relation shadowing.
+                db.createStatement().use { it.execute("SAVEPOINT graphql_search_path") }
+                db.value("""
+                    SELECT set_config('search_path', substring(proconfig[1] FROM length('search_path=') + 1), true)
+                    FROM pg_proc WHERE oid='public.gateloom_graphql(text,jsonb,text,jsonb)'::regprocedure
+                """.trimIndent())
+                db.value("SELECT (current_schemas(true))[1]::text") shouldBe "pg_catalog"
+                db.value("SELECT 'pg_catalog' = ANY(current_schemas(false))") shouldBe "f"
+                db.createStatement().use { it.execute("ROLLBACK TO SAVEPOINT graphql_search_path") }
                 val query = "{ groupCollection { edges { node { id name members { edges { node { person { id } } } } } } } discordServerRoleGroupCollection(first:1) { edges { node { externalGroup { id } } } } }"
                 val result = db.prepareStatement("SELECT public.gateloom_graphql(?)::text").use {
                     it.setString(1, query)
