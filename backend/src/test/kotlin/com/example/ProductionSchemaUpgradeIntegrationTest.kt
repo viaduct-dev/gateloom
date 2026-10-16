@@ -92,17 +92,18 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         }
     }
 
-    test("migrates a fresh schema through the latest migration") {
+    test("migrates a fresh schema through the pre-module baseline") {
         if (!enabled) return@test
 
         val flyway = Flyway.configure()
             .dataSource(fromScratchJdbcUrl, databaseUser, databasePassword)
             .locations("filesystem:$migrationDirectory")
+            .target(MigrationVersion.fromVersion(finalUpgradeVersion))
             .outOfOrder(false)
             .load()
         val expectedMigrations = migrationDirectory.toFile()
             .listFiles()
-            ?.count { it.isFile && it.name.endsWith(".sql") }
+            ?.count { it.isFile && it.name.endsWith(".sql") && it.name.substringAfter("V").substringBefore("__") <= finalUpgradeVersion }
             ?: error("Could not enumerate migrations in $migrationDirectory")
 
         val result = flyway.migrate()
@@ -128,6 +129,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         val productionFlyway = Flyway.configure()
             .dataSource(scratchJdbcUrl, databaseUser, databasePassword)
             .locations("filesystem:$migrationDirectory")
+            .target(MigrationVersion.fromVersion(finalUpgradeVersion))
             .outOfOrder(false)
             .target(MigrationVersion.fromVersion(productionVersion))
             .load()
@@ -143,6 +145,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
         val upgradeResult = Flyway.configure()
             .dataSource(scratchJdbcUrl, databaseUser, databasePassword)
             .locations("filesystem:$migrationDirectory")
+            .target(MigrationVersion.fromVersion(finalUpgradeVersion))
             .outOfOrder(false)
             .load()
             .migrate()
@@ -473,7 +476,7 @@ class ProductionSchemaUpgradeIntegrationTest : FunSpec({
     }
 })
 
-private data class ProductionSeed(
+internal data class ProductionSeed(
     val userId: UUID,
     val personId: UUID,
     val groupId: UUID,
@@ -489,7 +492,7 @@ private data class ProductionSeed(
     val onboardingId: UUID,
 )
 
-private fun Connection.bootstrapSupabaseContract() {
+internal fun Connection.bootstrapSupabaseContract() {
     createStatement().use { statement ->
         statement.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
         statement.execute("CREATE SCHEMA auth")
@@ -541,7 +544,7 @@ private fun Connection.bootstrapSupabaseContract() {
     }
 }
 
-private fun Connection.seedProductionData(): ProductionSeed {
+internal fun Connection.seedProductionData(): ProductionSeed {
     val adminId = UUID.fromString("00000000-0000-0000-0000-000000000001")
     val userId = UUID.fromString("00000000-0000-0000-0000-000000000002")
     val groupId = UUID.fromString("10000000-0000-0000-0000-000000000001")

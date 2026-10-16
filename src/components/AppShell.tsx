@@ -1,16 +1,14 @@
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
 import {
   executeGraphQL,
   GET_APP_SHELL,
-  GET_EXTERNAL_GROUPS_PAGE,
-  GROUP_PAGE_SIZE,
+  GET_DASHBOARD_SUMMARY,
   PermissionError,
-  type Connection,
 } from "@/lib/graphql";
-import { computeSyncHealth } from "@/lib/sync-health";
+import type { SyncHealth } from "@/lib/sync-health";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
 
@@ -35,43 +33,18 @@ export default function AppShell() {
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  // Derive sync health from the shared externalGroupsPage cache.
-  // `enabled: false` means this never fetches — it just subscribes to whatever
-  // ExternalGroups writes to this key, re-rendering AppShell whenever it changes.
-  const { data: externalGroupsData } = useInfiniteQuery({
-    queryKey: ["externalGroupsPage"],
-    queryFn: ({ pageParam }) => executeGraphQL<{
-      githubTeams?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
-      githubOrgs?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
-      discordServers?: Array<{ memberships?: Array<{ id?: string; syncStatus: string }> }>;
-      discordServerRoles?: Array<{ memberships?: Array<{ id?: string; syncStatus: string }> }>;
-      googleWorkspaces?: Array<{ memberships: Array<{ id?: string; syncStatus: string }> }>;
-      groups: Connection<unknown>;
-    }>(GET_EXTERNAL_GROUPS_PAGE, { first: GROUP_PAGE_SIZE, after: pageParam, nestedFirst: GROUP_PAGE_SIZE }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (lastPage) =>
-      lastPage.groups.pageInfo.hasNextPage
-        ? lastPage.groups.pageInfo.endCursor ?? undefined
-        : undefined,
+  // The default-scoped summary covers all visible provider memberships,
+  // including Google Groups, independently of the current page's queries.
+  const { data: summaryData, isPending: checkingHealth, isError: healthUnavailable } = useQuery({
+    queryKey: ["dashboardSummary"],
+    queryFn: () => executeGraphQL<{
+      dashboardSummary: { syncHealth: SyncHealth };
+    }>(GET_DASHBOARD_SUMMARY),
     enabled: !!session,
+    refetchInterval: 5000,
+    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
-  const externalGroupsPages = externalGroupsData?.pages ?? [];
-  const membershipById = new Map<string, { syncStatus: string }>();
-  for (const page of externalGroupsPages) {
-    const memberships = [
-      ...(page.githubTeams ?? []).flatMap((t) => t.memberships),
-      ...(page.githubOrgs ?? []).flatMap((o) => o.memberships),
-      ...(page.discordServers ?? []).flatMap((s) => s.memberships ?? []),
-      ...(page.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
-      ...(page.googleWorkspaces ?? []).flatMap((w) => w.memberships),
-    ];
-    for (const membership of memberships) {
-      membershipById.set(membership.id ?? `${membershipById.size}`, membership);
-    }
-  }
-  const allMemberships = [...membershipById.values()];
-
-  const health = computeSyncHealth(allMemberships.map((m) => ({ accessSummary: [{ syncStatus: m.syncStatus }] })));
+  const health = healthUnavailable ? "unknown" : summaryData?.dashboardSummary.syncHealth ?? "unknown";
 
   useEffect(() => {
     const supabase = getSupabase();
@@ -165,6 +138,8 @@ export default function AppShell() {
                 "bg-slate-500"
               }`} />
               <span className="font-medium">{
+                healthUnavailable    ? "Sync Status Unavailable" :
+                checkingHealth       ? "Checking Syncs" :
                 health === "failed"   ? "Sync Failed" :
                 health === "degraded" ? "Sync Degraded" :
                 health === "syncing"  ? "Syncing" :
@@ -173,11 +148,13 @@ export default function AppShell() {
               }</span>
             </div>
             <p className="mt-2 text-sm text-slate-400">{
+              healthUnavailable    ? "Unable to load sync status. Retrying shortly." :
+              checkingHealth       ? "Loading sync status…" :
               health === "failed"   ? "One or more syncs failed." :
               health === "degraded" ? "Some syncs degraded, retrying." :
               health === "syncing"  ? "Sync jobs running." :
               health === "healthy"  ? "All external groups in sync." :
-              "No external groups registered."
+              "No external group memberships."
             }</p>
           </div>
 

@@ -131,6 +131,7 @@ class InviteUserTest : FunSpec({
 
             // Ensure person record exists for admin (trigger may have already created a blank one)
             http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$adminUserId") {
+                tenantTableProfile("persons")
                 serviceHeaders(this)
                 setBody("""{"display_name":"Admin Invite Test"}""")
             }
@@ -145,16 +146,19 @@ class InviteUserTest : FunSpec({
 
             // The trigger may have already created a blank person — upsert display_name/email onto it
             http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$preAuthId") {
+                tenantTableProfile("persons")
                 serviceHeaders(this)
                 setBody("""{"display_name":"Pre Onboarded","email":"$preOnboardedEmail"}""")
             }
             val personResp = http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$preAuthId&select=_uuid_id") {
+                tenantTableProfile("persons")
                 header("apikey", supabaseServiceKey)
             }
             preOnboardedPersonId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             // Give them an external identity so they count as already onboarded
             http.post("$supabaseUrl/rest/v1/external_identities") {
+                tenantTableProfile("external_identities")
                 serviceHeaders(this)
                 setBody("""{"person_id":"$preOnboardedPersonId","provider":"github","external_user_id":"existinguser-$ts","external_username":"existinguser-$ts"}""")
             }
@@ -168,6 +172,7 @@ class InviteUserTest : FunSpec({
             for (uid in createdAuthUserIds) {
                 // Unlink person first (SET NULL on auth_user_id) before deleting auth user
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
+                    tenantTableProfile("persons")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")
@@ -191,6 +196,7 @@ class InviteUserTest : FunSpec({
                     val uid = user["id"].asText()
                     if (uid !in createdAuthUserIds) {  // not already cleaned up above
                         http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
+                            tenantTableProfile("persons")
                             header("apikey", supabaseServiceKey)
                             contentType(ContentType.Application.Json)
                             setBody("""{"auth_user_id":null}""")
@@ -205,16 +211,19 @@ class InviteUserTest : FunSpec({
             // Clean up persons by the timestamp-scoped test emails
             for (email in testEmails) {
                 val personsResp = http.get("$supabaseUrl/rest/v1/persons?email=eq.$email&select=_uuid_id") {
+                    tenantTableProfile("persons")
                     header("apikey", supabaseServiceKey)
                 }
                 for (person in om.readTree(personsResp.bodyAsText())) {
                     val personId = person["_uuid_id"].asText()
                     for (table in listOf("onboarding_requests", "external_identities", "group_members")) {
                         http.delete("$supabaseUrl/rest/v1/$table?person_id=eq.$personId") {
+                            tenantTableProfile(table)
                             header("apikey", supabaseServiceKey)
                         }
                     }
                     http.delete("$supabaseUrl/rest/v1/persons?_uuid_id=eq.$personId") {
+                        tenantTableProfile("persons")
                         header("apikey", supabaseServiceKey)
                     }
                 }
@@ -246,6 +255,7 @@ class InviteUserTest : FunSpec({
                 // Decode GlobalID to get the person UUID
                 String(java.util.Base64.getDecoder().decode(person["id"].asText())).substringAfter(":")
             }&select=*") {
+                tenantTableProfile("onboarding_requests")
                 header("apikey", supabaseServiceKey)
             }
             val requests = om.readTree(requestsResp.bodyAsText())
@@ -351,6 +361,7 @@ class InviteUserTest : FunSpec({
 
         val requestsResp = runBlocking {
             http.get("$supabaseUrl/rest/v1/onboarding_requests?_uuid_id=eq.$requestId&select=_uuid_id,person_id") {
+                tenantTableProfile("onboarding_requests")
                 header("apikey", supabaseServiceKey)
             }
         }
@@ -375,6 +386,7 @@ class InviteUserTest : FunSpec({
             // Verify external identity was created on the person
             val identitiesResp = runBlocking {
                 http.get("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId&provider=eq.github&select=*") {
+                    tenantTableProfile("external_identities")
                     header("apikey", supabaseServiceKey)
                 }
             }
@@ -402,6 +414,7 @@ class InviteUserTest : FunSpec({
             // Verify no onboarding request was created for this person
             val requestsResp = runBlocking {
                 http.get("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$preOnboardedPersonId&select=*") {
+                    tenantTableProfile("onboarding_requests")
                     header("apikey", supabaseServiceKey)
                 }
             }

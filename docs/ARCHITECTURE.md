@@ -28,9 +28,22 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 - **Local**: http://localhost:10000/graphql (also serves GraphiQL at `/graphiql`)
 - **Production**: Docker container on Render with CRaC sub-second restore
 - **Source**: `backend/src/main/kotlin/com/example/` (resolvers, services, plugins)
-- **Schema**: `backend/src/main/viaduct/schema/*.graphqls`
+- **Schema**: `backend/tenants/<tenant>/src/main/viaduct/schema/*.graphqls`
 - **Entry point**: `CracMain.kt` (CRaC path) or standard `embeddedServer` (non-CRaC path)
 - **DI**: Koin standalone container (not a Ktor plugin — survives checkpoint/restore)
+
+#### Local Viaduct snapshot
+
+The backend pins a coherent Viaduct timestamped release in `backend/gradle.properties`.
+Gradle resolves it from the snapshot repository; local `2.1.0-SNAPSHOT` artifacts are only
+used when that exact development version is explicitly selected. `REMOTE_REPOSITORIES_ONLY=true`
+bypasses local repositories. See [TENANT_MODULES.md](TENANT_MODULES.md) for the KAN-37
+plugin repository and tenant ownership configuration.
+
+The persistence plugin and runtime use the published `0.1.0-SNAPSHOT` from the end
+of the pg-persistence stack. Production builds resolve only remote artifacts; local
+repository overrides are optional developer tooling, described in
+[TENANT_MODULES.md](TENANT_MODULES.md).
 
 ### Database — Supabase PostgreSQL
 
@@ -74,7 +87,7 @@ The production Docker image (`backend/Dockerfile`) uses [CRaC](https://openjdk.o
 Migrations live in `schema/migrations/` and are applied in two ways:
 
 - **Locally**: `mise run supabase-start` starts Supabase, runs the backend's `migrateLocal` Flyway task, and refreshes PostgREST's schema cache
-- **Production**: The Docker builder runs Flyway using the `DATABASE_URL` build environment variable. Migration failure stops the image build, and the credential is not copied into the runtime image.
+- **Production**: Render runs the embedded Flyway runner in its release step, using `DATABASE_URL`. Docker builds do not access the database. The schema-split release requires a maintenance window; see [TENANT_MODULES.md](TENANT_MODULES.md).
 
 To reset locally: `supabase db reset`
 

@@ -1,5 +1,6 @@
 [tools]
 java = "21"
+pulumi = "3.200.0"
 podman = "latest"
 "ubi:supabase/cli" = { version = "2.104.0", exe = "supabase" }
 "ubi:cloudflare/cloudflared" = { version = "latest", exe = "cloudflared" }

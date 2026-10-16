@@ -1,0 +1,10 @@
+databaseSchema: discord
+types:
+  DiscordServer:
+    excluded: true
+  DiscordServerMembership:
+    excluded: true
+  DiscordServerRole:
+    excluded: true
+  DiscordServerRoleMembership:
+    excluded: true

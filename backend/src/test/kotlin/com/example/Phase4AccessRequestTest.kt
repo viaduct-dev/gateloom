@@ -124,6 +124,7 @@ class Phase4AccessRequestTest : FunSpec({
 
             suspend fun adminPost(path: String, body: String): io.ktor.client.statement.HttpResponse =
                 adminHttp.post("$supabaseUrl$path") {
+                    tenantTableProfile(path.substringAfter("/rest/v1/").substringBefore('?'))
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -140,6 +141,7 @@ class Phase4AccessRequestTest : FunSpec({
             // trigger-inserted row is treated as success.
             suspend fun adminAddMember(groupId: String, personId: String) {
                 adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                    tenantTableProfile("group_members")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation,resolution=ignore-duplicates")
                     contentType(ContentType.Application.Json)
@@ -153,6 +155,7 @@ class Phase4AccessRequestTest : FunSpec({
 
             suspend fun adminGet(path: String): io.ktor.client.statement.HttpResponse =
                 adminHttp.get("$supabaseUrl$path") {
+                    tenantTableProfile(path.substringAfter("/rest/v1/").substringBefore('?'))
                     header("apikey", supabaseServiceKey)
                 }.also { resp ->
                     check(resp.status.value in 200..299) {
@@ -319,6 +322,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("direct REST access requests cannot forge the requester identity") {
         val response = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+            tenantTableProfile("access_requests")
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             header("Prefer", "return=representation")
@@ -333,6 +337,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("the database rejects duplicate pending access requests") {
         val response = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+            tenantTableProfile("access_requests")
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             header("Prefer", "return=representation")
@@ -347,6 +352,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("provider subtype rows follow tenant visibility") {
         val response = rlsHttp.get("$supabaseUrl/rest/v1/github_team_groups") {
+            tenantTableProfile("github_team_groups")
             header("Authorization", "Bearer $requesterToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id")
@@ -359,6 +365,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("tenant editor cannot read an unrelated group row through RLS") {
         val response = rlsHttp.get("$supabaseUrl/rest/v1/groups") {
+            tenantTableProfile("groups")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id")
@@ -373,6 +380,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("GraphQL approval rejects a legacy request with an unsupported permission") {
         val seed = rlsHttp.post("$supabaseUrl/rest/v1/access_requests") {
+            tenantTableProfile("access_requests")
             header("apikey", supabaseServiceKey)
             header("Prefer", "return=representation")
             contentType(ContentType.Application.Json)
@@ -404,6 +412,7 @@ class Phase4AccessRequestTest : FunSpec({
         }
 
         val request = rlsHttp.get("$supabaseUrl/rest/v1/access_requests") {
+            tenantTableProfile("access_requests")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "status")
@@ -413,6 +422,7 @@ class Phase4AccessRequestTest : FunSpec({
         objectMapper.readTree(request.bodyAsText())[0]["status"].asText() shouldBe "PENDING"
 
         rlsHttp.delete("$supabaseUrl/rest/v1/access_requests") {
+            tenantTableProfile("access_requests")
             header("apikey", supabaseServiceKey)
             parameter("_uuid_id", "eq.$legacyRequestUuid")
         }
@@ -420,6 +430,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("tenant editor can read the requested group row through RLS") {
         val response = rlsHttp.get("$supabaseUrl/rest/v1/groups") {
+            tenantTableProfile("groups")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id")
@@ -511,6 +522,7 @@ class Phase4AccessRequestTest : FunSpec({
 
     test("approval creates one synchronized parent/child grant, one job, and one audit event") {
         val parentResponse = rlsHttp.get("$supabaseUrl/rest/v1/external_group_accesses") {
+            tenantTableProfile("external_group_accesses")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "_uuid_id,permission,sync_status")
@@ -525,6 +537,7 @@ class Phase4AccessRequestTest : FunSpec({
         parent["permission"].asText() shouldBe "MEMBER"
 
         val childResponse = rlsHttp.get("$supabaseUrl/rest/v1/github_team_memberships") {
+            tenantTableProfile("github_team_memberships")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id,permission,sync_status")
@@ -537,6 +550,7 @@ class Phase4AccessRequestTest : FunSpec({
         children[0]["sync_status"].asText() shouldBe "PENDING"
 
         val jobs = rlsHttp.get("$supabaseUrl/rest/v1/sync_jobs") {
+            tenantTableProfile("sync_jobs")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id")
@@ -547,6 +561,7 @@ class Phase4AccessRequestTest : FunSpec({
         objectMapper.readTree(jobs.bodyAsText()).size() shouldBe 1
 
         val audits = rlsHttp.get("$supabaseUrl/rest/v1/audit_events") {
+            tenantTableProfile("audit_events")
             header("Authorization", "Bearer $editorToken")
             header("apikey", supabaseAnonKey)
             parameter("select", "id,event_type")

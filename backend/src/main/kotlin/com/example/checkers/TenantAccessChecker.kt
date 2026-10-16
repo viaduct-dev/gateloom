@@ -7,7 +7,7 @@ import viaduct.engine.api.CheckerResultContext
 import viaduct.engine.api.EngineExecutionContext
 import viaduct.engine.api.EngineObjectData
 import viaduct.engine.api.RequiredSelectionSet
-import viaduct.engine.api.ViaductSchema
+import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CheckerExecutorFactory
 
@@ -22,7 +22,8 @@ private val ASANA_TYPES = setOf(
 )
 
 private val TYPE_TO_TENANT: Map<String, String> =
-    GITHUB_TYPES.associateWith { "github" } + ASANA_TYPES.associateWith { "asana" }
+    GITHUB_TYPES.associateWith { "github" } + ASANA_TYPES.associateWith { "asana" } +
+        setOf("GoogleGroup", "GoogleGroupMembership").associateWith { "google" }
 
 /**
  * Enforces that the requesting user has a TenantAssetPolicy granting them access
@@ -67,13 +68,13 @@ class TenantAccessCheckerExecutorFactory(
 ) : CheckerExecutorFactory {
 
     override fun checkerExecutorForField(
-        schema: ViaductSchema,
+        schema: EngineSchema,
         typeName: String,
         fieldName: String,
     ): CheckerExecutor? = null
 
     override fun checkerExecutorForType(
-        schema: ViaductSchema,
+        schema: EngineSchema,
         typeName: String,
     ): CheckerExecutor? {
         val tenant = TYPE_TO_TENANT[typeName] ?: return null

@@ -79,6 +79,23 @@ jobs:
         working-directory: backend
         run: ./gradlew -x startSupabase test hibernateSchemaModelTest schemaGenerationIntegrationTest
 
+      - name: Verify upgrades from deployed schemas
+        shell: bash
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          docker run --detach --name gateloom-schema-tests \
+            --publish 127.0.0.1:55326:5432 --env POSTGRES_PASSWORD=postgres \
+            public.ecr.aws/supabase/postgres:17.6.1.132
+          for attempt in {1..60}; do
+            if docker exec gateloom-schema-tests pg_isready -U postgres; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec gateloom-schema-tests pg_isready -U postgres
+          ./gradlew -x startSupabase productionSchemaUpgradeIntegrationTest tenantSchemaIntegrationTest
+
       - name: Install Chromium for Playwright
         working-directory: backend
         run: ./gradlew -x startSupabase installPlaywrightBrowsers
@@ -126,6 +143,10 @@ jobs:
             ${{ runner.temp }}/gateloom-backend.log
             backend/build/reports/tests/**
             backend/build/test-results/**
+
+      - name: Stop upgrade fixture
+        if: always()
+        run: docker rm --force gateloom-schema-tests || true
 
       - name: Stop Supabase
         if: always()

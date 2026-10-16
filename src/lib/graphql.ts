@@ -78,7 +78,7 @@ export function setImpersonationToken(token: { accessToken: string; userId: stri
  * @returns Parsed response data
  * @throws Error if not authenticated or request fails
  */
-export async function executeGraphQL<T>(query: string, variables?: Record<string, unknown>): Promise<T> {
+export async function executeGraphQL<T>(query: string, variables?: Record<string, unknown>, endpoint = GRAPHQL_ENDPOINT): Promise<T> {
   let authToken: string;
   let userId: string;
 
@@ -124,13 +124,13 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
 
   let response;
   try {
-    response = await fetch(GRAPHQL_ENDPOINT, {
+    response = await fetch(endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "Authorization": `Bearer ${authToken}`,
         "X-User-Id": userId,
-        ...(GRAPHQL_ENDPOINT.includes("ngrok") ? { "ngrok-skip-browser-warning": "true" } : {}),
+        ...(endpoint.includes("ngrok") ? { "ngrok-skip-browser-warning": "true" } : {}),
       },
       body: JSON.stringify({
         query,
@@ -449,10 +449,29 @@ export const GET_GROUPS_WITH_SUMMARY = `
       }
       pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
-    githubTeams { id }
-    githubOrgs { id }
-    discordServers { id }
-    googleWorkspaces { id }
+  }
+`;
+
+// Dashboard cards need membership counts, not restricted person records.
+export const GET_DASHBOARD_GROUPS = `
+  query GetDashboardGroups($first: Int, $after: String, $nestedFirst: Int) {
+    groups(first: $first, after: $after) {
+      edges {
+        cursor
+        node {
+          id name status
+          members(first: $nestedFirst) {
+            edges { cursor node { id } }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
+          externalAccesses(first: $nestedFirst) {
+            edges { cursor node { id externalGroup { groupType name } syncStatus } }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+    }
   }
 `;
 
@@ -462,6 +481,9 @@ export const GET_DASHBOARD_SUMMARY = `
       groupCount
       memberCount
       connectedProviderCount
+      connectedProviders
+      externalGroupCount
+      mappedRelationshipCount
       syncHealth
       failedSyncCount
     }
@@ -740,9 +762,33 @@ export const GET_ASANA_PROJECTS = `
   }
 `;
 
+export const GET_EXTERNAL_GROUPS_PERMISSIONS = `
+  query GetExternalGroupsPermissions {
+    canViewMembers: hasTenantPermission(tenantName: "default", permission: EDITOR)
+  }
+`;
+
 export const GET_EXTERNAL_GROUPS_PAGE = `
-  query GetExternalGroupsPage($first: Int, $after: String, $last: Int, $before: String, $nestedFirst: Int) {
-    hasTenantPermission(tenantName: "github", permission: EDITOR)
+  query GetExternalGroupsPage($first: Int, $after: String, $includeMembers: Boolean!, $nestedFirst: Int) {
+    groups(first: $first, after: $after) {
+      edges {
+        cursor
+        node {
+          id name
+          members(first: $nestedFirst) @include(if: $includeMembers) {
+            edges { cursor node { id person { id displayName email } joinedAt } }
+            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+          }
+        }
+      }
+      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
+    }
+  }
+`;
+
+export const GET_EXTERNAL_GITHUB_GROUPS = `
+  query GetExternalGitHubGroups {
+    canManage: hasTenantPermission(tenantName: "github", permission: EDITOR)
     githubTeams {
       id name org slug createdAt
       memberships { id groupId externalGroupId permission syncStatus }
@@ -751,6 +797,12 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       id name org createdAt
       memberships { id groupId externalGroupId permission syncStatus }
     }
+  }
+`;
+
+export const GET_EXTERNAL_DISCORD_GROUPS = `
+  query GetExternalDiscordGroups {
+    canManage: hasTenantPermission(tenantName: "discord", permission: EDITOR)
     discordServers {
       id name guildId createdAt
       memberships { id groupId externalGroupId syncStatus }
@@ -759,22 +811,15 @@ export const GET_EXTERNAL_GROUPS_PAGE = `
       id name roleId serverId createdAt
       memberships { id groupId externalGroupId syncStatus }
     }
+  }
+`;
+
+export const GET_EXTERNAL_GOOGLE_WORKSPACES = `
+  query GetExternalGoogleWorkspaces {
+    canManage: hasTenantPermission(tenantName: "google", permission: EDITOR)
     googleWorkspaces {
       id name domain createdAt
       memberships { id groupId externalGroupId syncStatus }
-    }
-    groups(first: $first, after: $after, last: $last, before: $before) {
-      edges {
-        cursor
-        node {
-          id name
-          members(first: $nestedFirst) {
-            edges { cursor node { id person { id displayName email } joinedAt } }
-            pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
-          }
-        }
-      }
-      pageInfo { hasNextPage hasPreviousPage startCursor endCursor }
     }
   }
 `;
@@ -1155,5 +1200,60 @@ export const SYNC_GOOGLE_WORKSPACE = `
       userErrors { message code field }
       syncJob { id status }
     }
+  }
+`;
+
+export const GET_GOOGLE_GROUPS = `
+  query GetGoogleGroups($first: Int, $after: String) {
+    googleGroupSimulation
+    canManageGoogle: hasTenantPermission(tenantName: "google", permission: EDITOR)
+    availableGateloomGroups: groups(first: $first, after: $after) {
+      edges { node { id name } }
+      pageInfo { hasNextPage endCursor }
+    }
+    googleGroups {
+      id name domain email providerGroupId createdAt
+      memberships { id groupId externalGroupId syncStatus }
+      latestSyncJob { id status action planSummary lastError }
+    }
+  }
+`;
+
+export const REGISTER_GOOGLE_GROUP = `
+  mutation RegisterGoogleGroup($input: RegisterGoogleGroupInput!) {
+    registerGoogleGroup(input: $input) {
+      userErrors { message }
+      googleGroup { id name email providerGroupId }
+    }
+  }
+`;
+
+export const CREATE_GOOGLE_GROUP_MEMBERSHIP = `
+  mutation CreateGoogleGroupMembership($input: CreateGoogleGroupMembershipInput!) {
+    createGoogleGroupMembership(input: $input) {
+      userErrors { message }
+      googleGroupMembership { id groupId externalGroupId syncStatus }
+    }
+  }
+`;
+
+export const DELETE_GOOGLE_GROUP_MEMBERSHIP = `
+  mutation DeleteGoogleGroupMembership($input: DeleteGoogleGroupMembershipInput!) {
+    deleteGoogleGroupMembership(input: $input) { userErrors { message } }
+  }
+`;
+
+export const SYNC_GOOGLE_GROUP = `
+  mutation SyncGoogleGroup($externalGroupId: ID!, $preview: Boolean!) {
+    syncGoogleGroup(externalGroupId: $externalGroupId, preview: $preview) {
+      userErrors { message }
+      syncJob { id status }
+    }
+  }
+`;
+
+export const GET_GOOGLE_GROUP_SYNC_JOB = `
+  query GetGoogleGroupSyncJob($id: ID!) {
+    syncJob(id: $id) { id status action planSummary lastError }
   }
 `;

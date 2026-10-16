@@ -1,0 +1,14 @@
+extend type Query @scope(to: ["google"]) {
+  googleGroups: [GoogleGroup!]! @resolver
+  """True when Google Groups use local Pulumi simulation instead of Google."""
+  googleGroupSimulation: Boolean! @resolver
+}
+
+extend type Mutation @scope(to: ["google"]) {
+  """Register an existing Google Group by email, resolving its stable ID through Pulumi."""
+  registerGoogleGroup(input: RegisterGoogleGroupInput!): RegisterGoogleGroupPayload! @resolver
+  createGoogleGroupMembership(input: CreateGoogleGroupMembershipInput!): CreateGoogleGroupMembershipPayload! @resolver
+  deleteGoogleGroupMembership(input: DeleteGoogleGroupMembershipInput!): VoidPayload! @resolver
+  """Preview or apply membership changes. Never changes sharing policies or Workspace accounts."""
+  syncGoogleGroup(externalGroupId: ID! @idOf(type: "GoogleGroup"), preview: Boolean! = false): SyncJobPayload! @resolver
+}

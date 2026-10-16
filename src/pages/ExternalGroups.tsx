@@ -1,4 +1,7 @@
+import { BACKEND_URL } from "@/lib/backend-url";
 import { useState } from "react";
+import GoogleGroupsPanel from "@/components/GoogleGroupsPanel";
+import { providerLabel } from "@/lib/provider-label";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   connectionNodes,
@@ -8,6 +11,11 @@ import {
   type PageInfo,
   PermissionError,
   GET_EXTERNAL_GROUPS_PAGE,
+  GET_EXTERNAL_GROUPS_PERMISSIONS,
+  GET_EXTERNAL_GITHUB_GROUPS,
+  GET_EXTERNAL_DISCORD_GROUPS,
+  GET_EXTERNAL_GOOGLE_WORKSPACES,
+  GET_DASHBOARD_SUMMARY,
   GET_GROUP_MEMBERS_PAGE,
   GET_AVAILABLE_GITHUB_ORGS,
   REGISTER_GITHUB_TEAM,
@@ -109,17 +117,21 @@ interface Group {
 }
 
 interface GroupResponse extends Omit<Group, "members"> {
-  members: Connection<GroupMember>;
+  members?: Connection<GroupMember>;
 }
 
 interface ExternalGroupsPageData {
-  hasTenantPermission: boolean;
-  githubTeams: GitHubTeam[];
-  githubOrgs: GitHubOrg[];
-  discordServers: DiscordServer[];
-  discordServerRoles: DiscordServerRole[];
-  googleWorkspaces: GoogleWorkspace[];
   groups: Connection<GroupResponse>;
+}
+
+const githubEndpoint = `${BACKEND_URL}/graphql/github`;
+const discordEndpoint = `${BACKEND_URL}/graphql/discord`;
+const googleEndpoint = `${BACKEND_URL}/graphql/google`;
+const retryQuery = (count: number, error: Error) => count < 3 && !(error instanceof PermissionError);
+
+function membershipPollInterval(groups: { memberships?: Membership[] }[] = []) {
+  return groups.some((group) => group.memberships?.some((m) =>
+    m.syncStatus === "PENDING" || m.syncStatus === "RUNNING")) ? 3000 : false;
 }
 
 const SYNC_STATUS_LABELS: Record<string, string> = {
@@ -150,57 +162,87 @@ const PROVIDER_BADGE_COLORS: Record<string, string> = {
 
 export default function ExternalGroups() {
   const queryClient = useQueryClient();
+  const { data: summaryData, isLoading: loadingSummary } = useQuery({
+    queryKey: ["dashboardSummary"],
+    queryFn: () => executeGraphQL<{
+      dashboardSummary: { connectedProviders: string[]; connectedProviderCount: number; externalGroupCount: number; mappedRelationshipCount: number };
+    }>(GET_DASHBOARD_SUMMARY),
+    refetchInterval: 5000,
+  });
+  const summary = summaryData?.dashboardSummary;
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
   const [additionalMembers, setAdditionalMembers] = useState<Record<string, GroupMember[]>>({});
   const [nestedMemberPageInfo, setNestedMemberPageInfo] = useState<Record<string, PageInfo>>({});
   const [loadingMembersFor, setLoadingMembersFor] = useState<string | null>(null);
 
+  const permissionsQuery = useQuery({
+    queryKey: ["externalGroupsPage", "permissions"],
+    queryFn: () => executeGraphQL<{ canViewMembers: boolean }>(GET_EXTERNAL_GROUPS_PERMISSIONS),
+    retry: retryQuery,
+  });
+  const canViewMembers = permissionsQuery.data?.canViewMembers ?? false;
   const externalGroupsQuery = useInfiniteQuery({
-    queryKey: ["externalGroupsPage"],
+    queryKey: ["externalGroupsPage", "groups", canViewMembers],
     queryFn: ({ pageParam }) => executeGraphQL<ExternalGroupsPageData>(GET_EXTERNAL_GROUPS_PAGE, {
       first: GROUP_PAGE_SIZE,
       after: pageParam,
       nestedFirst: GROUP_PAGE_SIZE,
+      includeMembers: canViewMembers,
     }),
+    enabled: permissionsQuery.isSuccess,
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) =>
       lastPage.groups.pageInfo.hasNextPage
         ? lastPage.groups.pageInfo.endCursor ?? undefined
         : undefined,
-    retry: (count, error) => count < 3 && !(error instanceof PermissionError),
-    refetchInterval: (query) => {
-      const data = query.state.data?.pages[0];
-      if (!data) return false;
-      const allMemberships = [
-        ...(data.githubTeams ?? []).flatMap((t) => t.memberships),
-        ...(data.githubOrgs ?? []).flatMap((o) => o.memberships),
-        ...(data.discordServers ?? []).flatMap((s) => s.memberships ?? []),
-        ...(data.discordServerRoles ?? []).flatMap((r) => r.memberships ?? []),
-        ...(data.googleWorkspaces ?? []).flatMap((w) => w.memberships),
-      ];
-      const anySyncing = allMemberships.some((m) => m.syncStatus === "PENDING" || m.syncStatus === "RUNNING");
-      return anySyncing ? 3000 : false;
-    },
+    retry: retryQuery,
   });
-
-  const pageData = externalGroupsQuery.data?.pages[0];
-  const isLoading = externalGroupsQuery.isLoading;
-  const isEditor = pageData?.hasTenantPermission ?? false;
+  const githubQuery = useQuery({
+    queryKey: ["externalGroupsPage", "github"],
+    queryFn: () => executeGraphQL<{ canManage: boolean; githubTeams: GitHubTeam[]; githubOrgs: GitHubOrg[] }>(
+      GET_EXTERNAL_GITHUB_GROUPS, undefined, githubEndpoint),
+    retry: retryQuery,
+    refetchInterval: (query) => membershipPollInterval([
+      ...(query.state.data?.githubTeams ?? []), ...(query.state.data?.githubOrgs ?? []),
+    ]),
+  });
+  const discordQuery = useQuery({
+    queryKey: ["externalGroupsPage", "discord"],
+    queryFn: () => executeGraphQL<{ canManage: boolean; discordServers: DiscordServer[]; discordServerRoles: DiscordServerRole[] }>(
+      GET_EXTERNAL_DISCORD_GROUPS, undefined, discordEndpoint),
+    retry: retryQuery,
+    refetchInterval: (query) => membershipPollInterval([
+      ...(query.state.data?.discordServers ?? []), ...(query.state.data?.discordServerRoles ?? []),
+    ]),
+  });
+  const googleQuery = useQuery({
+    queryKey: ["externalGroupsPage", "google"],
+    queryFn: () => executeGraphQL<{ canManage: boolean; googleWorkspaces: GoogleWorkspace[] }>(
+      GET_EXTERNAL_GOOGLE_WORKSPACES, undefined, googleEndpoint),
+    retry: retryQuery,
+    refetchInterval: (query) => membershipPollInterval(query.state.data?.googleWorkspaces),
+  });
+  const canManageGitHub = githubQuery.data?.canManage ?? false;
+  const canManageDiscord = discordQuery.data?.canManage ?? false;
+  const canManageGoogle = googleQuery.data?.canManage ?? false;
+  const isEditor = canManageGitHub || canManageDiscord || canManageGoogle;
+  const isLoading = permissionsQuery.isLoading || externalGroupsQuery.isLoading ||
+    githubQuery.isLoading || discordQuery.isLoading || googleQuery.isLoading;
 
   // Lazy external-API queries — only fetch once editor status is known
-  const { data: availableOrgsData, isLoading: loadingAvailableOrgs } = useQuery({
+  const { data: availableOrgsData, isLoading: loadingAvailableOrgs, error: availableOrgsDataError } = useQuery({
     queryKey: ["availableGitHubOrgs"],
-    queryFn: () => executeGraphQL<{ availableGitHubOrgs: AvailableGitHubOrg[] }>(GET_AVAILABLE_GITHUB_ORGS),
-    enabled: isEditor,
+    queryFn: () => executeGraphQL<{ availableGitHubOrgs: AvailableGitHubOrg[] }>(GET_AVAILABLE_GITHUB_ORGS, undefined, githubEndpoint),
+    enabled: canManageGitHub,
     staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
 
-  const { data: discordGuildsData, isLoading: loadingDiscordGuilds } = useQuery({
+  const { data: discordGuildsData, isLoading: loadingDiscordGuilds, error: discordGuildsError } = useQuery({
     queryKey: ["discordGuilds"],
-    queryFn: () => executeGraphQL<{ discordGuilds: DiscordServer[] }>(GET_DISCORD_GUILDS),
-    enabled: isEditor,
+    queryFn: () => executeGraphQL<{ discordGuilds: DiscordServer[] }>(GET_DISCORD_GUILDS, undefined, discordEndpoint),
+    enabled: canManageDiscord,
     staleTime: 60 * 60 * 1000,
     refetchInterval: false,
     refetchOnWindowFocus: false,
@@ -211,7 +253,7 @@ export default function ExternalGroups() {
   // GitHub mutations
   const registerGitHubTeam = useMutation({
     mutationFn: (vars: { slug: string; name: string }) =>
-      executeGraphQL(REGISTER_GITHUB_TEAM, { input: vars }),
+      executeGraphQL(REGISTER_GITHUB_TEAM, { input: vars }, githubEndpoint),
     onSuccess: () => {
       invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["availableGitHubOrgs"] });
@@ -220,7 +262,7 @@ export default function ExternalGroups() {
 
   const syncGitHub = useMutation({
     mutationFn: (externalGroupId: string) =>
-      executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }),
+      executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }, githubEndpoint),
     onSuccess: () => {
       const poll = (remaining: number) => {
         invalidatePage();
@@ -232,19 +274,19 @@ export default function ExternalGroups() {
 
   const createGitHubMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
+      executeGraphQL(CREATE_GITHUB_TEAM_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }, githubEndpoint),
     onSuccess: invalidatePage,
   });
 
   const deleteGitHubMembership = useMutation({
     mutationFn: (membershipId: string) =>
-      executeGraphQL(DELETE_GITHUB_TEAM_MEMBERSHIP, { input: { id: membershipId } }),
+      executeGraphQL(DELETE_GITHUB_TEAM_MEMBERSHIP, { input: { id: membershipId } }, githubEndpoint),
     onSuccess: invalidatePage,
   });
 
   const registerGitHubOrg = useMutation({
     mutationFn: (vars: { org: string; name: string }) =>
-      executeGraphQL(REGISTER_GITHUB_ORG, { input: vars }),
+      executeGraphQL(REGISTER_GITHUB_ORG, { input: vars }, githubEndpoint),
     onSuccess: () => {
       invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["availableGitHubOrgs"] });
@@ -253,7 +295,7 @@ export default function ExternalGroups() {
 
   const syncGitHubOrg = useMutation({
     mutationFn: (externalGroupId: string) =>
-      executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }),
+      executeGraphQL(SYNC_EXTERNAL_GROUP, { externalGroupId }, githubEndpoint),
     onSuccess: () => {
       const poll = (remaining: number) => {
         invalidatePage();
@@ -265,20 +307,20 @@ export default function ExternalGroups() {
 
   const createGitHubOrgMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }),
+      executeGraphQL(CREATE_GITHUB_ORG_MEMBERSHIP, { input: { ...vars, permission: "MEMBER" } }, githubEndpoint),
     onSuccess: invalidatePage,
   });
 
   const deleteGitHubOrgMembership = useMutation({
     mutationFn: (membershipId: string) =>
-      executeGraphQL(DELETE_GITHUB_ORG_MEMBERSHIP, { input: { membershipId } }),
+      executeGraphQL(DELETE_GITHUB_ORG_MEMBERSHIP, { input: { membershipId } }, githubEndpoint),
     onSuccess: invalidatePage,
   });
 
   // Discord mutations
   const registerDiscordServer = useMutation({
     mutationFn: (vars: { guildId: string; name: string }) =>
-      executeGraphQL(REGISTER_DISCORD_SERVER, { input: vars }),
+      executeGraphQL(REGISTER_DISCORD_SERVER, { input: vars }, discordEndpoint),
     onSuccess: () => {
       invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["discordGuilds"] });
@@ -287,7 +329,7 @@ export default function ExternalGroups() {
 
   const syncDiscord = useMutation({
     mutationFn: (externalGroupId: string) =>
-      executeGraphQL(SYNC_DISCORD_SERVER, { externalGroupId }),
+      executeGraphQL(SYNC_DISCORD_SERVER, { externalGroupId }, discordEndpoint),
     onSuccess: () => {
       const poll = (remaining: number) => {
         invalidatePage();
@@ -299,19 +341,19 @@ export default function ExternalGroups() {
 
   const createDiscordMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_DISCORD_SERVER_MEMBERSHIP, { input: vars }),
+      executeGraphQL(CREATE_DISCORD_SERVER_MEMBERSHIP, { input: vars }, discordEndpoint),
     onSuccess: invalidatePage,
   });
 
   const deleteDiscordMembership = useMutation({
     mutationFn: (membershipId: string) =>
-      executeGraphQL(DELETE_DISCORD_SERVER_MEMBERSHIP, { input: { membershipId } }),
+      executeGraphQL(DELETE_DISCORD_SERVER_MEMBERSHIP, { input: { membershipId } }, discordEndpoint),
     onSuccess: invalidatePage,
   });
 
   const registerDiscordServerRole = useMutation({
     mutationFn: (vars: { serverId: string; roleId: string; name: string }) =>
-      executeGraphQL(REGISTER_DISCORD_SERVER_ROLE, { input: vars }),
+      executeGraphQL(REGISTER_DISCORD_SERVER_ROLE, { input: vars }, discordEndpoint),
     onSuccess: (_, vars) => {
       invalidatePage();
       queryClient.invalidateQueries({ queryKey: ["discordRolesForServer", vars.serverId] });
@@ -320,7 +362,7 @@ export default function ExternalGroups() {
 
   const unregisterDiscordServerRole = useMutation({
     mutationFn: (id: string) =>
-      executeGraphQL(UNREGISTER_DISCORD_SERVER_ROLE, { id }),
+      executeGraphQL(UNREGISTER_DISCORD_SERVER_ROLE, { id }, discordEndpoint),
     onSuccess: (_, vars) => {
       invalidatePage();
       // The role is gone — also refresh the per-server unregistered roles list
@@ -331,20 +373,20 @@ export default function ExternalGroups() {
 
   const createDiscordServerRoleMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: vars }),
+      executeGraphQL(CREATE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: vars }, discordEndpoint),
     onSuccess: invalidatePage,
   });
 
   const deleteDiscordServerRoleMembership = useMutation({
     mutationFn: (membershipId: string) =>
-      executeGraphQL(DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: { membershipId } }),
+      executeGraphQL(DELETE_DISCORD_SERVER_ROLE_MEMBERSHIP, { input: { membershipId } }, discordEndpoint),
     onSuccess: invalidatePage,
   });
 
   // Google mutations
   const syncGoogle = useMutation({
     mutationFn: (externalGroupId: string) =>
-      executeGraphQL(SYNC_GOOGLE_WORKSPACE, { externalGroupId }),
+      executeGraphQL(SYNC_GOOGLE_WORKSPACE, { externalGroupId }, googleEndpoint),
     onSuccess: () => {
       const poll = (remaining: number) => {
         invalidatePage();
@@ -356,24 +398,24 @@ export default function ExternalGroups() {
 
   const createGoogleMembership = useMutation({
     mutationFn: (vars: { groupId: string; externalGroupId: string }) =>
-      executeGraphQL(CREATE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: vars }),
+      executeGraphQL(CREATE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: vars }, googleEndpoint),
     onSuccess: invalidatePage,
   });
 
   const deleteGoogleMembership = useMutation({
     mutationFn: (membershipId: string) =>
-      executeGraphQL(DELETE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: { membershipId } }),
+      executeGraphQL(DELETE_GOOGLE_WORKSPACE_MEMBERSHIP, { input: { membershipId } }, googleEndpoint),
     onSuccess: invalidatePage,
   });
 
-  const registeredTeams = pageData?.githubTeams ?? [];
-  const registeredOrgs = pageData?.githubOrgs ?? [];
+  const registeredTeams = githubQuery.data?.githubTeams ?? [];
+  const registeredOrgs = githubQuery.data?.githubOrgs ?? [];
   const registeredSlugs = new Set(registeredTeams.map((t) => t.slug));
   const availableOrgs = availableOrgsData?.availableGitHubOrgs ?? [];
-  const discordServers = pageData?.discordServers ?? [];
-  const discordServerRoles = pageData?.discordServerRoles ?? [];
+  const discordServers = discordQuery.data?.discordServers ?? [];
+  const discordServerRoles = discordQuery.data?.discordServerRoles ?? [];
   const discordGuilds = discordGuildsData?.discordGuilds ?? [];
-  const googleWorkspaces = pageData?.googleWorkspaces ?? [];
+  const googleWorkspaces = googleQuery.data?.googleWorkspaces ?? [];
   const groups = (externalGroupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => {
     const extra = additionalMembers[group.id] ?? [];
     const members = Array.from(
@@ -382,7 +424,7 @@ export default function ExternalGroups() {
     return {
       ...group,
       members,
-      membersPageInfo: nestedMemberPageInfo[group.id] ?? group.members.pageInfo ?? {
+      membersPageInfo: nestedMemberPageInfo[group.id] ?? group.members?.pageInfo ?? {
         hasNextPage: false,
         endCursor: null,
       },
@@ -390,7 +432,7 @@ export default function ExternalGroups() {
   });
 
   const loadMoreMembers = async (group: Group) => {
-    if (!group.membersPageInfo.hasNextPage || loadingMembersFor === group.id) return;
+    if (!canViewMembers || !group.membersPageInfo.hasNextPage || loadingMembersFor === group.id) return;
     setLoadingMembersFor(group.id);
     try {
       const data = await executeGraphQL<{
@@ -415,24 +457,26 @@ export default function ExternalGroups() {
   };
 
   // Stats
-  const allRegisteredCount =
+  const allRegisteredCount = summary?.externalGroupCount ??
     registeredTeams.length + registeredOrgs.length + discordServers.length + discordServerRoles.length + googleWorkspaces.length;
-  const connectedProviders = [
+  const connectedProviders = summary?.connectedProviders?.map(providerLabel) ?? [
     registeredTeams.length + registeredOrgs.length > 0 ? "GitHub" : null,
     discordServers.length > 0 ? "Discord" : null,
     googleWorkspaces.length > 0 ? "Google" : null,
   ].filter(Boolean) as string[];
-  const mappedRelationships =
+  const mappedRelationships = summary?.mappedRelationshipCount ?? (
     [...registeredTeams, ...registeredOrgs].reduce((n, g) => n + g.memberships.length, 0) +
     discordServers.reduce((n, s) => n + (s.memberships?.length ?? 0), 0) +
     discordServerRoles.reduce((n, r) => n + (r.memberships?.length ?? 0), 0) +
-    googleWorkspaces.reduce((n, w) => n + w.memberships.length, 0);
+    googleWorkspaces.reduce((n, w) => n + w.memberships.length, 0));
 
   const syncAll = () => {
-    registeredTeams.forEach((t) => syncGitHub.mutate(t.id));
-    registeredOrgs.forEach((o) => syncGitHubOrg.mutate(o.id));
-    discordServers.forEach((s) => syncDiscord.mutate(s.id));
-    googleWorkspaces.forEach((w) => syncGoogle.mutate(w.id));
+    if (canManageGitHub) {
+      registeredTeams.forEach((t) => syncGitHub.mutate(t.id));
+      registeredOrgs.forEach((o) => syncGitHubOrg.mutate(o.id));
+    }
+    if (canManageDiscord) discordServers.forEach((s) => syncDiscord.mutate(s.id));
+    if (canManageGoogle) googleWorkspaces.forEach((w) => syncGoogle.mutate(w.id));
   };
 
   // Build registered cards and unregistered items
@@ -447,6 +491,7 @@ export default function ExternalGroups() {
     onAddGroup: (groupId: string) => void;
     onRemoveMembership: (id: string) => void;
     onViewUsers: () => void;
+    canManage: boolean;
   };
 
   type UnregisteredProps = {
@@ -462,12 +507,13 @@ export default function ExternalGroups() {
   const registeredCards: CardProps[] = [];
   const unregisteredItems: UnregisteredProps[] = [];
 
-  if (isEditor && availableOrgs.length > 0) {
+  if (canManageGitHub && availableOrgs.length > 0) {
     availableOrgs.forEach((availOrg) => {
       const registeredOrg = registeredOrgs.find((o) => o.org === availOrg.org);
 
       if (registeredOrg) {
         registeredCards.push({
+          canManage: canManageGitHub,
           key: `org-${registeredOrg.id}`,
           provider: "GitHub Org",
           name: registeredOrg.name,
@@ -494,6 +540,7 @@ export default function ExternalGroups() {
         .filter((t) => t.org === availOrg.org)
         .forEach((team) => {
           registeredCards.push({
+            canManage: canManageGitHub,
             key: `team-${team.id}`,
             provider: "GitHub Team",
             name: team.name,
@@ -524,6 +571,7 @@ export default function ExternalGroups() {
   } else {
     registeredOrgs.forEach((org) => {
       registeredCards.push({
+        canManage: canManageGitHub,
         key: `org-${org.id}`,
         provider: "GitHub Org",
         name: org.name,
@@ -538,6 +586,7 @@ export default function ExternalGroups() {
     });
     registeredTeams.forEach((team) => {
       registeredCards.push({
+        canManage: canManageGitHub,
         key: `team-${team.id}`,
         provider: "GitHub Team",
         name: team.name,
@@ -554,6 +603,7 @@ export default function ExternalGroups() {
 
   discordServers.forEach((server) => {
     registeredCards.push({
+      canManage: canManageDiscord,
       key: `discord-${server.id}`,
       provider: "Discord",
       name: server.name,
@@ -569,6 +619,7 @@ export default function ExternalGroups() {
 
   discordServerRoles.forEach((role) => {
     registeredCards.push({
+      canManage: canManageDiscord,
       key: `discord-role-${role.id}`,
       provider: "Discord Role",
       name: role.name,
@@ -581,7 +632,7 @@ export default function ExternalGroups() {
     });
   });
 
-  if (isEditor && !loadingDiscordGuilds) {
+  if (canManageDiscord && !loadingDiscordGuilds) {
     discordGuilds.forEach((guild) => {
       unregisteredItems.push({
         key: `unregistered-discord-${guild.guildId}`,
@@ -596,6 +647,7 @@ export default function ExternalGroups() {
 
   googleWorkspaces.forEach((workspace) => {
     registeredCards.push({
+      canManage: canManageGoogle,
       key: `google-${workspace.id}`,
       provider: "Google Workspace",
       name: workspace.name,
@@ -608,6 +660,13 @@ export default function ExternalGroups() {
       onViewUsers: () => setViewUsersCard({ name: workspace.name, groupIds: workspace.memberships.map((m) => m.groupId) }),
     });
   });
+
+  const queryErrors: [string, Error | null][] = [
+    ["Groups", permissionsQuery.error ?? externalGroupsQuery.error],
+    ["GitHub", githubQuery.error ?? availableOrgsDataError],
+    ["Discord", discordQuery.error ?? discordGuildsError],
+    ["Google Workspace", googleQuery.error],
+  ];
 
   return (
     <div className="space-y-8">
@@ -636,18 +695,26 @@ export default function ExternalGroups() {
       <div className="grid gap-5 md:grid-cols-3">
         <StatCard
           title="External Groups"
-          value={isLoading ? "…" : String(allRegisteredCount)}
+          value={loadingSummary ? "…" : String(allRegisteredCount)}
         />
         <StatCard
           title="Connected Providers"
-          value={isLoading ? "…" : String(connectedProviders.length)}
+          value={loadingSummary ? "…" : String(summary?.connectedProviderCount ?? connectedProviders.length)}
           subtitle={connectedProviders.join(", ")}
         />
         <StatCard
           title="Mapped Relationships"
-          value={isLoading ? "…" : String(mappedRelationships)}
+          value={loadingSummary ? "…" : String(mappedRelationships)}
         />
       </div>
+
+      {queryErrors.map(([provider, error]) => error && (
+        <p key={provider} role="alert" className="text-sm text-red-400">
+          {provider}: {error.message}
+        </p>
+      ))}
+
+      <GoogleGroupsPanel />
 
       {/* Registered groups — card grid */}
       {registeredCards.length > 0 && (
@@ -665,7 +732,7 @@ export default function ExternalGroups() {
               onAddGroup={card.onAddGroup}
               onRemoveMembership={card.onRemoveMembership}
               onViewUsers={card.onViewUsers}
-              isEditor={isEditor}
+              isEditor={card.canManage}
             />
           ))}
         </div>
@@ -690,12 +757,12 @@ export default function ExternalGroups() {
             Available to Register
           </p>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {discordServers.map((server) => (
+            {canManageDiscord && discordServers.map((server) => (
               <DiscordRolesLoader
                 key={`roles-${server.id}`}
                 serverId={server.id}
                 serverName={server.name}
-                isEditor={isEditor}
+                isEditor={canManageDiscord}
                 onRegister={(roleId, name) =>
                   registerDiscordServerRole.mutate({ serverId: server.id, roleId, name })
                 }
@@ -767,7 +834,9 @@ export default function ExternalGroups() {
               })()}
             </div>
             <div className="overflow-y-auto space-y-3">
-              {viewUsersCard.groupIds.length === 0 ? (
+              {!canViewMembers ? (
+                <p className="text-sm text-slate-500">You do not have permission to view group members.</p>
+              ) : viewUsersCard.groupIds.length === 0 ? (
                 <p className="text-sm text-slate-500">No internal groups linked — no users to show.</p>
               ) : (() => {
                 const internalId = (globalId: string) => {
@@ -993,7 +1062,8 @@ function DiscordRolesLoader({
     queryFn: () =>
       executeGraphQL<{ discordRolesForServer: { id: string; roleId: string; name: string }[] }>(
         GET_DISCORD_ROLES_FOR_SERVER,
-        { serverId }
+        { serverId },
+        discordEndpoint
       ),
     enabled: isEditor,
     staleTime: 5 * 60 * 1000,

@@ -1,0 +1,6 @@
+databaseSchema: asana
+types:
+  AsanaProject:
+    excluded: true
+  AsanaProjectMembership:
+    excluded: true

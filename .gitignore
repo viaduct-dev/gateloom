@@ -17,6 +17,8 @@ lerna-debug.log*
 
 # Backend (Kotlin/Gradle)
 backend/build/
+backend/**/build/
+backend/**/.gradle/
 backend/.gradle/
 backend/bin/
 backend/out/
@@ -67,3 +69,6 @@ playwright/.cache/
 
 # Claude Code local state and worktrees
 .claude/
+
+# Local checkouts
+.worktrees/

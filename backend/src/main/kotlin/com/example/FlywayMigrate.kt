@@ -1,7 +1,7 @@
 package com.example
 
 /**
- * Standalone migration runner called by entrypoint.sh before CRaC restore.
+ * Standalone migration runner called by the release job and local migration task.
  * Exits 0 on success, non-zero on failure.
  */
 fun main() {

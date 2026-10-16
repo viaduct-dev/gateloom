@@ -1,0 +1,7 @@
+databaseSchema: core
+types:
+  Group:
+    fields:
+      members:
+        relationship:
+          storage: targetForeignKey

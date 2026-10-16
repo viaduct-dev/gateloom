@@ -156,6 +156,7 @@ class AdminGroupVisibilityTest : FunSpec({
             suspend fun getOrCreatePerson(authUserId: String, name: String): String {
                 // Try insert first
                 val insertResp = adminHttp.post("$supabaseUrl/rest/v1/persons") {
+                    tenantTableProfile("persons")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)
@@ -167,6 +168,7 @@ class AdminGroupVisibilityTest : FunSpec({
                 }
                 // On conflict (409) fetch the existing record
                 val fetchResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$authUserId&select=_uuid_id") {
+                    tenantTableProfile("persons")
                     header("apikey", supabaseServiceKey)
                 }
                 return om.readTree(fetchResp.bodyAsText())[0]["_uuid_id"].asText()
@@ -177,11 +179,13 @@ class AdminGroupVisibilityTest : FunSpec({
 
             // ── Create a group the admin IS a member of ────────────────────────
             val adminGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                tenantTableProfile("groups")
                 adminHeaders(this)
                 setBody("""{"name":"admin-owned-group-$ts","created_by":"$adminUserId"}""")
             }
             adminGroupId = om.readTree(adminGroupResp.bodyAsText())[0]["_uuid_id"].asText()
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                tenantTableProfile("group_members")
                 adminHeaders(this)
                 setBody("""{"group_id":"$adminGroupId","person_id":"$adminPersonId"}""")
             }
@@ -189,12 +193,14 @@ class AdminGroupVisibilityTest : FunSpec({
 
             // ── Create a group the admin is NOT a member of ────────────────────
             val outsiderResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                tenantTableProfile("groups")
                 adminHeaders(this)
                 setBody("""{"name":"member-only-group-$ts","created_by":"$memberUserId"}""")
             }
             outsiderGroupId = om.readTree(outsiderResp.bodyAsText())[0]["_uuid_id"].asText()
             // Only the member user is in this group
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                tenantTableProfile("group_members")
                 adminHeaders(this)
                 setBody("""{"group_id":"$outsiderGroupId","person_id":"$memberPersonId"}""")
             }
@@ -262,6 +268,23 @@ class AdminGroupVisibilityTest : FunSpec({
                     .withHeader("Authorization", equalTo("Bearer $adminToken"))
                     .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(groupIdsResponse(adminGroupId, outsiderGroupId)))
             )
+            // Relationship lookups select one parent with a bound lookupFilter.
+            for ((id, name, membership) in listOf(
+                Triple(adminGroupId, "admin-owned-group-$ts", adminMembershipId),
+                Triple(outsiderGroupId, "member-only-group-$ts", memberMembershipId),
+            )) {
+                dbUpstream.stubFor(
+                    post(urlEqualTo("/"))
+                        .atPriority(0)
+                        .withRequestBody(containing("lookupFilter"))
+                        .withRequestBody(com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath(
+                            "$.variables.lookupFilter.uuidId.eq",
+                            equalTo(id),
+                        ))
+                        .willReturn(aResponse().withHeader("Content-Type", "application/json")
+                            .withBody(groupResponse(Triple(id, name, membership)))),
+                )
+            }
             dbUpstream.stubFor(
                 post(urlEqualTo("/"))
                     .atPriority(1)
@@ -385,26 +408,31 @@ class AdminGroupVisibilityTest : FunSpec({
             // Bootstrap group that only grants github-tenant EDITOR — memberToken's user is a
             // member of THIS group, not of nonMemberGroupId.
             val editorGroupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                tenantTableProfile("groups")
                 adminHeaders(this)
                 setBody("""{"name":"member-github-editor-group-$ts","created_by":"$memberUserId"}""")
             }
             editorGroupId = om.readTree(editorGroupResp.bodyAsText())[0]["_uuid_id"].asText()
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                tenantTableProfile("group_members")
                 adminHeaders(this)
                 setBody("""{"group_id":"$editorGroupId","person_id":"$memberPersonId"}""")
             }
 
             val githubTaResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.github&select=_uuid_id") {
+                tenantTableProfile("tenant_assets")
                 header("apikey", supabaseServiceKey)
             }
             val githubTenantAssetId = om.readTree(githubTaResp.bodyAsText())[0]["_uuid_id"].asText()
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+                tenantTableProfile("tenant_asset_policies")
                 adminHeaders(this)
                 setBody("""{"tenant_asset_id":"$githubTenantAssetId","group_id":"$editorGroupId","permission":"EDITOR"}""")
             }
 
             // An external group the mutation will grant access to — any real GITHUB_TEAM row works.
             val externalGroupResp = adminHttp.post("$supabaseUrl/rest/v1/external_groups") {
+                tenantTableProfile("external_groups")
                 adminHeaders(this)
                 setBody("""{"group_type":"GITHUB_TEAM","tenant_name":"github","external_id":"team-$ts","name":"team-$ts"}""")
             }

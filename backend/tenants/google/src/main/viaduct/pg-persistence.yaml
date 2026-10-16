@@ -1,0 +1,10 @@
+databaseSchema: google
+types:
+  GoogleGroup:
+    excluded: true
+  GoogleGroupMembership:
+    excluded: true
+  GoogleWorkspace:
+    excluded: true
+  GoogleWorkspaceMembership:
+    excluded: true

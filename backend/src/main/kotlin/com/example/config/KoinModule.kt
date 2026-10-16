@@ -5,6 +5,12 @@ import com.example.DatabaseConfig
 import com.example.SmtpMailer
 import com.example.SupabaseService
 import com.example.resolvers.*
+import com.example.tenants.core.*
+import com.example.tenants.github.*
+import com.example.tenants.asana.*
+import com.example.tenants.discord.*
+import com.example.tenants.google.*
+import com.example.tenants.buffer.*
 import com.example.services.AccessRequestService
 import com.example.services.AuthService
 import com.example.services.GroupService
@@ -35,10 +41,9 @@ import org.koin.dsl.module
  * Request-scoped context creation is handled directly by the auth plugin.
  */
 fun appModule(supabaseUrl: String, supabaseKey: String, dbUrl: String? = null) = module {
-    // @db types (Group, GroupMember, ExternalGroupAccess) are served by Supabase's own
-    // pg_graphql extension, reachable through PostgREST/Kong at {supabaseUrl}/graphql/v1 — not
-    // a separately-hosted service. dbUrl is only overridden by tests (WireMock).
-    val resolvedDbUrl = dbUrl ?: "$supabaseUrl/graphql/v1"
+    // The invoker-rights RPC applies the complete trusted schema set before pg_graphql runs.
+    // PostgREST establishes the JWT role/claims; RLS and grants continue to authorize each row.
+    val resolvedDbUrl = dbUrl ?: "$supabaseUrl/rest/v1/rpc/gateloom_graphql"
     // HTTP client (singleton) - shared across all requests for connection pooling
     single {
         HttpClient(CIO) {
@@ -241,6 +246,15 @@ fun appModule(supabaseUrl: String, supabaseKey: String, dbUrl: String? = null) =
     factoryOf(::SyncDiscordServerResolver)
 
     // Resolvers - Google tenant
+    factory { com.example.sync.GoogleGroupSyncExecutor.fromEnv() }
+    factoryOf(::GoogleGroupSimulationResolver)
+    singleOf(::GoogleGroupsQueryResolver)
+    singleOf(::GoogleGroupMembershipsResolver)
+    singleOf(::GoogleGroupLatestSyncJobResolver)
+    factoryOf(::RegisterGoogleGroupResolver)
+    singleOf(::CreateGoogleGroupMembershipResolver)
+    singleOf(::DeleteGoogleGroupMembershipResolver)
+    singleOf(::SyncGoogleGroupResolver)
     singleOf(::GoogleWorkspacesQueryResolver)
     singleOf(::GoogleDomainsQueryResolver)
     singleOf(::GoogleWorkspaceMembershipsResolver)

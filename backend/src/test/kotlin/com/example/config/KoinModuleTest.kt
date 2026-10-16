@@ -1,6 +1,6 @@
 package com.example.config
 
-import com.example.resolvers.AvailableGitHubOrgsQueryResolver
+import com.example.tenants.github.AvailableGitHubOrgsQueryResolver
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.types.shouldBeInstanceOf
 import org.koin.dsl.koinApplication

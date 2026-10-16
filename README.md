@@ -28,6 +28,72 @@ Supabase (PostgreSQL + Auth)
 - **Backend**: Viaduct GraphQL middleware (Kotlin/Ktor)
 - **Database**: Supabase PostgreSQL with Row Level Security
 
+### Tenant modules and storage
+
+The backend assembles six Viaduct tenant modules into one application. Each module
+declares its own PostgreSQL schema in the shared database:
+
+| Module | Database schema | Owns |
+| --- | --- | --- |
+| `backend/tenants/core` | `core` | People, groups, identities, governance, requests, sync jobs and audit history; auth/admin APIs |
+| `backend/tenants/github` | `github` | GitHub organization/team resolvers, clients, tables and Pulumi programs |
+| `backend/tenants/asana` | `asana` | Asana project resolvers, client and tables |
+| `backend/tenants/discord` | `discord` | Discord server/role resolvers, client, sync executor and tables |
+| `backend/tenants/google` | `google` | Google Workspace/Groups resolvers, clients, tables, Pulumi integration and simulation |
+| `backend/tenants/buffer` | `buffer` | Buffer resolvers and client; no local provider tables today |
+
+Tenant modules share services and transport through the ordinary `backend/support`
+library. Application bootstrap, dependency injection, access checkers and the sync
+worker remain in the backend application. These are provider/domain modules sharing
+one process and database; grants and RLS enforce access across their schemas.
+
+Storage placement currently has three declarations that must stay aligned:
+
+- Each module's `src/main/viaduct/pg-persistence.yaml` selects its schema for generated persistence metadata.
+- [tenant-storage.properties](backend/support/src/main/resources/tenant-storage.properties) maps the 25 existing tables to schemas for REST requests.
+- [The schema-split Flyway migration](schema/migrations/core/V20261014000000__split_tenant_database_schemas.sql) moves the existing database objects into those schemas.
+
+REST calls use the owning schema's profile headers. Generated GraphQL reads use the
+invoker-rights `/rest/v1/rpc/gateloom_graphql` wrapper, preserving the caller's JWT,
+database role and RLS checks. The External Groups UI sends provider queries and mutations
+to each provider's scoped endpoint and checks that provider's management permission.
+Dashboard cards request membership IDs; full rosters retain the existing default-tenant
+EDITOR requirement. Provider API facade types excluded from inferred persistence retain
+SQL-defined backing tables. Ownership is not yet generated from
+one authoritative manifest.
+
+See [Tenant Modules](docs/TENANT_MODULES.md) for implementation and fixture details,
+and the [current Slate topology document](https://slate.airbnb.tools/33eTwJScRo)
+for the current design and outstanding work.
+
+### Existing database upgrade
+
+Flyway applies release migrations; Liquibase supports persistence schema comparison
+and generation. The schema-split migration moves all 25 existing application tables
+with `ALTER TABLE ... SET SCHEMA`, preserving rows, foreign keys, indexes, RLS,
+grants and triggers. Migration history stays in `public`; Supabase auth, storage
+and extension-owned objects remain in place.
+
+Docker builds do not migrate the database. Render's pre-deploy command runs the
+embedded Flyway runner using `DATABASE_URL`. The runner currently reads only
+`migrations/core`; provider migration directories are not discovered automatically.
+
+**This upgrade requires a maintenance window:** stop old application writers and
+workers, apply the migration, then start the modular application. Render's pre-deploy
+command does not enforce that sequence. Rolling back application code alone cannot
+undo the table moves.
+
+The implementation has not been deployed to production. The persistence plugin and
+runtime use the published `0.1.0-SNAPSHOT` from the end of the pg-persistence PR stack.
+Gateloom uses its typed lookups, selective Node batching and Viaduct connection API.
+Connection cursors are Viaduct offset cursors; nested aliases retain independent
+pagination and selections. Persistence lookups read all matching provider pages.
+
+The migration rewrites only an explicit list of application function signatures,
+preserving their owners, execution privileges and security modes. Upgrade regressions
+run in CI. Identity changes discard cached queries and page state before mounting the
+next session. Ownership declarations and drift checks still need consolidation.
+
 ## Local Development
 
 ```bash
@@ -116,7 +182,15 @@ mise run restart
 
 ## Documentation
 
+Local verification of the module split covered backend regressions, packaging,
+historical database upgrades, table/data/permission preservation, restricted-user
+GraphQL reads and actual PostgREST Google Group registration and membership creation
+across schemas. The dedicated `productionSchemaUpgradeIntegrationTest` and
+`tenantSchemaIntegrationTest` tasks are not currently invoked by CI. Two opt-in
+Google browser/Pulumi tests were skipped in the final regular backend run.
+
 See [AGENTS.md](./AGENTS.md) and the docs in [docs/](./docs/) for:
+
 - Development commands
 - Architecture details
 - GraphQL API reference
@@ -126,5 +200,4 @@ See [AGENTS.md](./AGENTS.md) and the docs in [docs/](./docs/) for:
 
 - **Supabase**: Free tier (500MB database, 50K auth users)
 - **Render Frontend**: Free (static site)
-- **Render Backend**: Free (512MB RAM, spins down after inactivity)
-  - Upgrade to Starter ($7/mo) for always-on
+- **Render Backend**: The checked-in blueprint uses a paid Pro instance and a persistent disk for CRaC checkpoints; see [render.yaml](render.yaml) for the configured plan.

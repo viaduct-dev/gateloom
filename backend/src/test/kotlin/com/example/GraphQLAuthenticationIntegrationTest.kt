@@ -205,12 +205,16 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
                 // Resolve person_id for this auth user (auto-created by trigger on sign-up)
                 val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                 }
                 val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Create a bootstrap group for this test user
                 val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     adminHeaders()
                     setBody("""{"name":"test-editor-group","created_by":"$userId"}""")
                 }
@@ -218,18 +222,24 @@ class GraphQLAuthenticationIntegrationTest : FunSpec({
 
                 // Add person to group
                 adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     adminHeaders()
                     setBody("""{"group_id":"$groupId","person_id":"$personId"}""")
                 }
 
                 // Look up the default tenant_asset id
                 val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                 }
                 val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
                 // Grant EDITOR on default tenant to the group
                 adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     adminHeaders()
                     setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"EDITOR"}""")
                 }

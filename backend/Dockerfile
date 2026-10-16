@@ -7,17 +7,14 @@
 # on the same class of host that restores it.
 #
 # Build stages:
-#   1. builder    – Gradle build + Flyway migrations (migrations run here, not at runtime)
+#   1. builder    – Gradle build (database changes run in the release step)
 #   2. runtime    – Creates or restores the checkpoint at container startup
-
-# ── Stage: Flyway (copy CLI from official image) ─────────────────────────────
-FROM flyway/flyway:12 AS flyway-dist
 
 # ── Stage 1: Build the application ──────────────────────────────────────
 FROM azul/zulu-openjdk:21 AS builder
 
 WORKDIR /app
-
+ENV REMOTE_REPOSITORIES_ONLY=true
 
 # Copy Gradle wrapper and build files first (for better layer caching)
 COPY backend/gradlew gradlew
@@ -28,6 +25,10 @@ COPY backend/gradle.properties gradle.properties
 
 # Make gradlew executable
 RUN chmod +x gradlew
+
+# Tenant projects and shared support are part of the application distribution.
+COPY backend/support/ support/
+COPY backend/tenants/ tenants/
 
 # Download dependencies (cached layer)
 RUN ./gradlew dependencies --no-daemon || true
@@ -41,19 +42,6 @@ COPY schema/ /schema/
 
 # Build the application distribution
 RUN ./gradlew installDist --no-daemon -x test
-
-# Stage migrations and Flyway configs where the runner expects them
-RUN mkdir -p /app/migrations && cp -r /schema/migrations/* /app/migrations/
-RUN mkdir -p /app/flyway    && cp -r /schema/flyway/*      /app/flyway/
-COPY backend/scripts/run-migrations.sh /app/scripts/run-migrations.sh
-RUN chmod +x /app/scripts/run-migrations.sh
-
-# Install Flyway and run migrations at build time.
-# DATABASE_URL must be set as a Docker build environment variable in Render
-# (Dashboard → Service → Environment → Add Build Env Var).
-COPY --from=flyway-dist /flyway /opt/flyway
-ARG DATABASE_URL=""
-RUN FLYWAY_HOME=/opt/flyway FLYWAY_CONF_DIR=/app/flyway MIGRATIONS_DIR=/app/migrations /app/scripts/run-migrations.sh
 
 # ── Stage 2: Runtime (checkpoint is stored on Render's persistent disk) ──
 FROM azul/zulu-openjdk:21-jdk-crac
@@ -73,7 +61,8 @@ COPY --from=builder /app/build/install/viaduct-backend/ /app/
 
 # The entrypoint creates or restores /var/data/crac/checkpoint at runtime.
 COPY backend/scripts/entrypoint.sh /app/scripts/entrypoint.sh
-RUN chmod +x /app/scripts/entrypoint.sh
+COPY backend/scripts/run-release-migrations.sh /app/scripts/run-release-migrations.sh
+RUN chmod +x /app/scripts/entrypoint.sh /app/scripts/run-release-migrations.sh
 
 # Render injects PORT=10000 at runtime; the app reads it after CRaC restore.
 EXPOSE 10000

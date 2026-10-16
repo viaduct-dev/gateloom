@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import Dashboard from "@/pages/Dashboard";
 import * as graphql from "@/lib/graphql";
+import { parse, visit } from "graphql";
 import { renderWithProviders } from "./helpers";
 
 vi.mock("@/lib/graphql", async (importOriginal) => ({
@@ -48,12 +49,13 @@ beforeEach(() => {
           groupCount: 2,
           memberCount: 5,
           connectedProviderCount: 1,
+          connectedProviders: ["github"],
           syncHealth: "healthy",
           failedSyncCount: 0,
         },
       });
     }
-    if (query.includes("GetGroupsWithSummary")) {
+    if (query.includes("GetDashboardGroups")) {
       return Promise.resolve({
         groups: groupConnection(GROUPS),
         githubTeams: [{ id: "gh-1" }],
@@ -67,6 +69,19 @@ beforeEach(() => {
 });
 
 describe("Dashboard", () => {
+  it("loads group cards without requesting restricted person records", async () => {
+    const fields: string[] = [];
+    visit(parse(graphql.GET_DASHBOARD_GROUPS), { Field: (node) => { fields.push(node.name.value); } });
+    expect(fields).not.toContain("person");
+    expect(fields).not.toContain("email");
+    expect(fields).not.toContain("displayName");
+    renderWithProviders(<Dashboard />);
+    await screen.findByText("Engineering");
+    expect(screen.getByText("2 members · 2 external groups")).toBeInTheDocument();
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(graphql.GET_DASHBOARD_GROUPS,
+      expect.objectContaining({ first: graphql.GROUP_PAGE_SIZE, after: null }));
+  });
+
   it("renders metric cards with data from API", async () => {
     renderWithProviders(<Dashboard />);
 
@@ -91,6 +106,17 @@ describe("Dashboard", () => {
     );
   });
 
+  it("recognizes Google as connected before any membership is mapped", async () => {
+    mockExecuteGraphQL.mockImplementation(async (query) => query === graphql.GET_DASHBOARD_SUMMARY
+      ? { dashboardSummary: { groupCount: 0, memberCount: 0, connectedProviderCount: 1, connectedProviders: ["google"], syncHealth: "unknown", failedSyncCount: 0 } }
+      : { groups: groupConnection([]) });
+    renderWithProviders(<Dashboard />);
+    const card = (await screen.findByText("Connected Providers")).parentElement!;
+    await waitFor(() => expect(card).toHaveTextContent("Google"));
+    expect(card).toHaveTextContent("1");
+    expect(screen.queryByText("None configured")).not.toBeInTheDocument();
+  });
+
   it("shows active group cards when groups are loaded", async () => {
     renderWithProviders(<Dashboard />);
     await waitFor(() =>
@@ -112,7 +138,7 @@ describe("Dashboard", () => {
           },
         });
       }
-      if (query.includes("GetGroupsWithSummary")) {
+      if (query.includes("GetDashboardGroups")) {
         return Promise.resolve({
           groups: groupConnection([]),
           githubTeams: [],

@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { computeSyncHealth, type SyncHealth } from "@/lib/sync-health";
+import { providerLabel } from "@/lib/provider-label";
 import {
   connectionNodes,
   executeGraphQL,
   GET_DASHBOARD_SUMMARY,
-  GET_GROUPS_WITH_SUMMARY,
+  GET_DASHBOARD_GROUPS,
   GROUP_PAGE_SIZE,
   type Connection,
 } from "@/lib/graphql";
@@ -45,16 +46,13 @@ interface GroupResponse extends Omit<Group, "members" | "accessSummary"> {
 
 interface DashboardPage {
   groups: Connection<GroupResponse>;
-  githubTeams: { id: string }[];
-  githubOrgs: { id: string }[];
-  discordServers: { id: string }[];
-  googleWorkspaces: { id: string }[];
 }
 
 interface DashboardSummary {
   groupCount: number;
   memberCount: number;
   connectedProviderCount: number;
+  connectedProviders: string[];
   syncHealth: SyncHealth;
   failedSyncCount: number;
 }
@@ -81,7 +79,7 @@ export default function Dashboard() {
 
   const groupsQuery = useInfiniteQuery({
     queryKey: ["dashboard"],
-    queryFn: ({ pageParam }) => executeGraphQL<DashboardPage>(GET_GROUPS_WITH_SUMMARY, {
+    queryFn: ({ pageParam }) => executeGraphQL<DashboardPage>(GET_DASHBOARD_GROUPS, {
       first: GROUP_PAGE_SIZE,
       after: pageParam,
       nestedFirst: GROUP_PAGE_SIZE,
@@ -93,7 +91,6 @@ export default function Dashboard() {
         : undefined,
   });
 
-  const firstPage = groupsQuery.data?.pages[0];
   const groups = (groupsQuery.data?.pages.flatMap((page) => connectionNodes(page.groups)) ?? []).map((group) => ({
     ...group,
     members: connectionNodes(group.members),
@@ -109,11 +106,7 @@ export default function Dashboard() {
   const globalHealth = summary?.syncHealth ?? health;
   const totalMembers = summary?.memberCount ?? groups.reduce((sum, g) => sum + g.members.length, 0);
 
-  const providers = [
-    ((firstPage?.githubTeams?.length ?? 0) + (firstPage?.githubOrgs?.length ?? 0)) > 0 ? "GitHub" : null,
-    (firstPage?.discordServers?.length ?? 0) > 0 ? "Discord" : null,
-    (firstPage?.googleWorkspaces?.length ?? 0) > 0 ? "Google" : null,
-  ].filter(Boolean) as string[];
+  const providers = (summary?.connectedProviders ?? []).map(providerLabel);
 
   const failedSyncs = groups.flatMap((g) =>
     (g.accessSummary ?? []).filter((e) => e.syncStatus === "FAILED" || e.syncStatus === "EXHAUSTED")

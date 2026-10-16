@@ -1,0 +1,43 @@
+"""An existing, organization-managed Google Group. Google owns its resource access policies."""
+type GoogleGroup implements Node @scope(to: ["google"]) {
+  id: ID!
+  name: String!
+  domain: String!
+  email: String!
+  providerGroupId: String!
+  createdAt: String!
+  memberships: [GoogleGroupMembership!]! @resolver
+  latestSyncJob: SyncJob @resolver
+}
+
+"""Maps a Gateloom group to ordinary membership in a Google Group."""
+type GoogleGroupMembership implements Node @scope(to: ["google"]) {
+  id: ID!
+  groupId: String!
+  externalGroupId: String!
+  syncStatus: PolicySyncStatus!
+}
+
+input RegisterGoogleGroupInput @scope(to: ["google"]) {
+  domain: String!
+  email: String!
+}
+
+input CreateGoogleGroupMembershipInput @scope(to: ["google"]) {
+  externalGroupId: ID! @idOf(type: "GoogleGroup")
+  groupId: ID! @idOf(type: "Group")
+}
+
+input DeleteGoogleGroupMembershipInput @scope(to: ["google"]) {
+  membershipId: ID! @idOf(type: "GoogleGroupMembership")
+}
+
+type RegisterGoogleGroupPayload implements MutationPayload @scope(to: ["google"]) {
+  userErrors: [UserError!]!
+  googleGroup: GoogleGroup
+}
+
+type CreateGoogleGroupMembershipPayload implements MutationPayload @scope(to: ["google"]) {
+  userErrors: [UserError!]!
+  googleGroupMembership: GoogleGroupMembership
+}

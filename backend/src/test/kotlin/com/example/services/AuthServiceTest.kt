@@ -1,5 +1,6 @@
 package com.example.services
 
+import com.example.captureException
 import com.example.SupabaseService
 import io.github.jan.supabase.auth.user.UserInfo
 import io.ktor.client.HttpClient
@@ -40,7 +41,7 @@ class AuthServiceTest : FunSpec({
         val rejection = IllegalArgumentException("invalid token")
         val supabaseService = fakeSupabaseService { throw rejection }
 
-        val result = runCatching {
+        val result = captureException {
             AuthService(supabaseService).createRequestContext("header.payload.bad-signature")
         }
 

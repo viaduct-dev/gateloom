@@ -1,3 +1,5 @@
+@file:OptIn(viaduct.apiannotations.ExperimentalApi::class)
+
 package com.example
 
 import com.example.config.DelegatingTenantCodeInjector
@@ -28,6 +30,7 @@ import io.ktor.server.testing.*
 import kotlinx.coroutines.runBlocking
 import org.koin.dsl.koinApplication
 import org.koin.logger.slf4jLogger
+import viaduct.api.types.OffsetCursor
 import viaduct.service.api.spi.SharedTenantModuleInjectorFactory
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.ViaductBuilder
@@ -109,11 +112,15 @@ class DbClientIntegrationTest : FunSpec({
 
             // Grant TenantAsset(default): EDITOR so createGroup and groupById pass RLS
             val personResp = adminHttp.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$userId&select=_uuid_id") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 header("apikey", supabaseServiceKey)
             }
             val personId = om.readTree(personResp.bodyAsText())[0]["_uuid_id"].asText()
 
             val groupResp = adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -124,6 +131,8 @@ class DbClientIntegrationTest : FunSpec({
                 .encodeToString("Group:$groupId".toByteArray())
 
             adminHttp.post("$supabaseUrl/rest/v1/group_members") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -131,11 +140,15 @@ class DbClientIntegrationTest : FunSpec({
             }
 
             val taResp = adminHttp.get("$supabaseUrl/rest/v1/tenant_assets?tenant_name=eq.default&select=_uuid_id") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 header("apikey", supabaseServiceKey)
             }
             val tenantAssetId = om.readTree(taResp.bodyAsText())[0]["_uuid_id"].asText()
 
             adminHttp.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 header("apikey", supabaseServiceKey)
                 header("Prefer", "return=representation")
                 contentType(ContentType.Application.Json)
@@ -198,7 +211,7 @@ class DbClientIntegrationTest : FunSpec({
     ): T {
         val realKoin = koinApplication {
             slf4jLogger()
-            modules(appModule(supabaseUrl, supabaseAnonKey, "$supabaseUrl/graphql/v1"))
+            modules(appModule(supabaseUrl, supabaseAnonKey, "$supabaseUrl/rest/v1/rpc/gateloom_graphql"))
         }.koin
         cracInjector.delegate = KoinTenantCodeInjector(realKoin)
         return try {
@@ -248,7 +261,8 @@ class DbClientIntegrationTest : FunSpec({
         query shouldContain "fragment Main on"
     }
 
-    test("groups expose pg_graphql cursors and page info") {
+    test("groups translate Viaduct offset cursors into provider offsets") {
+        val cursor = OffsetCursor.fromOffset(0).value
         stubDbUpstream()
         dbUpstream.resetRequests()
 
@@ -257,24 +271,25 @@ class DbClientIntegrationTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ groups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                    """{"query":"{ groups(first: 1, after: \"$cursor\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
-            body["data"]["groups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
+            body["data"]["groups"]["edges"][0]["cursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
             body["data"]["groups"]["pageInfo"]["hasNextPage"].asBoolean() shouldBe false
-            body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+            body["data"]["groups"]["pageInfo"]["endCursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
         }
 
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["first"].asInt() shouldBe 1
-        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+        forwarded["query"].asText() shouldContain "first: 1"
+        forwarded["query"].asText() shouldContain "offset: 1"
     }
 
     test("myGroups preserves the connection arguments") {
+        val cursor = OffsetCursor.fromOffset(0).value
         stubDbUpstream()
         dbUpstream.resetRequests()
 
@@ -283,23 +298,24 @@ class DbClientIntegrationTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ myGroups(first: 1, after: \"cursor-0\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
+                    """{"query":"{ myGroups(first: 1, after: \"$cursor\") { edges { cursor } pageInfo { hasNextPage endCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
             body["errors"] shouldBe null
-            body["data"]["myGroups"]["edges"][0]["cursor"].asText() shouldBe "cursor-1"
-            body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe "cursor-1"
+            body["data"]["myGroups"]["edges"][0]["cursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
+            body["data"]["myGroups"]["pageInfo"]["endCursor"].asText() shouldBe OffsetCursor.fromOffset(1).value
         }
 
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["first"].asInt() shouldBe 1
-        forwarded["variables"]["after"].asText() shouldBe "cursor-0"
+        forwarded["query"].asText() shouldContain "first: 1"
+        forwarded["query"].asText() shouldContain "offset: 1"
     }
 
-    test("groups forwards backward connection arguments") {
+    test("groups translates backward bounds into a provider slice") {
+        val cursor = OffsetCursor.fromOffset(3).value
         stubDbUpstream()
         dbUpstream.resetRequests()
 
@@ -308,7 +324,7 @@ class DbClientIntegrationTest : FunSpec({
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ groups(last: 1, before: \"cursor-3\") { edges { cursor } pageInfo { hasPreviousPage startCursor } } }"}"""
+                    """{"query":"{ groups(last: 1, before: \"$cursor\") { edges { cursor } pageInfo { hasPreviousPage startCursor } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
@@ -318,8 +334,8 @@ class DbClientIntegrationTest : FunSpec({
         val request = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
             .single { it.bodyAsString.contains("groupCollection(first:") }
         val forwarded = om.readTree(request.bodyAsString)
-        forwarded["variables"]["last"].asInt() shouldBe 1
-        forwarded["variables"]["before"].asText() shouldBe "cursor-3"
+        forwarded["query"].asText() shouldContain "first: 1"
+        forwarded["query"].asText() shouldContain "offset: 2"
     }
 
     test("hydrates all group nodes through one native batch db request") {
@@ -362,7 +378,7 @@ class DbClientIntegrationTest : FunSpec({
         requests.count { it.bodyAsString.contains("uuidId: {eq:") } shouldBe 0
     }
 
-    test("hydrates nodes and edges.node together with one merged db request") {
+    test("hydrates different nodes and edges.node selections independently") {
         stubDbUpstream()
         dbUpstream.resetRequests()
 
@@ -382,7 +398,7 @@ class DbClientIntegrationTest : FunSpec({
         }
 
         val requests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-        requests.count { it.bodyAsString.contains("uuidId: {in:") } shouldBe 1
+        requests.filter { it.bodyAsString.contains("uuidId: {in:") }.size shouldBe 2
     }
 
     // ── Empty projection handling ────────────────────────────────────────────────
@@ -448,100 +464,82 @@ class DbClientIntegrationTest : FunSpec({
         query shouldContain "description"
     }
 
-    test("nested compatibility nodes are hydrated without one db request per group") {
-        val secondUuid = "00000000-0000-0000-0000-000000000002"
-        val memberUuid = "00000000-0000-0000-0000-000000000003"
-        val firstId = java.util.Base64.getEncoder()
-            .encodeToString("Group:$wireGroupUuid".toByteArray())
-        val secondId = java.util.Base64.getEncoder()
-            .encodeToString("Group:$secondUuid".toByteArray())
-        val memberId = java.util.Base64.getEncoder()
-            .encodeToString("GroupMember:$memberUuid".toByteArray())
-
-        dbUpstream.resetMappings()
-        dbUpstream.stubFor(
-            post(urlEqualTo("/"))
-                .atPriority(1)
-                .withRequestBody(containing("groupCollection(first:"))
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupCollection":{"edges":[
-                          {"cursor":"g-1","node":{"uuidId":"$wireGroupUuid"}},
-                          {"cursor":"g-2","node":{"uuidId":"$secondUuid"}}
-                        ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"g-1","endCursor":"g-2"}}}}"""
-                    ),
-                ),
-        )
-        dbUpstream.stubFor(
-            post(urlEqualTo("/"))
-                .atPriority(1)
-                .withRequestBody(containing("parentIds"))
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupCollection":{"edges":[
-                          {"node":{"uuidId":"$wireGroupUuid","members":{"edges":[
-                            {"cursor":"m-1","node":{"uuidId":"$memberUuid"}}
-                          ],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":"m-1","endCursor":"m-1"}}}},
-                          {"node":{"uuidId":"$secondUuid","members":{"edges":[],"pageInfo":{"hasNextPage":false,"hasPreviousPage":false,"startCursor":null,"endCursor":null}}}}
-                        ]}}}"""
-                    ),
-                ),
-        )
-        dbUpstream.stubFor(
-            post(urlEqualTo("/"))
-                .atPriority(1)
-                .withRequestBody(containing("\"ids\""))
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupCollection":{"edges":[
-                          {"node":{"uuidId":"$wireGroupUuid","id":"$firstId","members":{"_viaduct_nodes":[
-                            {"node":{"uuidId":"$memberUuid"}}
-                          ]}}},
-                          {"node":{"uuidId":"$secondUuid","id":"$secondId","members":{"_viaduct_nodes":[]}}}
-                        ]}}}"""
-                    ),
-                ),
-        )
-        dbUpstream.stubFor(
-            post(urlEqualTo("/"))
-                .atPriority(1)
-                .withRequestBody(containing("groupMemberCollection"))
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupMemberCollection":{"edges":[
-                          {"node":{"uuidId":"$memberUuid","id":"$memberId"}}
-                        ]}}}"""
-                    ),
-                ),
-        )
-        dbUpstream.stubFor(
-            any(urlEqualTo("/"))
-                .atPriority(10)
-                .willReturn(
-                    aResponse().withHeader("Content-Type", "application/json").withBody(
-                        """{"data":{"groupCollection":{"edges":[]}}}"""
-                    ),
-                ),
-        )
-        dbUpstream.resetRequests()
-
-        testWithApp {
+    test("nested aliases keep their own selections and pagination") {
+        val cursor = OffsetCursor.fromOffset(0).value
+        withRealPgGraphqlApp {
             val response = client.post("/graphql") {
                 contentType(ContentType.Application.Json)
                 header(HttpHeaders.Authorization, "Bearer $accessToken")
                 setBody(
-                    """{"query":"{ groups { edges { node { id members { nodes { id } } } } } }"}"""
+                    """{"query":"{ group(id: \"$bootstrapGroupId\") { full: members(first: 1) { nodes { id person { id displayName } } edges { cursor node { id joinedAt } } pageInfo { hasNextPage endCursor } } empty: members(first: 1, after: \"$cursor\") { nodes { id } edges { cursor } pageInfo { hasNextPage } } } }"}"""
                 )
             }
             val body = om.readTree(response.bodyAsText())
-            body["errors"] shouldBe null
-            body["data"]["groups"]["edges"][0]["node"]["members"]["nodes"][0]["id"]
-                .asText() shouldBe memberId
+            body["errors"]?.let { error(body.toPrettyString()) }
+            val group = body["data"]["group"]
+            group["full"]["nodes"].size() shouldBe 1
+            group["full"]["edges"].size() shouldBe 1
+            group["full"]["nodes"][0]["id"] shouldBe group["full"]["edges"][0]["node"]["id"]
+            group["full"]["nodes"][0]["person"]["id"].asText().isNotBlank() shouldBe true
+            group["full"]["edges"][0]["node"]["joinedAt"].isTextual shouldBe true
+            group["empty"]["nodes"].size() shouldBe 0
+            group["empty"]["edges"].size() shouldBe 0
+            group["empty"]["pageInfo"]["hasNextPage"].asBoolean() shouldBe false
         }
+    }
 
-        val nestedRequests = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
-            .count { it.bodyAsString.contains("members(first:") }
-        nestedRequests shouldBe 1
+    test("an invalid nested alias does not fail another alias of the same group") {
+        withRealPgGraphqlApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody(
+                    """{"query":"{ ok: group(id: \"$bootstrapGroupId\") { members(first: 1) { nodes { id } } } bad: group(id: \"$bootstrapGroupId\") { members(first: 0) { nodes { id } } } }"}"""
+                )
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["data"]["ok"]["members"]["nodes"].size() shouldBe 1
+            body["data"]["bad"].isNull shouldBe true
+            body["errors"].size() shouldBe 1
+            body["errors"][0]["path"][0].asText() shouldBe "bad"
+        }
+    }
+
+    test("list lookups read every provider page and keep their pending filter") {
+        val ids = listOf("00000000-0000-0000-0000-000000000011", "00000000-0000-0000-0000-000000000012")
+        val encoded = ids.map { java.util.Base64.getEncoder().encodeToString("OnboardingRequest:$it".toByteArray()) }
+        fun page(index: Int, more: Boolean) =
+            """{"data":{"onboardingRequestCollection":{"edges":[{"cursor":"provider-page-$index","node":{"uuidId":"${ids[index]}"}}],"pageInfo":{"hasNextPage":$more,"endCursor":"provider-page-$index"}}}}"""
+        dbUpstream.resetMappings()
+        dbUpstream.stubFor(post(urlEqualTo("/"))
+            .atPriority(2).withRequestBody(containing("ViaductLookup"))
+            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(page(0, true))))
+        dbUpstream.stubFor(post(urlEqualTo("/"))
+            .atPriority(1).withRequestBody(containing("ViaductLookup"))
+            .withRequestBody(containing("after:"))
+            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(page(1, false))))
+        dbUpstream.stubFor(post(urlEqualTo("/"))
+            .atPriority(10).willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(
+                """{"data":{"onboardingRequestCollection":{"edges":[${ids.mapIndexed { i, id -> """{"node":{"uuidId":"$id","id":"${encoded[i]}"}}""" }.joinToString(",")}]}}}"""
+            )))
+        dbUpstream.resetRequests()
+        testWithApp {
+            val response = client.post("/graphql") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $accessToken")
+                setBody("""{"query":"{ pendingOnboardingRequests { id } }"}""")
+            }
+            val body = om.readTree(response.bodyAsText())
+            body["errors"]?.let { error(body.toPrettyString()) }
+            body["data"]["pendingOnboardingRequests"].map { it["id"].asText() } shouldBe encoded
+        }
+        val lookups = dbUpstream.findAll(postRequestedFor(urlEqualTo("/")))
+            .filter { it.bodyAsString.contains("ViaductLookup") }
+        lookups shouldHaveSize 2
+        lookups.forEach { request ->
+            om.readTree(request.bodyAsString)["variables"]["lookupFilter"]["status"]["eq"].asText() shouldBe "PENDING"
+        }
+        lookups.count { om.readTree(it.bodyAsString)["query"].asText().contains("after: \"provider-page-0\"") } shouldBe 1
     }
 
     test("real pg graphql response maps through Viaduct selection and GRT") {
@@ -605,6 +603,8 @@ class DbClientIntegrationTest : FunSpec({
         val testGroupUuid = om.readTree(
             runBlocking {
                 adminHttp.post("$supabaseUrl/rest/v1/groups") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                     header("Prefer", "return=representation")
                     contentType(ContentType.Application.Json)

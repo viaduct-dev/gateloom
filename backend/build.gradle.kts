@@ -1,18 +1,24 @@
 import java.io.ByteArrayOutputStream
-import dev.viaduct.persistence.gradle.BuildEffectiveHibernateModelTask
-import dev.viaduct.persistence.gradle.GenerateHibernateSchemaModelTask
 
 plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
-    alias(libs.plugins.viaduct.module)
-    id("dev.viaduct.graphql-persistence") version "0.1.0-SNAPSHOT"
+    id("dev.viaduct.pg-persistence") version "0.1.0-SNAPSHOT"
     kotlin("plugin.serialization") version "2.1.0"
     application
 }
 
 dependencies {
+    implementation(project(":support"))
+    testImplementation(testFixtures(project(":support")))
+    implementation(project(":tenants:core"))
+    implementation(project(":tenants:github"))
+    implementation(project(":tenants:asana"))
+    implementation(project(":tenants:discord"))
+    implementation(project(":tenants:google"))
+    implementation(project(":tenants:buffer"))
+
     // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
     // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).
     compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
@@ -96,8 +102,7 @@ dependencies {
     testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
 }
 
-viaductPersistence {
-    packageName.set("com.example.schema.model")
+viaductPgPersistence {
     schemaDiffUrl.set(
         providers.gradleProperty("schemaDiffUrl")
             .orElse(providers.environmentVariable("SCHEMA_DIFF_DATABASE_URL"))
@@ -166,7 +171,7 @@ val startSupabase by tasks.registering(Exec::class) {
 
 tasks.withType<Test> {
     useJUnitPlatform()
-    if (name !in setOf("hibernateSchemaModelTest", "productionSchemaUpgradeIntegrationTest")) {
+    if (name !in setOf("hibernateSchemaModelTest", "productionSchemaUpgradeIntegrationTest", "tenantSchemaIntegrationTest")) {
         dependsOn(startSupabase)
     }
     exclude("**/examples/**")
@@ -181,6 +186,7 @@ tasks.named<Test>("test") {
         "**/HibernateSchemaModelTest.class",
         "**/SchemaGenerationIntegrationTest.class",
         "**/ProductionSchemaUpgradeIntegrationTest.class",
+        "**/TenantSchemaMigrationIntegrationTest.class",
     )
 }
 
@@ -193,6 +199,8 @@ tasks.named<Test>("test") {
 val e2eTest by tasks.registering(Test::class) {
     description = "Run end-to-end Playwright tests (requires dev Supabase running)"
     group = "verification"
+    // Schema/plugin dependencies make test discovery exceed Gradle's 512 MiB default.
+    maxHeapSize = "1g"
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
@@ -256,99 +264,51 @@ if (project.hasProperty("includeFrontend")) {
 // from the classpath without needing the files on disk at runtime.
 sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("schema"))
 
-val fixtureRelationshipConfigFile = layout.projectDirectory.file("src/main/viaduct/persistence-relationships.yaml")
-
-val generateSchemaGenerationTestModel =
-    tasks.register<GenerateHibernateSchemaModelTask>("generateSchemaGenerationTestModel") {
-        dependsOn("assembleViaductCentralSchema")
-        centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-        outputDirectory.set(layout.buildDirectory.dir("generated/schema-generation-test-model"))
-        packageName.set("com.example.schema.fixture")
-        relationshipConfigFile.from(fixtureRelationshipConfigFile)
-    }
-
-sourceSets["test"].kotlin.srcDir(
-    layout.buildDirectory.dir("generated/schema-generation-test-model/kotlin")
-)
-sourceSets["test"].resources.srcDir(
-    layout.buildDirectory.dir("generated/schema-generation-test-model/resources")
-)
-tasks.named("compileTestKotlin") {
-    dependsOn(generateSchemaGenerationTestModel)
+// Exercise generated HBM mappings and consumer naming strategies on an isolated classpath.
+// Production mappings are generated exclusively by the persistence plugin above.
+val schemaFixtureGenerator = sourceSets.create("schemaFixtureGenerator")
+dependencies {
+    add(schemaFixtureGenerator.implementationConfigurationName, "dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+    add(schemaFixtureGenerator.implementationConfigurationName, libs.hibernate.core)
+    add(schemaFixtureGenerator.implementationConfigurationName, "com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
 }
-tasks.matching { it.name == "kspTestKotlin" }.configureEach {
-    dependsOn(generateSchemaGenerationTestModel)
+val generateSchemaGenerationTestModel by tasks.registering(JavaExec::class) {
+    dependsOn("assembleViaductCentralSchema", schemaFixtureGenerator.classesTaskName)
+    classpath = schemaFixtureGenerator.runtimeClasspath
+    mainClass.set("com.example.SchemaFixtureGeneratorKt")
+    args("generate")
+    inputs.dir(layout.buildDirectory.dir("viaduct/centralSchema"))
+    outputs.dir(layout.buildDirectory.dir("generated/schema-generation-test-model"))
 }
-tasks.named("processTestResources") {
-    dependsOn(generateSchemaGenerationTestModel)
+sourceSets["test"].resources.srcDir(layout.buildDirectory.dir("generated/schema-generation-test-model/resources"))
+tasks.named("compileTestKotlin") { dependsOn(generateSchemaGenerationTestModel) }
+tasks.named("processTestResources") { dependsOn(generateSchemaGenerationTestModel) }
+val fixtureEffective = tasks.register<JavaExec>("buildSchemaGenerationTestEffectiveModel") {
+    dependsOn("testClasses")
+    classpath = schemaFixtureGenerator.runtimeClasspath + sourceSets["test"].runtimeClasspath
+    mainClass.set("com.example.SchemaFixtureGeneratorKt")
+    args("effective")
 }
-
-val buildSchemaGenerationTestEffectiveModel =
-    tasks.register<BuildEffectiveHibernateModelTask>("buildSchemaGenerationTestEffectiveModel")
-        .also { provider ->
-            val task = provider.get()
-                task.dependsOn("testClasses")
-                task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-                task.includedTypeNames.set(emptyList())
-                task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
-                task.mappingFile.set(
-            layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
-            )
-                )
-                task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-                task.packageName.set("com.example.schema.fixture")
-                task.outputDirectory.set(
-            layout.buildDirectory.dir("generated/schema-generation-test-effective-model")
-                )
-        }
-
-val buildCustomizedSchemaGenerationTestEffectiveModel =
-    tasks.register<BuildEffectiveHibernateModelTask>(
-        "buildCustomizedSchemaGenerationTestEffectiveModel"
-    ).also { provider ->
-        val task = provider.get()
-            task.dependsOn("testClasses")
-            task.centralSchemaDirectory.set(layout.buildDirectory.dir("viaduct/centralSchema"))
-            task.includedTypeNames.set(emptyList())
-            task.relationshipConfigFile.from(fixtureRelationshipConfigFile)
-            task.mappingFile.set(
-            layout.buildDirectory.file(
-                "generated/schema-generation-test-model/resources/META-INF/orm.xml"
-            )
-            )
-            task.modelClasspath.from(sourceSets["test"].runtimeClasspath)
-            task.packageName.set("com.example.schema.fixture")
-            task.physicalNamingStrategyClassName.set("com.example.PrefixedPhysicalNamingStrategy")
-            task.metadataCustomizerClassNames.add("com.example.NoOpHibernateMetadataCustomizer")
-            task.outputDirectory.set(
-            layout.buildDirectory.dir("generated/schema-generation-test-customized-model")
-            )
-    }
+val fixtureCustom = tasks.register<JavaExec>("buildCustomizedSchemaGenerationTestEffectiveModel") {
+    dependsOn("testClasses")
+    classpath = schemaFixtureGenerator.runtimeClasspath + sourceSets["test"].runtimeClasspath
+    mainClass.set("com.example.SchemaFixtureGeneratorKt")
+    args("custom")
+}
 
 tasks.register<Test>("hibernateSchemaModelTest") {
-    group = "verification"
-    description = "Run convention-first Hibernate schema model tests without starting Supabase."
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath +
-        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
-    useJUnitPlatform()
+    classpath = sourceSets["test"].runtimeClasspath
     include("**/HibernateSchemaModelTest.class")
-    dependsOn(
-        buildSchemaGenerationTestEffectiveModel,
-        buildCustomizedSchemaGenerationTestEffectiveModel,
-    )
+    dependsOn("testClasses", "buildViaductEffectiveModel", fixtureEffective, fixtureCustom)
 }
 
 tasks.register<Test>("schemaGenerationIntegrationTest") {
-    group = "verification"
-    description = "Generate a database from GraphQL and query it through Supabase pg_graphql."
     testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath +
-        files(buildSchemaGenerationTestEffectiveModel.map { it.outputDirectory })
-    useJUnitPlatform()
+    classpath = sourceSets["test"].runtimeClasspath
+    classpath = files(layout.buildDirectory.dir("generated/schema-generation-test-effective-model")) + classpath
     include("**/SchemaGenerationIntegrationTest.class")
-    dependsOn(buildSchemaGenerationTestEffectiveModel)
+    dependsOn("testClasses", "buildViaductEffectiveModel", fixtureEffective, fixtureCustom)
 }
 
 tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
@@ -359,5 +319,18 @@ tasks.register<Test>("productionSchemaUpgradeIntegrationTest") {
     useJUnitPlatform()
     include("**/ProductionSchemaUpgradeIntegrationTest.class")
     systemProperty("production.schema.upgrade.test.enabled", "true")
+    dependsOn("testClasses")
+}
+
+apply(from = "gradle/no-broad-failure-catches.gradle.kts")
+
+tasks.register<Test>("tenantSchemaIntegrationTest") {
+    group = "verification"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    include("**/TenantSchemaMigrationIntegrationTest.class")
+    systemProperty("tenant.schema.test.enabled", "true")
+    inputs.property("httpEndpoint", providers.environmentVariable("TENANT_SCHEMA_HTTP_URL").orElse(""))
+    outputs.upToDateWhen { false }
     dependsOn("testClasses")
 }

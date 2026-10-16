@@ -74,7 +74,6 @@ const App = () => {
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ImpersonationProvider>
           <Toaster />
@@ -99,7 +98,6 @@ const App = () => {
           </BrowserRouter>
         </ImpersonationProvider>
       </TooltipProvider>
-    </QueryClientProvider>
   );
 };
 

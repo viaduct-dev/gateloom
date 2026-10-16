@@ -1,5 +1,6 @@
 package com.example.e2e
 
+import com.example.captureException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.microsoft.playwright.Browser
 import com.microsoft.playwright.BrowserContext
@@ -101,6 +102,8 @@ class OnboardingFlowE2ETest : FunSpec({
 
             // Ensure admin person record exists
             http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$adminUserId") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                 restHeaders(this)
                 setBody("""{"display_name":"E2E Admin"}""")
             }
@@ -121,6 +124,8 @@ class OnboardingFlowE2ETest : FunSpec({
             newUserAuthId = om.readTree(newUserResp.bodyAsText())["id"].asText()
             newUserPersonId = om.readTree(
                 http.get("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$newUserAuthId&select=_uuid_id") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                 }.bodyAsText()
             ).firstOrNull()?.get("_uuid_id")?.asText()
@@ -135,14 +140,20 @@ class OnboardingFlowE2ETest : FunSpec({
         runBlocking {
             newUserPersonId?.let { personId ->
                 http.delete("$supabaseUrl/rest/v1/external_identities?person_id=eq.$personId") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                 }
                 http.delete("$supabaseUrl/rest/v1/onboarding_requests?person_id=eq.$personId") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                 }
             }
             for (uid in listOfNotNull(adminUserId, newUserAuthId)) {
                 http.patch("$supabaseUrl/rest/v1/persons?auth_user_id=eq.$uid") {
+                header("Accept-Profile", "core")
+                header("Content-Profile", "core")
                     header("apikey", supabaseServiceKey)
                     contentType(ContentType.Application.Json)
                     setBody("""{"auth_user_id":null}""")
@@ -236,7 +247,7 @@ class OnboardingFlowE2ETest : FunSpec({
         }
         page.onResponse { response ->
             if (response.url().endsWith("/graphql")) {
-                val body = runCatching { response.text() }.getOrNull()
+                val body = captureException { response.text() }.getOrNull()
                 if (body?.contains("\"errors\"") == true) {
                     println("[E2E GraphQL error] ${response.status()} ${body.take(2000)}")
                 }

@@ -1,5 +1,6 @@
 package com.example.sync
 
+import com.example.captureException
 import com.example.SupabaseService
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ fun startSyncWorker(
     githubSyncExecutor: GitHubSyncExecutor?,
     discordSyncExecutor: DiscordSyncExecutor? = null,
     googleSyncExecutor: GoogleSyncExecutor? = null,
+    googleGroupSyncExecutor: GoogleGroupSyncExecutor = GoogleGroupSyncExecutor.fromEnv(),
 ) {
     val serviceClient = supabaseService.createServiceClient(httpClient) ?: run {
         log.warn("SyncWorker: SUPABASE_SERVICE_ROLE_KEY not set or equals anon key, not starting")
@@ -37,9 +39,9 @@ fun startSyncWorker(
         var pollCount = 0
         while (true) {
             try {
-                drainOnce(serviceClient, githubSyncExecutor, discordSyncExecutor, googleSyncExecutor)
+                drainOnce(serviceClient, githubSyncExecutor, discordSyncExecutor, googleSyncExecutor, googleGroupSyncExecutor)
                 if (++pollCount % STALE_RECOVERY_EVERY_N_POLLS == 0) {
-                    recoverStalePendingRoleMemberships(serviceClient)
+                    if (!googleGroupSyncExecutor.simulation) recoverStalePendingRoleMemberships(serviceClient)
                 }
             } catch (e: Exception) {
                 log.error("SyncWorker poll error: ${e.message}", e)
@@ -71,8 +73,10 @@ private suspend fun drainOnce(
     githubSyncExecutor: GitHubSyncExecutor?,
     discordSyncExecutor: DiscordSyncExecutor? = null,
     googleSyncExecutor: GoogleSyncExecutor? = null,
+    googleGroupSyncExecutor: GoogleGroupSyncExecutor = GoogleGroupSyncExecutor.fromEnv(),
 ) {
-    val job = serviceClient.claimNextSyncJob() ?: return
+    // Local Google simulation must leave other providers' queued work untouched.
+    val job = serviceClient.claimNextSyncJob(if (googleGroupSyncExecutor.simulation) "GOOGLE_GROUP" else null) ?: return
 
     log.info("SyncWorker claimed job ${job.id} (${job.action}, external_group ${job.external_group_id}, type ${job.group_type}, attempt ${job.attempt_count})")
 
@@ -126,6 +130,14 @@ private suspend fun drainOnce(
             val (_, server) = serverPair
             discordSyncExecutor.executeServerSync(serviceClient, job, server.guild_id)
         }
+        "GOOGLE_GROUP" -> {
+            val target = serviceClient.getGoogleGroups().firstOrNull { it.first.id == job.external_group_id }?.second
+            if (target == null) {
+                serviceClient.updateSyncJob(job.id, "ABANDONED", lastError = "Google Group not found")
+                return
+            }
+            googleGroupSyncExecutor.execute(serviceClient, job, target)
+        }
         "GOOGLE_ORG" -> {
             if (googleSyncExecutor == null) {
                 serviceClient.updateSyncJob(job.id, "ABANDONED", lastError = "Google sync executor not configured (GOOGLE_DOMAINS missing)")
@@ -147,7 +159,7 @@ private suspend fun drainOnce(
     } catch (e: Exception) {
         // Safety net: executor crashed without updating the job — mark FAILED so it doesn't stay RUNNING
         log.error("SyncWorker: uncaught exception for job ${job.id}, marking FAILED", e)
-        runCatching {
+        captureException {
             serviceClient.updateSyncJob(job.id, "FAILED", lastError = "Unexpected error: ${e.message?.take(500)}", attemptCount = job.attempt_count + 1)
         }
     }

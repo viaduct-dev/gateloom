@@ -8,7 +8,7 @@ import com.example.sync.DiscordSyncExecutor
 import com.example.sync.GitHubSyncExecutor
 import com.example.sync.GoogleSyncExecutor
 import com.example.sync.startSyncWorker
-import viaduct.engine.api.ViaductSchema
+import viaduct.engine.api.EngineSchema
 import viaduct.engine.api.spi.CheckerExecutor
 import viaduct.engine.api.spi.CheckerExecutorFactory
 import com.example.config.DelegatingTenantCodeInjector
@@ -129,10 +129,10 @@ fun main() {
             object : CheckerExecutorFactory {
                 private val groupChecker = GroupMembershipCheckerExecutorFactory(groupService)
                 private val tenantChecker = TenantAccessCheckerExecutorFactory(viaAccessService)
-                override fun checkerExecutorForField(schema: ViaductSchema, typeName: String, fieldName: String): CheckerExecutor? =
+                override fun checkerExecutorForField(schema: EngineSchema, typeName: String, fieldName: String): CheckerExecutor? =
                     groupChecker.checkerExecutorForField(schema, typeName, fieldName)
                         ?: tenantChecker.checkerExecutorForField(schema, typeName, fieldName)
-                override fun checkerExecutorForType(schema: ViaductSchema, typeName: String): CheckerExecutor? =
+                override fun checkerExecutorForType(schema: EngineSchema, typeName: String): CheckerExecutor? =
                     groupChecker.checkerExecutorForType(schema, typeName)
                         ?: tenantChecker.checkerExecutorForType(schema, typeName)
             }

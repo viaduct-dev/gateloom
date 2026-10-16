@@ -1,0 +1,12 @@
+plugins {
+    alias(libs.plugins.kotlinJvm)
+    kotlin("plugin.serialization")
+    alias(libs.plugins.ksp)
+    alias(libs.plugins.viaduct.module)
+    id("dev.viaduct.pg-persistence")
+}
+
+dependencies {
+    implementation(project(":support"))
+    implementation("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
+}

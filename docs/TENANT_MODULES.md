@@ -1,0 +1,115 @@
+# Tenant modules and database schemas
+
+Gateloom assembles independent Viaduct modules in `backend/tenants/`. Public GraphQL
+fields, provider scopes, global IDs and access policies retain their existing names.
+All schemas are in the same PostgreSQL database. Schema placement organizes storage;
+PostgreSQL privileges and RLS continue to authorize access.
+
+| Module | Database schema | Owns |
+| --- | --- | --- |
+| core | core | Shared groups, people, identities, governance, access requests and sync jobs; authentication and administration APIs |
+| github | github | GitHub organization/team resolvers, provider clients, Pulumi programs and provider tables |
+| asana | asana | Asana resolvers, client and provider tables |
+| discord | discord | Discord resolvers, client, sync implementation and server/role tables |
+| google | google | Workspace/Google Groups resolvers, clients, Pulumi programs, simulation and provider tables |
+| buffer | buffer | Buffer resolvers and client; no local provider tables today |
+
+`backend/support` is an ordinary library for shared services, request context, transports
+and Pulumi workspace configuration. Tenant modules depend on support, never on another
+tenant module. The application composes the modules, dependency injection, access checkers
+and sync worker.
+
+Each module applies `dev.viaduct.pg-persistence` and declares `databaseSchema` in its
+`src/main/viaduct/pg-persistence.yaml`. Original type definitions determine ownership;
+references to shared types do not move those types into the referencing tenant's schema.
+Existing provider API views are explicitly excluded from inferred persistence. Their
+normalized backing tables retain their existing SQL definitions and are listed in
+`backend/support/src/main/resources/tenant-storage.properties`.
+
+The application uses the published pg-persistence lookup, selective Node and Viaduct
+connection APIs. List lookups read every provider page; connections accept Viaduct offset
+cursors and return `edges`, `pageInfo`, and the compatibility `nodes` field. Nested group
+connections resolve separately for each parent and alias, so each keeps its own arguments
+and selections. Node hydration still batches matching selections through the runtime.
+The plugin generates production placement and HBM metadata. An isolated test generator
+exercises the same mapping format with custom naming strategies; it does not generate
+production mappings. Hibernate metadata generation runs at build time.
+
+## Frontend GraphQL scopes
+
+External Groups keeps core group pagination on `/graphql` and sends provider reads,
+discovery and mutations to `/graphql/github`, `/graphql/discord` or `/graphql/google`.
+Each provider's EDITOR permission controls its own management actions. Provider queries
+have independent loading and error state, so one failure does not discard other cards.
+
+Dashboard group cards request membership IDs without selecting person records. External
+Groups only includes person details after checking default-tenant EDITOR permission,
+which matches existing person RLS. Viewers can still load group choices and provider
+cards; View Users explains when roster details require additional permission.
+
+Every login identity and impersonation transition gets a fresh query cache and page tree.
+Pending requests from an old identity cannot fill the new cache. Stored impersonation
+tokens are bound to the originating administrator and removed on sign-out/account change;
+requests use the new token before the new queries mount. Normal token refresh retains the
+current identity's cache.
+
+## Database access
+
+REST requests send `Accept-Profile` and `Content-Profile` for the table's owning schema.
+The schema comes from the server-owned placement manifest. Public RPCs keep their existing
+names. The caller's JWT and database role are unchanged.
+Policy summaries read shared access rows and external groups together in `core`, avoiding
+PostgREST embeds between a provider schema and `core`. Provider types come from the shared
+external group record, so summaries include all provider policies.
+
+Generated GraphQL reads use `/rest/v1/rpc/gateloom_graphql`. This invoker-rights function
+sets the complete trusted schema search path before calling `graphql.resolve`, allowing
+cross-schema relationships without elevating the caller. The migration grants the required
+schema/extension usage and exposes the application schemas to PostgREST. Anonymous callers
+cannot execute this database RPC. Gateloom's public sign-in/configuration API still works.
+
+## Existing databases and release procedure
+
+`V20261014000000__split_tenant_database_schemas.sql` moves the 25 existing application table
+objects with `ALTER TABLE ... SET SCHEMA`. Rows are not copied. Table identities, foreign
+keys, constraints, indexes, RLS, grants, triggers and comments stay attached to the tables.
+Flyway history stays in public. Auth, storage and extension-owned objects stay in place.
+The migration rewrites only 13 explicitly listed application function signatures that
+reference moved tables and sets their restricted search paths. It rejects missing or
+extension-owned functions, preserves owners/security modes/grants, and leaves unrelated
+functions and overloads untouched. API roles cannot create objects in the trusted paths. It rejects missing sources and existing destination objects.
+A ten-second lock timeout aborts the transaction rather than waiting indefinitely.
+
+This release requires a maintenance window: stop old application writers and background
+workers, apply the migration, then start the modular application. The old application cannot
+keep serving after the table move. Rolling back application code alone is insufficient;
+restore the database or apply a reviewed reverse migration as part of a coordinated rollback.
+
+Docker builds do not connect to the database. Render's release command calls the embedded
+Flyway runner through `backend/scripts/run-release-migrations.sh`, requiring `DATABASE_URL`.
+Do not trigger the schema-split deployment until the maintenance window is in place.
+
+The persistence plugin and runtime use the standard `0.1.0-SNAPSHOT` version, published
+from the end of the pg-persistence PR stack, including independent database schemas.
+For optional local library development, publish runtime, JDBC and plugin artifacts with
+`-PreleaseVersion=0.1.0-SNAPSHOT` and
+`-PisolatedRepository=/absolute/path/to/gateloom/.local/viaduct-tenant-persistence-repository`.
+Production builds disable local repositories with `REMOTE_REPOSITORIES_ONLY=true`.
+
+## Regression checks
+
+The regular backend tests include real Viaduct Google module execution, REST profile
+checks, selective Node batching, forward/backward pagination and independent nested aliases.
+`hibernateSchemaModelTest` checks generated HBM metadata and consumer customizations.
+
+CI runs both production upgrade and tenant-schema regression tasks. The latter checks
+that unrelated functions remain byte-for-byte unchanged and that function owners,
+SECURITY DEFINER/INVOKER modes and EXECUTE grants survive the move.
+
+`tenantSchemaIntegrationTest` requires a dedicated local PostgreSQL cluster on port 55326;
+it must not run against the normal development database because it changes PostgREST's
+cluster-wide authenticator role configuration. It creates and drops its own database,
+seeds the previous production schema, runs all intervening migrations and verifies table
+identities, rows, constraints, RLS, grants, function behavior, mixed-schema rollback and
+restricted-user GraphQL reads. With `TENANT_SCHEMA_HTTP_URL=http://127.0.0.1:55325` and a
+PostgREST fixture, it also checks the actual HTTP GraphQL/REST paths and unauthorized reads.

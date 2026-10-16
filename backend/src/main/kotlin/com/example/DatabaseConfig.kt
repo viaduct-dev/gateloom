@@ -27,7 +27,7 @@ class DatabaseConfig {
                 """
                 SELECT
                     to_regclass('public.flyway_schema_history') IS NOT NULL,
-                    to_regclass('public.groups') IS NOT NULL
+                    (to_regclass('public.groups') IS NOT NULL OR to_regclass('core.groups') IS NOT NULL)
                 """.trimIndent()
             ).use { statement ->
                 statement.executeQuery().use { resultSet ->
@@ -43,7 +43,9 @@ class DatabaseConfig {
         val flywayConfiguration = Flyway.configure()
             .dataSource(dataSource)
             // Migrations are bundled in the JAR under migrations/
-            .locations("classpath:migrations")
+            .locations("classpath:migrations/core")
+            .schemas("public")
+            .defaultSchema("public")
             // The legacy creator repair is deliberately ordered before the
             // NOT NULL hardening migration. Existing databases that already
             // recorded the hardening migration must be able to apply that

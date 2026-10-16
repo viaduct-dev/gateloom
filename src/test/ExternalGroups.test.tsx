@@ -1,6 +1,7 @@
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import ExternalGroups from "@/pages/ExternalGroups";
+import { BACKEND_URL } from "@/lib/backend-url";
 import * as graphql from "@/lib/graphql";
 import { renderWithProviders } from "./helpers";
 
@@ -67,17 +68,35 @@ const DISCORD_SERVER_ROLES = [
   },
 ];
 
+// Return only the fields available in the requested tenant's schema.
+function pageResponse(query: string, overrides = {}) {
+  const data = {
+    hasTenantPermission: true,
+    githubTeams: GITHUB_TEAMS,
+    githubOrgs: [],
+    discordServers: DISCORD_SERVERS,
+    discordServerRoles: [],
+    googleWorkspaces: [],
+    groups: groupConnection(),
+    ...overrides,
+  };
+  if (query === graphql.GET_EXTERNAL_GROUPS_PERMISSIONS) return { canViewMembers: data.hasTenantPermission };
+  if (query === graphql.GET_EXTERNAL_GROUPS_PAGE) return { groups: data.groups };
+  if (query === graphql.GET_EXTERNAL_GITHUB_GROUPS) return {
+    canManage: data.hasTenantPermission, githubTeams: data.githubTeams, githubOrgs: data.githubOrgs,
+  };
+  if (query === graphql.GET_EXTERNAL_DISCORD_GROUPS) return {
+    canManage: data.hasTenantPermission, discordServers: data.discordServers, discordServerRoles: data.discordServerRoles,
+  };
+  if (query === graphql.GET_EXTERNAL_GOOGLE_WORKSPACES) return {
+    canManage: data.hasTenantPermission, googleWorkspaces: data.googleWorkspaces,
+  };
+}
+
 function setupMocks() {
   mockExecuteGraphQL.mockImplementation((query: string) => {
-    if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
-      hasTenantPermission: true,
-      githubTeams: GITHUB_TEAMS,
-      githubOrgs: [],
-      discordServers: DISCORD_SERVERS,
-      discordServerRoles: [],
-      googleWorkspaces: [],
-      groups: groupConnection(),
-    });
+    const page = pageResponse(query);
+    if (page) return Promise.resolve(page);
     if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
     if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
     if (query.includes("GetDiscordRoles")) return Promise.resolve({ discordRoles: [] });
@@ -100,6 +119,55 @@ beforeEach(() => {
 });
 
 describe("ExternalGroups page", () => {
+  it("routes provider reads and discovery to their tenant endpoints", async () => {
+    renderWithProviders(<ExternalGroups />);
+    await screen.findByText("platform-team");
+    for (const [query, tenant] of [
+      [graphql.GET_EXTERNAL_GITHUB_GROUPS, "github"],
+      [graphql.GET_EXTERNAL_DISCORD_GROUPS, "discord"],
+      [graphql.GET_EXTERNAL_GOOGLE_WORKSPACES, "google"],
+      [graphql.GET_AVAILABLE_GITHUB_ORGS, "github"],
+      [graphql.GET_DISCORD_GUILDS, "discord"],
+    ]) {
+      await waitFor(() => expect(mockExecuteGraphQL).toHaveBeenCalledWith(query, undefined, `${BACKEND_URL}/graphql/${tenant}`));
+    }
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(graphql.GET_EXTERNAL_GROUPS_PAGE,
+      expect.objectContaining({ includeMembers: true }));
+  });
+
+  it("preserves group choices and avoids restricted rosters for viewers", async () => {
+    mockExecuteGraphQL.mockImplementation(async (query) =>
+      pageResponse(query, { hasTenantPermission: false,
+        groups: groupConnection(GROUPS.map(({ members, ...group }) => ({ ...group, members: undefined }))),
+      }) ?? {});
+    renderWithProviders(<ExternalGroups />);
+    await screen.findByText("Engineering");
+    expect(mockExecuteGraphQL).toHaveBeenCalledWith(graphql.GET_EXTERNAL_GROUPS_PAGE,
+      expect.objectContaining({ includeMembers: false }));
+    expect(screen.queryByRole("button", { name: "+ Add" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "View Users" })[0]);
+    expect(screen.getByText("You do not have permission to view group members.")).toBeInTheDocument();
+    expect(mockExecuteGraphQL.mock.calls.some(([query]) => query === graphql.GET_GROUP_MEMBERS_PAGE)).toBe(false);
+    expect(mockExecuteGraphQL.mock.calls.some(([query]) => query === graphql.GET_AVAILABLE_GITHUB_ORGS || query === graphql.GET_DISCORD_GUILDS)).toBe(false);
+  });
+
+  it("uses each provider's own management permission", async () => {
+    mockExecuteGraphQL.mockImplementation(async (query) => {
+      if (query === graphql.GET_EXTERNAL_GOOGLE_WORKSPACES) return {
+        canManage: true, googleWorkspaces: [{ id: "workspace-1", name: "Example Workspace", domain: "example.com", memberships: [] }],
+      };
+      return pageResponse(query, { hasTenantPermission: false }) ?? {};
+    });
+    renderWithProviders(<ExternalGroups />);
+    const githubCard = (await screen.findByText("platform-team")).parentElement!;
+    const googleCard = (await screen.findByText("Example Workspace")).parentElement!;
+    expect(within(githubCard).queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
+    fireEvent.click(within(googleCard).getByRole("button", { name: "Sync" }));
+    await waitFor(() => expect(mockExecuteGraphQL).toHaveBeenCalledWith(
+      graphql.SYNC_GOOGLE_WORKSPACE, { externalGroupId: "workspace-1" }, `${BACKEND_URL}/graphql/google`));
+    expect(mockExecuteGraphQL.mock.calls.some(([query]) => query === graphql.GET_AVAILABLE_GITHUB_ORGS || query === graphql.GET_DISCORD_GUILDS)).toBe(false);
+  });
+
   it("renders the page header and Sync Providers button", async () => {
     renderWithProviders(<ExternalGroups />);
     await waitFor(() => expect(screen.getByRole("button", { name: "Sync Providers" })).toBeInTheDocument());
@@ -110,6 +178,28 @@ describe("ExternalGroups page", () => {
     await waitFor(() => expect(screen.getByRole("heading", { name: "External Groups" })).toBeInTheDocument());
     expect(screen.getByText("Connected Providers")).toBeInTheDocument();
     expect(screen.getByText("Mapped Relationships")).toBeInTheDocument();
+  });
+
+  it("keeps Google available when another provider query fails", async () => {
+    mockExecuteGraphQL.mockImplementation(async (query) => {
+      if (query === graphql.GET_DASHBOARD_SUMMARY) return { dashboardSummary: {
+        connectedProviders: ["google"], connectedProviderCount: 1, externalGroupCount: 1, mappedRelationshipCount: 0,
+      } };
+      if (query === graphql.GET_EXTERNAL_GITHUB_GROUPS) throw new graphql.PermissionError("GitHub access denied");
+      const page = pageResponse(query, { hasTenantPermission: false, githubTeams: [], discordServers: [], groups: groupConnection([]) });
+      if (page) return page;
+      if (query === graphql.GET_GOOGLE_GROUPS) return { canManageGoogle: true, googleGroups: [
+        { id: "google", name: "Sample Docs Access", email: "docs@gateloom.test", memberships: [] },
+      ], availableGateloomGroups: groupConnection([]) };
+      return {};
+    });
+    renderWithProviders(<ExternalGroups />);
+    const card = (await screen.findByText("Connected Providers")).parentElement!;
+    await waitFor(() => expect(card).toHaveTextContent("Google"));
+    expect(card).toHaveTextContent("1");
+    expect(screen.getByRole("alert")).toHaveTextContent("GitHub access denied");
+    expect(screen.getByText("Sample Docs Access")).toBeInTheDocument();
+    expect(screen.queryByText("No external groups registered yet.")).not.toBeInTheDocument();
   });
 
   it("renders a card for each registered GitHub team", async () => {
@@ -200,14 +290,15 @@ describe("ExternalGroups page", () => {
         expect.stringContaining("CreateGitHubTeamMembership"),
         expect.objectContaining({
           input: expect.objectContaining({ externalGroupId: "gh-team-1", permission: "MEMBER" }),
-        })
+        }),
+        `${BACKEND_URL}/graphql/github`
       )
     );
   });
 
   it("renders registered Discord roles as external group cards", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
+      const page = pageResponse(query, {
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
@@ -216,6 +307,7 @@ describe("ExternalGroups page", () => {
         googleWorkspaces: [],
         groups: groupConnection(),
       });
+      if (page) return Promise.resolve(page);
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
       return Promise.resolve({});
     });
@@ -227,7 +319,7 @@ describe("ExternalGroups page", () => {
 
   it("opens the group link form when + Add is clicked on a Discord role card", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
+      const page = pageResponse(query, {
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
@@ -236,6 +328,7 @@ describe("ExternalGroups page", () => {
         googleWorkspaces: [],
         groups: groupConnection(),
       });
+      if (page) return Promise.resolve(page);
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
       return Promise.resolve({});
     });
@@ -250,7 +343,7 @@ describe("ExternalGroups page", () => {
 
   it("calls createDiscordServerRoleMembership when a group is linked to a Discord role", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
+      const page = pageResponse(query, {
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
@@ -259,6 +352,7 @@ describe("ExternalGroups page", () => {
         googleWorkspaces: [],
         groups: groupConnection(),
       });
+      if (page) return Promise.resolve(page);
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
       if (query.includes("CreateDiscordServerRoleMembership")) return Promise.resolve({
         createDiscordServerRoleMembership: {
@@ -283,7 +377,8 @@ describe("ExternalGroups page", () => {
         expect.stringContaining("CreateDiscordServerRoleMembership"),
         expect.objectContaining({
           input: expect.objectContaining({ externalGroupId: "ds-role-1", groupId: btoa("Group:grp-1") }),
-        })
+        }),
+        `${BACKEND_URL}/graphql/discord`
       )
     );
   });
@@ -297,14 +392,15 @@ describe("ExternalGroups page", () => {
     await waitFor(() =>
       expect(mockExecuteGraphQL).toHaveBeenCalledWith(
         expect.stringContaining("SyncExternalGroup"),
-        expect.objectContaining({ externalGroupId: "gh-team-1" })
+        expect.objectContaining({ externalGroupId: "gh-team-1" }),
+        `${BACKEND_URL}/graphql/github`
       )
     );
   });
 
   it("Sync Providers button is disabled when no groups are registered", async () => {
     mockExecuteGraphQL.mockImplementation((query: string) => {
-      if (query.includes("GetExternalGroupsPage")) return Promise.resolve({
+      const page = pageResponse(query, {
         hasTenantPermission: true,
         githubTeams: [],
         githubOrgs: [],
@@ -312,6 +408,7 @@ describe("ExternalGroups page", () => {
         googleWorkspaces: [],
         groups: groupConnection([]),
       });
+      if (page) return Promise.resolve(page);
       if (query.includes("GetAvailableGitHubOrgs")) return Promise.resolve({ availableGitHubOrgs: [] });
       if (query.includes("GetDiscordGuilds")) return Promise.resolve({ discordGuilds: [] });
       return Promise.resolve({});

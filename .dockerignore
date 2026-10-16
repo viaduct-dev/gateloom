@@ -1,0 +1,9 @@
+**/build
+**/.gradle
+.git
+.worktrees
+.local
+node_modules
+supabase
+.env
+.env.*

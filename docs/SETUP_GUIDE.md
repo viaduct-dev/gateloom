@@ -1,5 +1,8 @@
 # Setup Guide
 
+For Google Groups membership sync and a Cloud Identity Free test organization,
+see [Google Groups setup](GOOGLE_GROUPS.md).
+
 This guide walks you through deploying the Viaduct Batteries Included template to [Render.com](https://render.com) using a Render Blueprint, with [Supabase](https://supabase.com) as the database backend.
 
 ## Prerequisites
@@ -225,7 +228,7 @@ Click **Save Changes**. Render will redeploy the backend automatically.
 - Visit your backend's `/health` endpoint -- it should return `OK`
 
 ### Database migrations
-Migrations from `schema/migrations/` run during the backend image build on every deploy. They use the `DATABASE_URL` build environment variable; a failed migration stops the build.
+Migrations from `schema/migrations/core/` run in Render's release step through the embedded Flyway runner. They require `DATABASE_URL`; a failed migration stops the release. The schema-split migration requires a maintenance window; see [TENANT_MODULES.md](TENANT_MODULES.md).
 
 ### Checking configuration
 Visit your backend's `/setup` endpoint to see the current configuration status of your deployment.
@@ -267,7 +270,7 @@ By default, Render auto-deploys when you push to the connected branch. Every tim
 From here you can modify the template to build your own application:
 
 - **Add database tables** -- Create new SQL migrations in `schema/migrations/`
-- **Add GraphQL types and resolvers** -- Define schema in `backend/src/main/viaduct/schema/` and implement resolvers in `backend/src/main/kotlin/com/example/resolvers/`
+- **Add GraphQL types and resolvers** -- Define schema in `backend/tenants/<tenant>/src/main/viaduct/schema/` and implement resolvers in `backend/tenants/<tenant>/src/main/kotlin/com/example/tenants/<tenant>/`
 - **Build your UI** -- Add React components and pages in `src/`
 
 See the project's `AGENTS.md` and `docs/IMPLEMENTING_A_RESOURCE.md` for detailed guidance on adding new resources across all three layers.

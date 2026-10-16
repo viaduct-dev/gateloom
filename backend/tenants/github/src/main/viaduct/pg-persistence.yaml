@@ -1,0 +1,10 @@
+databaseSchema: github
+types:
+  GitHubOrg:
+    excluded: true
+  GitHubOrgMembership:
+    excluded: true
+  GitHubTeam:
+    excluded: true
+  GitHubTeamMembership:
+    excluded: true
