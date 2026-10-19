@@ -1,8 +1,9 @@
 import { createContext, useContext, useState, useEffect, useMemo, useRef, ReactNode } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { getSupabase } from "@/integrations/supabase/client";
 import { setImpersonationToken } from "@/lib/graphql";
+import { createIdentityQueryClient, observeMutations } from "@/lib/query-cache";
 
 const STORAGE_KEY = "viaaccess_impersonation";
 
@@ -62,8 +63,11 @@ function loadFromStorage(): StoredImpersonation | null {
 
 /** A fresh cache and component tree for every identity transition. */
 function IdentityQueries({ children }: { children: ReactNode }) {
-  const [client] = useState(() => new QueryClient());
-  useEffect(() => () => client.clear(), [client]);
+  const [client] = useState(createIdentityQueryClient);
+  useEffect(() => {
+    const stop = observeMutations(client);
+    return () => { stop(); client.clear(); };
+  }, [client]);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 

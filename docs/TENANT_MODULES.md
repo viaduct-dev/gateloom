@@ -54,6 +54,16 @@ tokens are bound to the originating administrator and removed on sign-out/accoun
 requests use the new token before the new queries mount. Normal token refresh retains the
 current identity's cache.
 
+Page queries remain fresh in memory for the lifetime of that identity, so navigation,
+window focus and reconnects reuse loaded results. Successful GraphQL mutations centrally
+invalidate the identity's query cache, including related pages that are not mounted;
+active queries refresh immediately and inactive queries refresh when next used. Existing
+targeted invalidations and explicit sync-job/status polling continue to work. A mutation
+response arriving after an identity transition cannot invalidate the replacement cache.
+The cache is local to the current browser tab: mutations in another session do not send
+invalidation events, so reload the page to obtain those changes. Nothing is persisted to
+browser storage, and server authorization still runs for every network request.
+
 ## Database access
 
 All application data operations use pg-persistence. Each tenant declares its stored

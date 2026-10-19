@@ -1,5 +1,6 @@
 import { getSupabase } from "@/integrations/supabase/client";
 import { GRAPHQL_ENDPOINT } from "@/lib/backend-url";
+import { mutationCompleted } from "@/lib/query-cache";
 
 interface GraphQLResponse<T> {
   data?: T;
@@ -79,6 +80,7 @@ export function setImpersonationToken(token: { accessToken: string; userId: stri
  * @throws Error if not authenticated or request fails
  */
 export async function executeGraphQL<T>(query: string, variables?: Record<string, unknown>, endpoint = GRAPHQL_ENDPOINT): Promise<T> {
+  const notifyMutation = mutationCompleted(query);
   let authToken: string;
   let userId: string;
 
@@ -175,6 +177,7 @@ export async function executeGraphQL<T>(query: string, variables?: Record<string
   }
 
   debugLog("[GraphQL] Request succeeded");
+  if (result.data) notifyMutation();
   return result.data as T;
 }
 
