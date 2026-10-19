@@ -144,6 +144,30 @@ Start with an empty GitHub job queue and run before the background worker starts
 CI runs this check immediately after applying migrations. It cleans up its own users,
 people, groups, provider records and jobs on success or failure.
 
+## Module persistence production release — 2026-10-19
+
+Backend commit `39853f7e75f9df46393afb4da108d5f9c9f774ed` deployed as
+`dep-dbb1sa0m7kps73anubp0`. The backend and embedded worker were stopped, with
+Render confirming no running instances, before the release. Render's pre-deploy
+Flyway runner applied `20261017000000` successfully before starting the application.
+Maintenance mode was disabled after Render confirmed the target commit was live.
+The frontend remains on its compatible existing release.
+
+Production verification confirmed all 25 application tables retain RLS. All 15 new
+module operations use SECURITY INVOKER and deny anonymous execution; job claiming
+permits `service_role` and denies `authenticated`. Health, frontend delivery, public
+auth configuration and rejection of unauthenticated core/Google data requests passed.
+The signed-in app shell, People, Groups and dashboard queries returned without errors.
+A real Chromium session loaded Dashboard, People, Groups and External Groups with
+existing records and no GraphQL or browser errors. Production checks used read
+operations; mutation, concurrency and Google simulation regressions passed locally
+and in GitHub CI for the deployed commit.
+The temporary diagnostic auth session was revoked after verification.
+
+A verified private application/auth backup is retained at
+`.local/release-backups/before-tenant-split-20261019T133017Z.dump`; never commit it.
+Automatic deployment remains disabled on `codex/tenant-schema-production`.
+
 ## Production release — 2026-10-16
 
 Backend and frontend deployed commit `4ce0b17078cd71c90a99f1054e1a6029e28dc564`.
