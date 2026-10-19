@@ -511,6 +511,19 @@ export const GET_PERSONS = `
   }
 `;
 
+export const PENDING_ONBOARDING_REQUESTS = `
+  query PendingOnboardingRequests {
+    pendingOnboardingRequests {
+      id
+      person { id }
+      githubUsername
+      discordUsername
+      googleEmail
+      submittedAt
+    }
+  }
+`;
+
 export const GET_EXTERNAL_IDENTITIES = `
   query GetExternalIdentities($first: Int, $after: String, $last: Int, $before: String) {
     externalIdentities(first: $first, after: $after, last: $last, before: $before) {

@@ -6,6 +6,11 @@ export interface SyncHealthGroup {
 
 export type SyncHealth = "healthy" | "syncing" | "degraded" | "failed" | "unknown";
 
+/** Stable summaries stay cached. Keep observing work, retries and unavailable status. */
+export function syncHealthPollInterval(health?: SyncHealth, unavailable = false): number | false {
+  return unavailable || !health || ["syncing", "degraded", "failed"].includes(health) ? 5000 : false;
+}
+
 export function computeSyncHealth(groups: SyncHealthGroup[]): SyncHealth {
   const statuses = groups.flatMap((group) =>
     (group.accessSummary ?? []).map((entry) => entry.syncStatus)

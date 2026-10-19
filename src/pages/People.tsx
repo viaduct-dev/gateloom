@@ -6,6 +6,7 @@ import {
   PermissionError,
   GET_PERSONS,
   GET_EXTERNAL_IDENTITIES,
+  PENDING_ONBOARDING_REQUESTS,
   PERSON_PAGE_SIZE,
   type Connection,
   UPDATE_PERSON,
@@ -16,19 +17,6 @@ import {
 } from "@/lib/graphql";
 import OnboardingModal from "@/components/OnboardingModal";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
-
-const PENDING_ONBOARDING_REQUESTS = `
-  query PendingOnboardingRequests {
-    pendingOnboardingRequests {
-      id
-      person { id }
-      githubUsername
-      discordUsername
-      googleEmail
-      submittedAt
-    }
-  }
-`;
 
 const APPROVE_ONBOARDING = `
   mutation ApproveOnboardingRequest($id: ID!, $note: String) {

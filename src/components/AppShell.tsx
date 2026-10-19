@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getSupabase } from "@/integrations/supabase/client";
 import {
   executeGraphQL,
@@ -8,7 +8,8 @@ import {
   GET_DASHBOARD_SUMMARY,
   PermissionError,
 } from "@/lib/graphql";
-import type { SyncHealth } from "@/lib/sync-health";
+import { syncHealthPollInterval, type SyncHealth } from "@/lib/sync-health";
+import { prefetchNavigation } from "@/lib/navigation-cache";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import type { Session } from "@supabase/supabase-js";
 
@@ -22,6 +23,9 @@ const NAV = [
 export default function AppShell() {
   const [session, setSession] = useState<Session | null>(null);
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { impersonation, isAdmin } = useImpersonation();
+  const sessionUserId = session?.user.id;
 
   const { data: shellData, isLoading: checkingShell } = useQuery({
     queryKey: ["appShell"],
@@ -41,7 +45,9 @@ export default function AppShell() {
       dashboardSummary: { syncHealth: SyncHealth };
     }>(GET_DASHBOARD_SUMMARY),
     enabled: !!session,
-    refetchInterval: 5000,
+    refetchInterval: (query) => syncHealthPollInterval(
+      query.state.data?.dashboardSummary?.syncHealth, query.state.status === "error",
+    ),
     retry: (count, error) => count < 3 && !(error instanceof PermissionError),
   });
   const health = healthUnavailable ? "unknown" : summaryData?.dashboardSummary.syncHealth ?? "unknown";
@@ -64,7 +70,12 @@ export default function AppShell() {
     navigate("/auth");
   };
 
-  const { impersonation } = useImpersonation();
+  useEffect(() => {
+    if (!sessionUserId || !shellData) return;
+    const onboarding = shellData.myOnboardingRequest;
+    if (!isAdmin && onboarding && onboarding.status !== "APPROVED") return;
+    void prefetchNavigation(queryClient, isAdmin);
+  }, [queryClient, sessionUserId, shellData, isAdmin]);
 
   if (!session) return null;
 

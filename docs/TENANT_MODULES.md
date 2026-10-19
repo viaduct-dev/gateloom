@@ -64,6 +64,16 @@ The cache is local to the current browser tab: mutations in another session do n
 invalidation events, so reload the page to obtain those changes. Nothing is persisted to
 browser storage, and server authorization still runs for every network request.
 
+After the signed-in shell loads, navigation prefetches the first pages of Dashboard,
+People, Groups and External Groups in the background using their existing cache keys
+and caller credentials. Roster prefetch requires the core editor permission; onboarding
+administration requires an administrator. Prefetch never walks every page or delays
+the current screen. Clearing the identity cache stops later prefetch stages.
+The shared sync summary polls only while work is pending, retrying, failed or unavailable;
+healthy and empty summaries stay cached until invalidated. A local mutation refreshes
+the summary and resumes polling if new sync work appears. Provider discovery queries
+retain their existing refresh policies because the external services can change independently.
+
 ## Database access
 
 All application data operations use pg-persistence. Each tenant declares its stored

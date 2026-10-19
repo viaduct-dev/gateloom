@@ -2,6 +2,7 @@ import { BACKEND_URL } from "@/lib/backend-url";
 import { useState } from "react";
 import GoogleGroupsPanel from "@/components/GoogleGroupsPanel";
 import { providerLabel } from "@/lib/provider-label";
+import { syncHealthPollInterval, type SyncHealth } from "@/lib/sync-health";
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   connectionNodes,
@@ -165,9 +166,11 @@ export default function ExternalGroups() {
   const { data: summaryData, isLoading: loadingSummary } = useQuery({
     queryKey: ["dashboardSummary"],
     queryFn: () => executeGraphQL<{
-      dashboardSummary: { connectedProviders: string[]; connectedProviderCount: number; externalGroupCount: number; mappedRelationshipCount: number };
+      dashboardSummary: { connectedProviders: string[]; connectedProviderCount: number; externalGroupCount: number; mappedRelationshipCount: number; syncHealth: SyncHealth };
     }>(GET_DASHBOARD_SUMMARY),
-    refetchInterval: 5000,
+    refetchInterval: (query) => syncHealthPollInterval(
+      query.state.data?.dashboardSummary?.syncHealth, query.state.status === "error",
+    ),
   });
   const summary = summaryData?.dashboardSummary;
   const [viewUsersCard, setViewUsersCard] = useState<{ name: string; groupIds: string[] } | null>(null);
