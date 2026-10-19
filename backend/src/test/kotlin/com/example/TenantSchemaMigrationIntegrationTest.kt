@@ -80,10 +80,10 @@ class TenantSchemaMigrationIntegrationTest : FunSpec({
             SELECT string_agg(oid::text || ':' || proowner || ':' || prosecdef || ':' || coalesce(proacl::text,''), ',' ORDER BY oid)
             FROM pg_proc WHERE pronamespace='public'::regnamespace
         """.trimIndent()) }
-        val before = connect().use { db -> TenantStorage.tableSchemas.mapValues { (table, _) -> db.tableState("public", table) } }
-        migrate().migrationsExecuted shouldBe 2
+        val before = connect().use { db -> HistoricalTenantTables.tableSchemas.mapValues { (table, _) -> db.tableState("public", table) } }
+        migrate().migrationsExecuted shouldBe 3
         connect().use { db ->
-            for ((table, schema) in TenantStorage.tableSchemas) {
+            for ((table, schema) in HistoricalTenantTables.tableSchemas) {
                 db.tableState(schema, table) shouldBe before.getValue(table)
                 db.value("SELECT to_regclass('public.$table') IS NULL") shouldBe "t"
             }

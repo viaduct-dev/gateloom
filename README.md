@@ -47,20 +47,24 @@ library. Application bootstrap, dependency injection, access checkers and the sy
 worker remain in the backend application. These are provider/domain modules sharing
 one process and database; grants and RLS enforce access across their schemas.
 
-Storage placement currently has three declarations that must stay aligned:
+Each module's `src/main/viaduct/pg-persistence.yaml` selects its database schema for
+generated persistence metadata. Module-owned `StorageModule` definitions bind the
+persisted record types and serializers used by shared services and workers. Flyway
+owns the deployed tables, constraints, grants and RLS; provider API facade types remain
+excluded from inferred persistence and use their normalized backing records.
 
-- Each module's `src/main/viaduct/pg-persistence.yaml` selects its schema for generated persistence metadata.
-- [tenant-storage.properties](backend/support/src/main/resources/tenant-storage.properties) maps the 25 existing tables to schemas for REST requests.
-- [The schema-split Flyway migration](schema/migrations/core/V20261014000000__split_tenant_database_schemas.sql) moves the existing database objects into those schemas.
+All application reads and writes use pg-persistence through the invoker-rights
+`/rest/v1/rpc/gateloom_graphql` transport, preserving caller JWTs, database roles and RLS.
+There are no runtime REST table adapters, profile headers, or table-to-schema manifest.
+Supabase Auth and external provider APIs continue to use HTTP. The External Groups UI
+sends provider operations to their scoped endpoints and checks provider management
+permissions. Dashboard cards request membership IDs; full rosters retain the existing
+default-tenant EDITOR requirement.
 
-REST calls use the owning schema's profile headers. Generated GraphQL reads use the
-invoker-rights `/rest/v1/rpc/gateloom_graphql` wrapper, preserving the caller's JWT,
-database role and RLS checks. The External Groups UI sends provider queries and mutations
-to each provider's scoped endpoint and checks that provider's management permission.
-Dashboard cards request membership IDs; full rosters retain the existing default-tenant
-EDITOR requirement. Provider API facade types excluded from inferred persistence retain
-SQL-defined backing tables. Ownership is not yet generated from
-one authoritative manifest.
+[The persistence migration](schema/migrations/core/V20261017000000__module_persistence_records.sql)
+adds module-owned atomic operations for queue claiming, deduplicated enqueueing,
+upserts, person merging and Google Group registration/mapping. Workers claim jobs with
+`FOR UPDATE SKIP LOCKED`; simulation workers restrict claims to Google Group jobs.
 
 See [Tenant Modules](docs/TENANT_MODULES.md) for implementation and fixture details,
 and the [current Slate topology document](https://slate.airbnb.tools/33eTwJScRo)

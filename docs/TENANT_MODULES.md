@@ -23,8 +23,9 @@ Each module applies `dev.viaduct.pg-persistence` and declares `databaseSchema` i
 `src/main/viaduct/pg-persistence.yaml`. Original type definitions determine ownership;
 references to shared types do not move those types into the referencing tenant's schema.
 Existing provider API views are explicitly excluded from inferred persistence. Their
-normalized backing tables retain their existing SQL definitions and are listed in
-`backend/support/src/main/resources/tenant-storage.properties`.
+normalized backing records are bound to pg-persistence entity names and serializers by
+the owning module's `StorageModule`. SQL definitions evolve through Flyway. No runtime
+table-to-schema manifest is needed.
 
 The application uses the published pg-persistence lookup, selective Node and Viaduct
 connection APIs. List lookups read every provider page; connections accept Viaduct offset
@@ -55,12 +56,28 @@ current identity's cache.
 
 ## Database access
 
-REST requests send `Accept-Profile` and `Content-Profile` for the table's owning schema.
-The schema comes from the server-owned placement manifest. Public RPCs keep their existing
-names. The caller's JWT and database role are unchanged.
-Policy summaries read shared access rows and external groups together in `core`, avoiding
-PostgREST embeds between a provider schema and `core`. Provider types come from the shared
-external group record, so summaries include all provider policies.
+All application data operations use pg-persistence. Each tenant declares its stored
+record types and atomic domain operations through `StorageModule`, discovered by Java
+ServiceLoader. Shared services and workers use these records through `ModulePersistence`;
+the transport does not know SQL table names or select a database schema. Generated Node
+lookups and public connections continue to use `DbClient`. Internal record lists use the
+library's context-free `select` API, which reads every page. Public connection pagination
+continues to use Viaduct's connection context.
+
+Both paths preserve the caller's JWT and API key. Opaque service keys authenticate through
+`apikey` alone; only explicitly privileged background/admin clients use them. RLS remains
+the row-authorization boundary. There are no application REST table requests or profile
+headers. Supabase Auth and external provider HTTP calls are separate from persistence.
+Historical REST fixture setup lives only in tests.
+
+The coordinated `20261017000000` Flyway migration gives provider backing records stable
+GraphQL names and exposes module-owned domain operations in `core` and `google`. These
+functions use invoker rights and restricted search paths. They retain RLS and existing
+auth helper checks. Sync-job claiming is granted only to `service_role` and uses a single
+`FOR UPDATE SKIP LOCKED` update. Enqueueing deduplicates active jobs under a transaction
+lock. Upserts and person merges execute atomically; an error rolls all their writes back.
+Policy summaries read shared access records and external groups from core through the
+same persistence transport.
 
 Generated GraphQL reads use `/rest/v1/rpc/gateloom_graphql`. This invoker-rights function
 sets the complete trusted schema search path before calling `graphql.resolve`, allowing
@@ -99,8 +116,9 @@ Production builds disable local repositories with `REMOTE_REPOSITORIES_ONLY=true
 
 ## Regression checks
 
-The regular backend tests include real Viaduct Google module execution, REST profile
-checks, selective Node batching, forward/backward pagination and independent nested aliases.
+The regular backend tests include real Viaduct Google module execution, module ownership
+and GraphQL transport checks, caller header/error handling, complete record pagination,
+selective Node batching, public connection pagination and independent nested aliases.
 `hibernateSchemaModelTest` checks generated HBM metadata and consumer customizations.
 
 CI runs both production upgrade and tenant-schema regression tasks. The latter checks
@@ -114,6 +132,17 @@ seeds the previous production schema, runs all intervening migrations and verifi
 identities, rows, constraints, RLS, grants, function behavior, mixed-schema rollback and
 restricted-user GraphQL reads. With `TENANT_SCHEMA_HTTP_URL=http://127.0.0.1:55325` and a
 PostgREST fixture, it also checks the actual HTTP GraphQL/REST paths and unauthorized reads.
+
+`e2eTest --tests '*ModulePersistenceE2ETest'` with `E2E_PERSISTENCE=true` exercises
+all provider backing records, CRUD, denied reads/writes, upserts, transactional merge
+rollback, job deduplication, concurrent claims and retry scheduling against a disposable
+local Supabase fixture. Run it alongside `GoogleGroupsSimulationE2ETest` for the full
+browser/Pulumi workflow. The persistence migration must be applied to the fixture first. Export the fixture's
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`SUPABASE_SERVICE_ROLE_JWT` and `E2E_DATABASE_URL` (JDBC) before running the test.
+Start with an empty GitHub job queue and run before the background worker starts;
+CI runs this check immediately after applying migrations. It cleans up its own users,
+people, groups, provider records and jobs on success or failure.
 
 ## Production release — 2026-10-16
 

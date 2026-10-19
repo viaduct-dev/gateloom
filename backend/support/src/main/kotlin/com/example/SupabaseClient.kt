@@ -15,7 +15,7 @@ import io.ktor.http.*
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.serialization.json.jsonObject
 
 @Serializable
 data class UserEntity(
@@ -103,15 +103,11 @@ open class SupabaseService(
     val supabaseKey: String,
     private val httpClient: HttpClient,
 ) {
-    private val schemaCapabilities = RestSchemaCapabilities()
     // Read at first use (not at construction) so CRaC restore picks up runtime env vars.
     val serviceRoleKey: String get() = System.getenv("SUPABASE_SERVICE_ROLE_KEY") ?: supabaseKey
 
-    // GoTrue's admin API (/auth/v1/admin/*) requires a legacy JWT-shaped Authorization: Bearer
-    // token and rejects the newer opaque sb_secret_/sb_publishable_ key format outright, while
-    // PostgREST (/rest/v1/*) requires the opposite: the opaque key as `apikey` only, with no
-    // Authorization header at all (a JWT-shaped Bearer value also fails there). serviceRoleKey
-    // stays the opaque key for PostgREST/apikey use; this is only for GoTrue admin Bearer auth.
+    // Auth administration requires a JWT-shaped Bearer token. Database GraphQL
+    // authenticates opaque service keys through apikey; user JWTs preserve caller RLS.
     val serviceRoleJwt: String get() = System.getenv("SUPABASE_SERVICE_ROLE_JWT") ?: serviceRoleKey
     val publicSupabaseUrl: String get() = System.getenv("SUPABASE_PUBLIC_URL") ?: supabaseUrl
     // Admin client for token verification only
@@ -157,7 +153,6 @@ open class SupabaseService(
             accessToken = serviceRoleKey,
             supabaseUrl = supabaseUrl,
             supabaseKey = serviceRoleKey,  // service role key as apikey — bypasses RLS
-            schemaCapabilities = schemaCapabilities,
         )
     }
 
@@ -167,7 +162,6 @@ open class SupabaseService(
             userAccessToken,
             supabaseUrl,
             supabaseKey,
-            schemaCapabilities,
         )
     }
 
@@ -244,60 +238,15 @@ open class SupabaseService(
     }
 }
 
-internal class RestSchemaCapabilities {
-    private val idColumns = ConcurrentHashMap<String, String>()
-    private val json = Json { ignoreUnknownKeys = true }
-
-    suspend fun idColumn(
-        table: String,
-        httpClient: HttpClient,
-        accessToken: String,
-        supabaseUrl: String,
-        supabaseKey: String,
-    ): String {
-        idColumns[table]?.let { return it }
-
-        val response = httpClient.get("$supabaseUrl/rest/v1/$table") {
-            tenantProfile(table)
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "_uuid_id")
-            parameter("limit", "0")
-        }
-        val responseBody = if (response.status.isSuccess()) "" else response.bodyAsText()
-        val errorCode = responseBody
-            .takeIf { it.isNotEmpty() }
-            ?.let { captureException { json.decodeFromString<RestErrorResponse>(it).code }.getOrNull() }
-        val column = schemaIdColumn(response.status, errorCode)
-            ?: error(
-                "Could not inspect REST schema for $table: HTTP ${response.status.value}" +
-                    responseBody.takeIf { it.isNotBlank() }?.let { " - $it" }.orEmpty()
-            )
-        idColumns.putIfAbsent(table, column)
-        return idColumns.getValue(table)
-    }
-}
-
-@Serializable
-private data class RestErrorResponse(val code: String? = null)
-
-internal fun schemaIdColumn(status: HttpStatusCode, errorCode: String?): String? = when {
-    status.isSuccess() -> "_uuid_id"
-    status == HttpStatusCode.BadRequest && errorCode == "42703" -> "id"
-    else -> null
-}
-
 class AuthenticatedSupabaseClient internal constructor(
     private val httpClient: HttpClient,
     private val accessToken: String,
     private val supabaseUrl: String,
     private val supabaseKey: String,
-    private val schemaCapabilities: RestSchemaCapabilities = RestSchemaCapabilities(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
-    private suspend fun idColumn(table: String): String =
-        schemaCapabilities.idColumn(table, httpClient, accessToken, supabaseUrl, supabaseKey)
+    private val records = com.example.persistence.ModulePersistence(httpClient, "$supabaseUrl/rest/v1/rpc/gateloom_graphql", accessToken, supabaseKey)
 
     /**
      * Set a user's admin status
@@ -305,14 +254,8 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this (enforced by the database function)
      */
     suspend fun callSetUserAdmin(userId: String, isAdmin: Boolean) {
-        // Call the PostgreSQL RPC function via HTTP
         val input = SetUserAdminInput(target_user_id = userId, is_admin = isAdmin)
-        httpClient.post("$supabaseUrl/rest/v1/rpc/set_user_admin") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(SetUserAdminInput.serializer(), input))
-        }
+        records.function("storageSetUserAdmin", json.parseToJsonElement(json.encodeToString(SetUserAdminInput.serializer(), input)).jsonObject)
     }
 
     /**
@@ -320,14 +263,8 @@ class AuthenticatedSupabaseClient internal constructor(
      * Available to all authenticated users
      */
     suspend fun getUserById(userId: String): UserEntity? {
-        // Call the PostgreSQL RPC function via HTTP
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/get_user_by_id") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody("""{"user_id":"$userId"}""")
-        }
-        val jsonString = response.bodyAsText()
+        val response = records.function("storageGetUserById", json.parseToJsonElement("""{"user_id":"$userId"}""").jsonObject)
+        val jsonString = response.toString()
         // The RPC function returns a single user or empty array
         val users = json.decodeFromString<List<UserEntity>>(jsonString)
         return users.firstOrNull()
@@ -338,13 +275,8 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this
      */
     suspend fun getAllUsers(): List<UserEntity> {
-        // Call the PostgreSQL RPC function via HTTP
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/get_all_users") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-        }
-        val jsonString = response.bodyAsText()
+        val response = records.function("storageGetAllUsers")
+        val jsonString = response.toString()
         return json.decodeFromString(jsonString)
     }
 
@@ -353,15 +285,9 @@ class AuthenticatedSupabaseClient internal constructor(
      * Available to all authenticated users
      */
     suspend fun searchUsers(query: String): List<UserEntity> {
-        // Call the PostgreSQL RPC function via HTTP
         val input = SearchUsersInput(search_query = query)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/search_users") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(SearchUsersInput.serializer(), input))
-        }
-        val jsonString = response.bodyAsText()
+        val response = records.function("storageSearchUsers", json.parseToJsonElement(json.encodeToString(SearchUsersInput.serializer(), input)).jsonObject)
+        val jsonString = response.toString()
         return json.decodeFromString(jsonString)
     }
 
@@ -370,48 +296,30 @@ class AuthenticatedSupabaseClient internal constructor(
      * Only admins can call this
      */
     suspend fun deleteUser(userId: String): Boolean {
-        // Call the PostgreSQL RPC function via HTTP
         val input = DeleteUserInput(user_id = userId)
-        httpClient.post("$supabaseUrl/rest/v1/rpc/delete_user_by_id") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(DeleteUserInput.serializer(), input))
-        }
+        records.function("storageDeleteUser", json.parseToJsonElement(json.encodeToString(DeleteUserInput.serializer(), input)).jsonObject)
         return true
     }
 
     suspend fun getGroups(): List<com.example.services.CheckboxGroupEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val response = records.select("Group")
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getVisibleGroupIds(): Set<String> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "_uuid_id")
+        val response = records.select("Group") {
+            fields("_uuid_id")
         }
-        return json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+        return json.decodeFromString<List<Map<String, String>>>(response.toString())
             .mapNotNull { it["_uuid_id"] }
             .toSet()
     }
 
     suspend fun getGroupById(groupId: String): com.example.services.CheckboxGroupEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$groupId")
+        val response = records.select("Group") {
+            eq("_uuid_id", "$groupId")
         }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.toString()).firstOrNull()
     }
 
     /**
@@ -427,15 +335,10 @@ class AuthenticatedSupabaseClient internal constructor(
             description = description,
             created_by = createdBy
         )
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(com.example.services.CreateGroupInput.serializer(), input))
+        val response = records.insert("Group") {
+            values(json.encodeToString(com.example.services.CreateGroupInput.serializer(), input))
         }
-        val jsonString = response.bodyAsText()
+        val jsonString = response.toString()
         val groups = json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(jsonString)
         return groups.first()
     }
@@ -444,50 +347,33 @@ class AuthenticatedSupabaseClient internal constructor(
      * Get all members of a group
      */
     suspend fun getGroupMembers(groupId: String): List<com.example.services.GroupMemberEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-            parameter("select", "*")
+        val response = records.select("GroupMember") {
+            eq("group_id", "$groupId")
         }
-        val jsonString = response.bodyAsText()
+        val jsonString = response.toString()
         return json.decodeFromString(jsonString)
     }
 
     suspend fun getGroupMemberById(memberId: String): com.example.services.GroupMemberEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$memberId")
-            parameter("select", "*")
+        val response = records.select("GroupMember") {
+            eq("_uuid_id", "$memberId")
         }
-        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getGroupMembersForGroups(groupIds: List<String>): List<com.example.services.GroupMemberEntity> {
         if (groupIds.isEmpty()) return emptyList()
-        val inClause = groupIds.joinToString(",") { "\"$it\"" }
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "in.($inClause)")
-            parameter("select", "*")
+        val response = records.select("GroupMember") {
+            oneOf("group_id", groupIds)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getGroupMembershipsForPerson(personId: String): List<com.example.services.GroupMemberEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$personId")
-            parameter("select", "*")
+        val response = records.select("GroupMember") {
+            eq("person_id", "$personId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     /**
@@ -498,78 +384,48 @@ class AuthenticatedSupabaseClient internal constructor(
         // Provider memberships are owned by the group and are deleted by the
         // database's FK actions. Keep the external cleanup jobs separate: they
         // describe work for the provider API, not relational ownership.
-        val response = httpClient.delete("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$groupId")
-        }
-        check(response.status.isSuccess()) {
-            "deleteGroup failed with HTTP ${response.status.value}: ${response.bodyAsText()}"
+        val response = records.delete("Group") {
+            eq("_uuid_id", "$groupId")
         }
     }
 
     suspend fun addGroupMember(groupId: String, personId: String): com.example.services.GroupMemberEntity {
         val input = com.example.services.AddMemberInput(group_id = groupId, person_id = personId)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(com.example.services.AddMemberInput.serializer(), input))
+        val response = records.insert("GroupMember") {
+            values(json.encodeToString(com.example.services.AddMemberInput.serializer(), input))
         }
-        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.GroupMemberEntity>>(response.toString()).first()
     }
 
     suspend fun removeGroupMember(groupId: String, personId: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("group_id", "eq.$groupId")
-            parameter("person_id", "eq.$personId")
+        records.delete("GroupMember") {
+            eq("group_id", "$groupId")
+            eq("person_id", "$personId")
         }
         return true
     }
 
     suspend fun getPersonsByAuthUserId(authUserIds: List<String>): List<com.example.services.PersonEntity> {
         if (authUserIds.isEmpty()) return emptyList()
-        val inClause = authUserIds.joinToString(",") { "\"$it\"" }
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("auth_user_id", "in.($inClause)")
-            parameter("select", "*")
+        val response = records.select("Person") {
+            oneOf("auth_user_id", authUserIds)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getPersonById(personId: String): com.example.services.PersonEntity? {
-        val idColumn = idColumn("persons")
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$personId")
-            parameter("select", "*")
+        val response = records.select("Person") {
+            eq("_uuid_id", "$personId")
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getPersonsByIds(personIds: List<String>): List<com.example.services.PersonEntity> {
         if (personIds.isEmpty()) return emptyList()
-        val inClause = personIds.joinToString(",") { "\"$it\"" }
-        val idColumn = idColumn("persons")
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "in.($inClause)")
-            parameter("select", "*")
+        val response = records.select("Person") {
+            oneOf("_uuid_id", personIds)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun upsertPerson(
@@ -585,55 +441,31 @@ class AuthenticatedSupabaseClient internal constructor(
             if (endsWith(",")) deleteCharAt(length - 1)
             append("}")
         }
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            // on_conflict=auth_user_id lets PostgREST upsert on the unique auth_user_id column,
-            // so inviteAndLinkUser doesn't race with the auto-create trigger.
-            header("Prefer", "return=representation,resolution=merge-duplicates")
-            parameter("on_conflict", "auth_user_id")
-            contentType(ContentType.Application.Json)
-            setBody(fields)
-        }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        val result = records.function("storageUpsertPerson", json.parseToJsonElement(fields).jsonObject)
+        return json.decodeFromString(result.toString())
     }
 
     suspend fun upsertPersonByEmail(email: String, displayName: String): com.example.services.PersonEntity {
         // Check if a person already exists for this email
-        val existing: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("email", "eq.$email")
-            parameter("select", "*")
-            parameter("limit", "1")
+        val existing = records.select("Person") {
+            eq("email", "$email")
+            limit = 1
         }
-        val existingList = json.decodeFromString<List<com.example.services.PersonEntity>>(existing.bodyAsText())
+        val existingList = json.decodeFromString<List<com.example.services.PersonEntity>>(existing.toString())
         if (existingList.isNotEmpty()) {
             // Update display_name if provided
-            val idColumn = idColumn("persons")
-            val patch: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                contentType(ContentType.Application.Json)
-                parameter("_uuid_id", "eq.${existingList.first().id}")
-                setBody("""{"display_name":${json.encodeToString(displayName)}}""")
+
+            val patch = records.update("Person") {
+                eq("_uuid_id", "${existingList.first().id}")
+                values("""{"display_name":${json.encodeToString(displayName)}}""")
             }
-            return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.bodyAsText()).first()
+            return json.decodeFromString<List<com.example.services.PersonEntity>>(patch.toString()).first()
         }
         val body = """{"display_name":${json.encodeToString(displayName)},"email":${json.encodeToString(email)}}"""
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.insert("Person") {
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.toString()).first()
     }
 
     suspend fun createPerson(displayName: String, email: String?): com.example.services.PersonEntity {
@@ -642,15 +474,10 @@ class AuthenticatedSupabaseClient internal constructor(
             if (email != null) append(",\"email\":${json.encodeToString(email)}")
             append("}")
         }
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.insert("Person") {
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.toString()).first()
     }
 
     suspend fun updatePerson(personId: String, displayName: String, email: String?): com.example.services.PersonEntity {
@@ -660,110 +487,57 @@ class AuthenticatedSupabaseClient internal constructor(
             else append(",\"email\":null")
             append("}")
         }
-        val idColumn = idColumn("persons")
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$personId")
-            parameter("select", "*")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.update("Person") {
+            eq("_uuid_id", "$personId")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.toString()).first()
     }
 
     suspend fun deletePerson(personId: String): Boolean {
         // Dependent rows (group_members, external_identities, onboarding_requests)
         // are handled by ON DELETE CASCADE on their person_id FK.
-        val idColumn = idColumn("persons")
-        httpClient.delete("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$personId")
+        records.delete("Person") {
+            eq("_uuid_id", "$personId")
         }
         return true
     }
 
     suspend fun removeExternalIdentity(identityId: String): Boolean {
-        val idColumn = idColumn("external_identities")
-        httpClient.delete("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$identityId")
+        records.delete("ExternalIdentity") {
+            eq("_uuid_id", "$identityId")
         }
         return true
     }
 
     suspend fun getAllPersons(): List<com.example.services.PersonEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("order", "created_at.asc")
+        val response = records.select("Person") {
+            order("created_at", ascending = true)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun linkPersonToAuthUser(personId: String, authUserId: String): com.example.services.PersonEntity {
-        val idColumn = idColumn("persons")
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$personId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"auth_user_id":"$authUserId"}""")
+        val response = records.update("Person") {
+            eq("_uuid_id", "$personId")
+            values("""{"auth_user_id":"$authUserId"}""")
         }
-        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.PersonEntity>>(response.toString()).first()
     }
 
     suspend fun mergePersons(targetPersonId: String, sourcePersonId: String): Boolean {
-        // Re-parent all memberships from source to target
-        httpClient.patch("$supabaseUrl/rest/v1/group_members") {
-            tenantProfile("group_members")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$sourcePersonId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$targetPersonId"}""")
-        }
-        // Re-parent all external identities from source to target
-        httpClient.patch("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$sourcePersonId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$targetPersonId"}""")
-        }
-        // Delete the now-empty source person
-        val idColumn = idColumn("persons")
-        httpClient.delete("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$sourcePersonId")
-        }
-        return true
+        val result = records.function("storageMergePersons", json.parseToJsonElement(
+            """{"target":"$targetPersonId","source":"$sourcePersonId"}"""
+        ).jsonObject)
+        return json.decodeFromString(result.toString())
     }
 
     suspend fun updateGroupStatus(groupId: String, status: String): com.example.services.CheckboxGroupEntity {
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$groupId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"status":"$status"}""")
+        val response = records.update("Group") {
+            eq("_uuid_id", "$groupId")
+            values("""{"status":"$status"}""")
         }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.toString()).first()
     }
 
     suspend fun updateGroup(groupId: String, name: String, description: String?): com.example.services.CheckboxGroupEntity {
@@ -773,17 +547,11 @@ class AuthenticatedSupabaseClient internal constructor(
             else append(",\"description\":null")
             append("}")
         }
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/groups") {
-            tenantProfile("groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$groupId")
-            parameter("select", "*")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.update("Group") {
+            eq("_uuid_id", "$groupId")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.CheckboxGroupEntity>>(response.toString()).first()
     }
 
     // -------------------------------------------------------------------------
@@ -791,27 +559,18 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalGroups(tenantName: String? = null): List<com.example.services.ExternalGroupEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("order", "created_at.asc")
-            if (tenantName != null) parameter("tenant_name", "eq.$tenantName")
+        val response = records.select("ExternalGroup") {
+            order("created_at", ascending = true)
+            if (tenantName != null) eq("tenant_name", "$tenantName")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getExternalGroupById(id: String): com.example.services.ExternalGroupEntity? {
-        val idColumn = idColumn("external_groups")
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
+        val response = records.select("ExternalGroup") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun createExternalGroup(
@@ -820,49 +579,30 @@ class AuthenticatedSupabaseClient internal constructor(
         externalId: String,
         name: String
     ): com.example.services.ExternalGroupEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(mapOf("group_type" to groupType, "tenant_name" to tenantName, "external_id" to externalId, "name" to name)))
+        val response = records.insert("ExternalGroup") {
+            values(json.encodeToString(mapOf("group_type" to groupType, "tenant_name" to tenantName, "external_id" to externalId, "name" to name)))
         }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.toString()).first()
     }
 
     suspend fun deleteExternalGroup(id: String) {
-        val idColumn = idColumn("external_groups")
-        httpClient.delete("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroup") {
+            eq("_uuid_id", "$id")
         }
     }
 
     suspend fun setExternalGroupRequestable(id: String, requestable: Boolean): com.example.services.ExternalGroupEntity {
-        val idColumn = idColumn("external_groups")
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            contentType(ContentType.Application.Json)
-            setBody("""{"requestable":$requestable}""")
+        val response = records.update("ExternalGroup") {
+            eq("_uuid_id", "$id")
+            values("""{"requestable":$requestable}""")
         }
-        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(response.toString()).first()
     }
 
     suspend fun insertAuditEvent(actorId: String, eventType: String, targetType: String, targetId: String, after: String? = null) {
-        val afterJson = if (after != null) after else "null"
-        httpClient.post("$supabaseUrl/rest/v1/audit_events") {
-            tenantProfile("audit_events")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody("""{"actor_id":"$actorId","event_type":"$eventType","target_type":"AccessRequest","target_id":"$targetId","after":$afterJson}""")
+        val afterJson = if (after != null) json.encodeToString(after) else "null"
+        records.insert("AuditEvent") {
+            values("""{"actor_id":"$actorId","event_type":"$eventType","target_type":"$targetType","target_id":"$targetId","after":$afterJson}""")
         }
     }
 
@@ -871,57 +611,36 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getTenantAssets(): List<com.example.services.TenantAssetEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/tenant_assets") {
-            tenantProfile("tenant_assets")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-        }
-        return json.decodeFromString(response.bodyAsText())
+        val response = records.select("TenantAsset")
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getTenantAssetByName(tenantName: String): com.example.services.TenantAssetEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/tenant_assets") {
-            tenantProfile("tenant_assets")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_name", "eq.$tenantName")
+        val response = records.select("TenantAsset") {
+            eq("tenant_name", "$tenantName")
         }
-        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getTenantAssetById(id: String): com.example.services.TenantAssetEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/tenant_assets") {
-            tenantProfile("tenant_assets")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
+        val response = records.select("TenantAsset") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.TenantAssetEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getTenantAssetPolicies(tenantAssetId: String): List<com.example.services.TenantAssetPolicyEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/tenant_asset_policies") {
-            tenantProfile("tenant_asset_policies")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_asset_id", "eq.$tenantAssetId")
+        val response = records.select("TenantAssetPolicy") {
+            eq("tenant_asset_id", "$tenantAssetId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getTenantAssetPolicyById(id: String): com.example.services.TenantAssetPolicyEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/tenant_asset_policies") {
-            tenantProfile("tenant_asset_policies")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
+        val response = records.select("TenantAssetPolicy") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun userHasTenantAccess(userId: String, tenantName: String): Boolean {
@@ -953,46 +672,30 @@ class AuthenticatedSupabaseClient internal constructor(
         groupId: String,
         permission: String
     ): com.example.services.TenantAssetPolicyEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/tenant_asset_policies") {
-            tenantProfile("tenant_asset_policies")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("TenantAssetPolicy") {
+            values("""{"tenant_asset_id":"$tenantAssetId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.TenantAssetPolicyEntity>>(response.toString()).first()
     }
 
     suspend fun deleteTenantAssetPolicy(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/tenant_asset_policies") {
-            tenantProfile("tenant_asset_policies")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("TenantAssetPolicy") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
 
     private suspend fun updateExternalGroupAccess(id: String, body: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        records.update("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
+            values(body)
         }
     }
 
     private suspend fun updateExternalGroupAccessesForExternalGroup(externalGroupId: String, body: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("external_group_id", "eq.$externalGroupId")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        records.update("ExternalGroupAccess") {
+            eq("external_group_id", "$externalGroupId")
+            values(body)
         }
     }
 
@@ -1003,14 +706,10 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getGitHubTeamGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubTeamGroupEntity>> {
         val groups = getExternalGroups("github").filter { it.group_type == "GITHUB_TEAM" }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_groups") {
-            tenantProfile("github_team_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+            val response = records.select("GitHubTeamGroup") {
+                eq("id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
@@ -1018,106 +717,69 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun createGitHubTeamGroup(org: String, slug: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubTeamGroupEntity> {
         val externalId = "$org/$slug"
         val group = createExternalGroup("GITHUB_TEAM", "github", externalId, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_groups") {
-            tenantProfile("github_team_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","org":"$org","slug":"$slug"}""")
+        val response = records.insert("GitHubTeamGroup") {
+            values("""{"id":"${group.id}","org":"$org","slug":"$slug"}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.GitHubTeamGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun getGitHubOrgGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubOrgGroupEntity>> {
         val groups = getExternalGroups("github").filter { it.group_type == "GITHUB_ORG" }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_groups") {
-            tenantProfile("github_org_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+            val response = records.select("GitHubOrgGroup") {
+                eq("id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
     suspend fun createGitHubOrgGroup(org: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GitHubOrgGroupEntity> {
         val group = createExternalGroup("GITHUB_ORG", "github", org, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_org_groups") {
-            tenantProfile("github_org_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","org":${json.encodeToString(org)}}""")
+        val response = records.insert("GitHubOrgGroup") {
+            values("""{"id":"${group.id}","org":${json.encodeToString(org)}}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.GitHubOrgGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun getGitHubTeamMembershipsByGroup(externalGroupId: String): List<com.example.services.GitHubTeamMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
-            tenantProfile("github_team_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("GitHubTeamMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createGitHubTeamMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubTeamMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GITHUB_TEAM","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"GITHUB_TEAM","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_team_memberships") {
-            tenantProfile("github_team_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("GitHubTeamMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun upsertGitHubTeamMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubTeamMembershipEntity {
         val existing = getGitHubTeamMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
-            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/github_team_memberships") {
-            tenantProfile("github_team_memberships")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                parameter("id", "eq.${existing.id}")
-                parameter("select", "*")
-                contentType(ContentType.Application.Json)
-                setBody("""{"permission":"$permission"}""")
+            val response = records.update("GitHubTeamMembership") {
+                eq("id", "${existing.id}")
+                values("""{"permission":"$permission"}""")
             }
             updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
-            return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText())
+            return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.toString())
                 .firstOrNull() ?: existing.copy(permission = permission)
         }
         return createGitHubTeamMembership(externalGroupId, groupId, permission)
     }
 
     suspend fun deleteGitHubTeamMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
@@ -1129,103 +791,68 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getAsanaProjectGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity>> {
         val groups = getExternalGroups("asana").filter { it.group_type == "ASANA_PROJECT" }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_groups") {
-            tenantProfile("asana_project_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+            val response = records.select("AsanaProjectGroup") {
+                eq("id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
     suspend fun getAsanaProjectGroupById(id: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity>? {
         val group = getExternalGroupById(id) ?: return null
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_groups") {
-            tenantProfile("asana_project_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("AsanaProjectGroup") {
+            eq("id", "$id")
         }
-        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).firstOrNull()
+        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.toString()).firstOrNull()
             ?: return null
         return group to detail
     }
 
     suspend fun createAsanaProjectGroup(gid: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.AsanaProjectGroupEntity> {
         val group = createExternalGroup("ASANA_PROJECT", "asana", gid, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_groups") {
-            tenantProfile("asana_project_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","gid":"$gid"}""")
+        val response = records.insert("AsanaProjectGroup") {
+            values("""{"id":"${group.id}","gid":"$gid"}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.AsanaProjectGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun getAsanaProjectMembershipsByGroup(externalGroupId: String): List<com.example.services.AsanaProjectMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
-            tenantProfile("asana_project_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("AsanaProjectMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createAsanaProjectMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.AsanaProjectMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"ASANA_PROJECT","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"ASANA_PROJECT","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/asana_project_memberships") {
-            tenantProfile("asana_project_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("AsanaProjectMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun upsertAsanaProjectMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.AsanaProjectMembershipEntity {
         val existing = getAsanaProjectMembershipsByGroup(externalGroupId).firstOrNull { it.group_id == groupId }
         if (existing != null) {
-            val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/asana_project_memberships") {
-            tenantProfile("asana_project_memberships")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                header("Prefer", "return=representation")
-                parameter("id", "eq.${existing.id}")
-                contentType(ContentType.Application.Json)
-                setBody("""{"permission":"$permission"}""")
+            val response = records.update("AsanaProjectMembership") {
+                eq("id", "${existing.id}")
+                values("""{"permission":"$permission"}""")
             }
             updateExternalGroupAccess(existing.id, """{"permission":"$permission"}""")
-            return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).first()
+            return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.toString()).first()
         }
         return createAsanaProjectMembership(externalGroupId, groupId, permission)
     }
 
     suspend fun deleteAsanaProjectMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
@@ -1237,63 +864,40 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getDiscordOrgGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordOrgGroupEntity>> {
         val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_ORG" }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_groups") {
-            tenantProfile("discord_org_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+            val response = records.select("DiscordOrgGroup") {
+                eq("id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
     suspend fun createDiscordOrgGroup(guildId: String, guildName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordOrgGroupEntity> {
         val group = createExternalGroup("DISCORD_ORG", "discord", guildId, guildName)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_org_groups") {
-            tenantProfile("discord_org_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","guild_id":${json.encodeToString(guildId)},"guild_name":${json.encodeToString(guildName)}}""")
+        val response = records.insert("DiscordOrgGroup") {
+            values("""{"id":"${group.id}","guild_id":${json.encodeToString(guildId)},"guild_name":${json.encodeToString(guildName)}}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.DiscordOrgGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun getDiscordOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.DiscordOrgMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
-            tenantProfile("discord_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("DiscordOrgMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"DISCORD_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"DISCORD_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_org_memberships") {
-            tenantProfile("discord_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("DiscordOrgMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun upsertDiscordOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.DiscordOrgMembershipEntity {
@@ -1306,34 +910,23 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun deleteDiscordOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
 
     suspend fun getDiscordOrgMembershipById(id: String): com.example.services.DiscordOrgMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
-            tenantProfile("discord_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("DiscordOrgMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.DiscordOrgMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun updateDiscordMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/discord_org_memberships") {
-            tenantProfile("discord_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("external_group_id", "eq.$externalGroupId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"sync_status":"$syncStatus"}""")
+        records.update("DiscordOrgMembership") {
+            eq("external_group_id", "$externalGroupId")
+            values("""{"sync_status":"$syncStatus"}""")
         }
         updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
@@ -1343,40 +936,28 @@ class AuthenticatedSupabaseClient internal constructor(
     suspend fun getDiscordServerRoleGroups(): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
         val groups = getExternalGroups("discord").filter { it.group_type == "DISCORD_SERVER_ROLE" }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
-            tenantProfile("discord_server_role_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("external_group_id", "eq.${group.id}")
+            val response = records.select("DiscordServerRoleGroup") {
+                eq("external_group_id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
     /** Looks up a Discord role group by the id of the ExternalGroup it backs (not its own row id). */
     suspend fun getDiscordServerRoleGroupById(externalGroupId: String): com.example.services.DiscordServerRoleGroupEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
-            tenantProfile("discord_server_role_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
-            parameter("limit", "1")
+        val response = records.select("DiscordServerRoleGroup") {
+            eq("external_group_id", "$externalGroupId")
+            limit = 1
         }
-        return json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getDiscordServerRoleGroupsByServer(serverId: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity>> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
-            tenantProfile("discord_server_role_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("server_id", "eq.$serverId")
+        val response = records.select("DiscordServerRoleGroup") {
+            eq("server_id", "$serverId")
         }
-        val details = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText())
+        val details = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.toString())
         return details.mapNotNull { detail ->
             val group = getExternalGroupById(detail.external_group_id)
             group?.let { it to detail }
@@ -1385,79 +966,49 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun createDiscordServerRoleGroup(serverId: String, roleId: String, roleName: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.DiscordServerRoleGroupEntity> {
         val group = createExternalGroup("DISCORD_SERVER_ROLE", "discord", roleId, roleName)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_groups") {
-            tenantProfile("discord_server_role_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"external_group_id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
+        val response = records.insert("DiscordServerRoleGroup") {
+            values("""{"external_group_id":"${group.id}","server_id":${json.encodeToString(serverId)},"role_id":${json.encodeToString(roleId)},"role_name":${json.encodeToString(roleName)}}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.DiscordServerRoleGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun getDiscordServerRoleMembershipsByGroup(externalGroupId: String): List<com.example.services.DiscordServerRoleMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
-            tenantProfile("discord_server_role_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("DiscordServerRoleMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getDiscordServerRoleMembershipById(id: String): com.example.services.DiscordServerRoleMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
-            tenantProfile("discord_server_role_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("DiscordServerRoleMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun createDiscordServerRoleMembership(externalGroupId: String, groupId: String): com.example.services.DiscordServerRoleMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"MEMBER","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"DISCORD_SERVER_ROLE","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"MEMBER","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/discord_server_role_memberships") {
-            tenantProfile("discord_server_role_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"MEMBER"}""")
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
+        val response = records.insert("DiscordServerRoleMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"MEMBER"}""")
         }
-        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.DiscordServerRoleMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun deleteDiscordServerRoleMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
 
     suspend fun updateDiscordServerRoleMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/discord_server_role_memberships") {
-            tenantProfile("discord_server_role_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("external_group_id", "eq.$externalGroupId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"sync_status":"$syncStatus"}""")
+        records.update("DiscordServerRoleMembership") {
+            eq("external_group_id", "$externalGroupId")
+            values("""{"sync_status":"$syncStatus"}""")
         }
         updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
@@ -1475,103 +1026,62 @@ class AuthenticatedSupabaseClient internal constructor(
     private suspend fun getGoogleTargets(groupType: String): List<Pair<com.example.services.ExternalGroupEntity, com.example.services.GoogleOrgGroupEntity>> {
         val groups = getExternalGroups("google").filter { it.group_type == groupType }
         return groups.mapNotNull { group ->
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_groups") {
-            tenantProfile("google_org_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "*")
-                parameter("id", "eq.${group.id}")
+            val response = records.select("GoogleOrgGroup") {
+                eq("id", "${group.id}")
             }
-            val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.bodyAsText()).firstOrNull()
+            val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.toString()).firstOrNull()
             detail?.let { group to it }
         }
     }
 
     suspend fun createGoogleOrgGroup(domain: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GoogleOrgGroupEntity> {
         val group = createExternalGroup("GOOGLE_ORG", "google", domain, name)
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/google_org_groups") {
-            tenantProfile("google_org_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"${group.id}","domain":${json.encodeToString(domain)}}""")
+        val response = records.insert("GoogleOrgGroup") {
+            values("""{"id":"${group.id}","domain":${json.encodeToString(domain)}}""")
         }
-        val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.bodyAsText()).first()
+        val detail = json.decodeFromString<List<com.example.services.GoogleOrgGroupEntity>>(response.toString()).first()
         return group to detail
     }
 
     suspend fun registerGoogleGroup(domain: String, providerGroupId: String, email: String, name: String): Pair<com.example.services.ExternalGroupEntity, com.example.services.GoogleOrgGroupEntity> {
-        val response = httpClient.post("$supabaseUrl/rest/v1/rpc/register_google_group") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(mapOf("p_domain" to domain, "p_provider_group_id" to providerGroupId, "p_email" to email, "p_name" to name)))
-        }
-        check(response.status.value in 200..299) { "Could not register Google Group (${response.status.value})" }
-        val assetId = json.decodeFromString<String>(response.bodyAsText())
+        val response = records.function("storageRegisterGoogleGroup", json.parseToJsonElement(json.encodeToString(mapOf("p_domain" to domain, "p_provider_group_id" to providerGroupId, "p_email" to email, "p_name" to name))).jsonObject)
+        val assetId = json.decodeFromString<String>(response.toString())
         return getGoogleGroups().first { it.first.id == assetId }
     }
 
     suspend fun getGoogleOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.GoogleOrgMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
-            tenantProfile("google_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("GoogleOrgMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity =
         createGoogleMembership(externalGroupId, groupId, permission, "GOOGLE_ORG")
 
     suspend fun createGoogleGroupMembership(externalGroupId: String, groupId: String): com.example.services.GoogleOrgMembershipEntity {
-        val response = httpClient.post("$supabaseUrl/rest/v1/rpc/create_google_group_membership") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(mapOf("p_external_group_id" to externalGroupId, "p_group_id" to groupId)))
-        }
-        check(response.status.value in 200..299) { "Could not create Google Group mapping (${response.status.value})" }
-        val id = json.decodeFromString<String>(response.bodyAsText())
+        val response = records.function("storageCreateGoogleMembership", json.parseToJsonElement(json.encodeToString(mapOf("p_external_group_id" to externalGroupId, "p_group_id" to groupId))).jsonObject)
+        val id = json.decodeFromString<String>(response.toString())
         return requireNotNull(getGoogleOrgMembershipById(id)) { "Google Group mapping not found after creation" }
     }
 
     suspend fun deleteGoogleGroupMembership(membershipId: String): Boolean {
-        val response = httpClient.post("$supabaseUrl/rest/v1/rpc/delete_google_group_membership") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(json.encodeToString(mapOf("p_membership_id" to membershipId)))
-        }
-        check(response.status.value in 200..299) { "Could not remove Google Group mapping (${response.status.value})" }
-        return json.decodeFromString(response.bodyAsText())
+        val response = records.function("storageDeleteGoogleMembership", json.parseToJsonElement(json.encodeToString(mapOf("p_membership_id" to membershipId))).jsonObject)
+        return json.decodeFromString(response.toString())
     }
 
     private suspend fun createGoogleMembership(externalGroupId: String, groupId: String, permission: String, groupType: String): com.example.services.GoogleOrgMembershipEntity {
         val target = getExternalGroupById(externalGroupId)
         require(target?.tenant_name == "google" && target.group_type == groupType) { "Google target not found" }
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"$groupType","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"$groupType","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/google_org_memberships") {
-            tenantProfile("google_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("GoogleOrgMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun upsertGoogleOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GoogleOrgMembershipEntity {
@@ -1584,34 +1094,23 @@ class AuthenticatedSupabaseClient internal constructor(
     }
 
     suspend fun deleteGoogleOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
 
     suspend fun getGoogleOrgMembershipById(id: String): com.example.services.GoogleOrgMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
-            tenantProfile("google_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("GoogleOrgMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GoogleOrgMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun updateGoogleMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
-        httpClient.patch("$supabaseUrl/rest/v1/google_org_memberships") {
-            tenantProfile("google_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("external_group_id", "eq.$externalGroupId")
-            contentType(ContentType.Application.Json)
-            setBody("""{"sync_status":"$syncStatus"}""")
+        records.update("GoogleOrgMembership") {
+            eq("external_group_id", "$externalGroupId")
+            values("""{"sync_status":"$syncStatus"}""")
         }
         updateExternalGroupAccessesForExternalGroup(externalGroupId, """{"sync_status":"$syncStatus"}""")
     }
@@ -1621,88 +1120,44 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     /**
-     * Atomically claim the next runnable sync job by issuing a conditional PATCH that
-     * transitions status → RUNNING and returns the updated row.
+     * Atomically claim the next runnable sync job and return its updated row.
      *
      * "Runnable" means:
      *   - status = PENDING (never started, or reset from a terminal state), OR
      *   - status = FAILED and next_retry_at is null or in the past (retry-eligible)
      *
-     * The PATCH uses PostgREST's row-filter to act as a compare-and-swap: it will only
-     * update a row whose status still matches the filter at the moment the DB processes
-     * the request. If two workers race, only one PATCH will find a matching row; the
-     * other gets an empty 200 and returns null, safely skipping the job.
+     * The core module claims a row atomically with FOR UPDATE SKIP LOCKED. Concurrent
+     * workers cannot claim the same job, and a simulation can select its own group type.
      */
     suspend fun claimNextSyncJob(groupType: String? = null): com.example.services.SyncJobEntity? {
-        val now = java.time.Instant.now().toString()
-        val idColumn = idColumn("sync_jobs")
-
-        // Step 1: find the oldest runnable job id (read-only, no race here — claim happens next).
-        val selectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "_uuid_id")
-            parameter("status", "in.(PENDING,FAILED)")
-            if (groupType != null) parameter("group_type", "eq.$groupType")
-            parameter("or", "(next_retry_at.is.null,next_retry_at.lte.$now)")
-            parameter("order", "created_at.asc")
-            parameter("limit", "1")
-        }
-        val candidateId = json.decodeFromString<List<Map<String, String>>>(selectResponse.bodyAsText())
-            .firstOrNull()?.get("_uuid_id") ?: return null
-
-        // Step 2: atomically claim by patching status=RUNNING where id=<id> AND status IN (PENDING,FAILED).
-        // If another worker already claimed it the status won't match and we get an empty result.
-        val claimResponse: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$candidateId")
-            parameter("status", "in.(PENDING,FAILED)")
-            contentType(ContentType.Application.Json)
-            setBody("""{"status":"RUNNING","next_retry_at":null}""")
-        }
-        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(claimResponse.bodyAsText()).firstOrNull()
+        val result = records.function("storageClaimSyncJob", kotlinx.serialization.json.buildJsonObject {
+            if (groupType != null) put("group_type", kotlinx.serialization.json.JsonPrimitive(groupType))
+        })
+        return if (result == kotlinx.serialization.json.JsonNull) null else json.decodeFromString(result.toString())
     }
 
     suspend fun getLatestSyncJobForExternalGroup(externalGroupId: String): com.example.services.SyncJobEntity? {
-        val response = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("external_group_id", "eq.$externalGroupId")
-            parameter("order", "created_at.desc")
-            parameter("limit", "1")
-            parameter("select", "*")
-        }
-        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).firstOrNull()
+        val result = records.function("storageLatestSyncJob", kotlinx.serialization.json.buildJsonObject {
+            put("external_group_id", kotlinx.serialization.json.JsonPrimitive(externalGroupId))
+        })
+        return if (result == kotlinx.serialization.json.JsonNull) null else json.decodeFromString(result.toString())
     }
 
     suspend fun getSyncJobById(id: String): com.example.services.SyncJobEntity? {
-        val idColumn = idColumn("sync_jobs")
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
+        val response = records.select("SyncJob") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getGroupIdsWithMembershipsOnExternalGroup(externalGroupId: String): List<String> {
         val groupIds = mutableSetOf<String>()
-        for (table in listOf("github_team_memberships", "asana_project_memberships", "discord_org_memberships", "google_org_memberships")) {
-            val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/$table") {
-            tenantProfile(table)
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "group_id")
-                parameter("external_group_id", "eq.$externalGroupId")
+        for (model in listOf("GitHubTeamMembership", "AsanaProjectMembership", "DiscordOrgMembership", "GoogleOrgMembership")) {
+            val response = records.select(model) {
+                fields("group_id")
+                eq("external_group_id", "$externalGroupId")
             }
-            json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+            json.decodeFromString<List<Map<String, String>>>(response.toString())
                 .mapNotNull { it["group_id"] }
                 .forEach { groupIds.add(it) }
         }
@@ -1711,14 +1166,11 @@ class AuthenticatedSupabaseClient internal constructor(
 
     suspend fun getServerIdsWithStalePendingRoleMemberships(): List<String> {
         // Find all discord role memberships stuck in PENDING with no active server reconcile job.
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_memberships") {
-            tenantProfile("discord_server_role_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("sync_status", "eq.PENDING")
+        val response = records.select("DiscordServerRoleMembership") {
+            fields("external_group_id")
+            eq("sync_status", "PENDING")
         }
-        val roleGroupIds = json.decodeFromString<List<Map<String, String>>>(response.bodyAsText())
+        val roleGroupIds = json.decodeFromString<List<Map<String, String>>>(response.toString())
             .mapNotNull { it["external_group_id"] }
             .toSet()
         if (roleGroupIds.isEmpty()) return emptyList()
@@ -1726,15 +1178,12 @@ class AuthenticatedSupabaseClient internal constructor(
         // Map role external_group_id -> server_id
         val serverIds = mutableSetOf<String>()
         for (roleGroupId in roleGroupIds) {
-            val roleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_server_role_groups") {
-            tenantProfile("discord_server_role_groups")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "server_id")
-                parameter("external_group_id", "eq.$roleGroupId")
-                parameter("limit", "1")
+            val roleResponse = records.select("DiscordServerRoleGroup") {
+                fields("server_id")
+                eq("external_group_id", "$roleGroupId")
+                limit = 1
             }
-            json.decodeFromString<List<Map<String, String>>>(roleResponse.bodyAsText())
+            json.decodeFromString<List<Map<String, String>>>(roleResponse.toString())
                 .firstOrNull()?.get("server_id")?.let { serverIds.add(it) }
         }
         return serverIds.toList()
@@ -1744,17 +1193,14 @@ class AuthenticatedSupabaseClient internal constructor(
         // FAILED jobs that have a future next_retry_at are still "live" — they will be
         // retried by the worker. Include them so maybeArchiveDeletingGroups doesn't fire
         // while a sync is scheduled to retry.
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "id")
-            parameter("external_group_id", "eq.$externalGroupId")
-            parameter("action", "eq.RECONCILE_ASSET")
-            parameter("status", "in.(PENDING,RUNNING,FAILED)")
-            parameter("limit", "1")
+        val response = records.select("SyncJob") {
+            fields("id")
+            eq("external_group_id", "$externalGroupId")
+            eq("action", "RECONCILE_ASSET")
+            oneOf("status", listOf("PENDING","RUNNING","FAILED"))
+            limit = 1
         }
-        return json.decodeFromString<List<Map<String, String>>>(response.bodyAsText()).isNotEmpty()
+        return json.decodeFromString<List<Map<String, String>>>(response.toString()).isNotEmpty()
     }
 
     suspend fun createSyncJob(
@@ -1763,38 +1209,10 @@ class AuthenticatedSupabaseClient internal constructor(
         tenantName: String,
         action: String
     ): com.example.services.SyncJobEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"external_group_id":"$externalGroupId","group_type":"$groupType","tenant_name":"$tenantName","action":"$action"}""")
-        }
-        val status = response.status.value
-        if (status == 201) {
-            return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).first()
-        }
-        // 409 = partial unique index fired (active RECONCILE_ASSET already exists for this external group).
-        // Return the existing job rather than treating it as an error.
-        // Any other non-2xx is a real failure — surface it instead of masking it.
-        check(status == 409) {
-            "createSyncJob failed with HTTP $status: ${response.bodyAsText()}"
-        }
-        val existing: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
-            parameter("action", "eq.$action")
-            parameter("status", "in.(PENDING,RUNNING)")
-            parameter("order", "created_at.desc")
-            parameter("limit", "1")
-        }
-        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(existing.bodyAsText())
-            .firstOrNull()
-            ?: error("createSyncJob: 409 conflict but no active RECONCILE_ASSET job found for externalGroupId=$externalGroupId")
+        val result = records.function("storageCreateSyncJob", json.parseToJsonElement(
+            """{"external_group_id":"$externalGroupId","group_type":"$groupType","tenant_name":"$tenantName","action":"$action"}"""
+        ).jsonObject)
+        return json.decodeFromString(result.toString())
     }
 
     suspend fun updateSyncJob(
@@ -1811,17 +1229,11 @@ class AuthenticatedSupabaseClient internal constructor(
         val nextRetryJson = if (nextRetryAt != null) "\"$nextRetryAt\"" else "null"
         val attemptFragment = if (attemptCount != null) ""","attempt_count":$attemptCount""" else ""
         val body = """{"status":"$status","last_error":$errorJson,"plan_summary":$summaryJson,"completed_at":$completedAt,"next_retry_at":$nextRetryJson$attemptFragment}"""
-        val idColumn = idColumn("sync_jobs")
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.update("SyncJob") {
+            eq("_uuid_id", "$id")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.SyncJobEntity>>(response.toString()).first()
     }
 
     // -------------------------------------------------------------------------
@@ -1829,25 +1241,17 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalIdentitiesForPerson(personId: String): List<com.example.services.ExternalIdentityEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("person_id", "eq.$personId")
+        val response = records.select("ExternalIdentity") {
+            eq("person_id", "$personId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getExternalIdentitiesByProvider(provider: String): List<com.example.services.ExternalIdentityEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("provider", "eq.$provider")
+        val response = records.select("ExternalIdentity") {
+            eq("provider", "$provider")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getExternalIdentitiesForPersonsAndProvider(
@@ -1855,16 +1259,11 @@ class AuthenticatedSupabaseClient internal constructor(
         provider: String
     ): List<com.example.services.ExternalIdentityEntity> {
         if (personIds.isEmpty()) return emptyList()
-        val inClause = personIds.joinToString(",") { "\"$it\"" }
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("provider", "eq.$provider")
-            parameter("person_id", "in.($inClause)")
+        val response = records.select("ExternalIdentity") {
+            eq("provider", "$provider")
+            oneOf("person_id", personIds)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun upsertExternalIdentity(
@@ -1874,18 +1273,10 @@ class AuthenticatedSupabaseClient internal constructor(
         externalUsername: String,
         verified: Boolean = false
     ): com.example.services.ExternalIdentityEntity {
-        val verifiedAt = if (verified) "\"now()\"" else "null"
+        val verifiedAt = if (verified) json.encodeToString(java.time.Instant.now().toString()) else "null"
         val body = """{"person_id":"$personId","provider":"$provider","external_user_id":"$externalUserId","external_username":"$externalUsername","verified_at":$verifiedAt}"""
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation,resolution=merge-duplicates")
-            contentType(ContentType.Application.Json)
-            parameter("on_conflict", "person_id,provider")
-            setBody(body)
-        }
-        return json.decodeFromString<List<com.example.services.ExternalIdentityEntity>>(response.bodyAsText()).first()
+        val result = records.function("storageUpsertExternalIdentity", json.parseToJsonElement(body).jsonObject)
+        return json.decodeFromString(result.toString())
     }
 
     // -------------------------------------------------------------------------
@@ -1896,27 +1287,17 @@ class AuthenticatedSupabaseClient internal constructor(
         if (groupIds.isEmpty()) return emptyMap()
         val result = groupIds.associateWithTo(mutableMapOf()) { mutableListOf<com.example.services.PolicySummaryRow>() }
 
-        @Serializable
-        data class MembershipWithGroup(
-            @SerialName("_uuid_id") val id: String,
-            val group_id: String,
-            val external_group_id: String,
-            val permission: String,
-            val sync_status: String,
-            val external_groups: com.example.services.ExternalGroupEntity? = null,
-        )
-
-        // Shared access rows and their external groups both belong to core. PostgREST
-        // cannot embed core.external_groups from a provider-schema membership request.
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "_uuid_id,group_id,external_group_id,permission,sync_status,external_groups(*)")
-            parameter("group_id", "in.(${groupIds.joinToString(",")})")
+        val response = records.select("ExternalGroupAccess") {
+            oneOf("group_id", groupIds)
         }
-        for (policy in json.decodeFromString<List<MembershipWithGroup>>(response.bodyAsText())) {
-            val externalGroup = policy.external_groups ?: continue
+        val policies = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(response.toString())
+        val externalGroupIds = policies.map { it.external_group_id }.distinct()
+        val groups = if (externalGroupIds.isEmpty()) emptyMap() else {
+            val groupRecords = records.select("ExternalGroup") { oneOf("_uuid_id", externalGroupIds) }
+            json.decodeFromString<List<com.example.services.ExternalGroupEntity>>(groupRecords.toString()).associateBy { it.id }
+        }
+        for (policy in policies) {
+            val externalGroup = groups[policy.external_group_id] ?: continue
             result[policy.group_id]?.add(com.example.services.PolicySummaryRow(
                 id = policy.id, external_group_id = policy.external_group_id,
                 group_type = externalGroup.group_type, group_name = externalGroup.name,
@@ -1938,17 +1319,13 @@ class AuthenticatedSupabaseClient internal constructor(
                 val external_group_id: String,
                 val last_error: String? = null,
             )
-            val egIdList = unhealthyEgIds.joinToString(",") { "\"$it\"" }
-            val syncJobResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/sync_jobs") {
-            tenantProfile("sync_jobs")
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("select", "external_group_id,last_error")
-                parameter("external_group_id", "in.($egIdList)")
-                parameter("status", "in.(BLOCKED,FAILED,EXHAUSTED)")
-                parameter("order", "created_at.desc")
+            val syncJobResponse = records.select("SyncJob") {
+                fields("external_group_id", "last_error")
+                oneOf("external_group_id", unhealthyEgIds)
+                oneOf("status", listOf("BLOCKED","FAILED","EXHAUSTED"))
+                order("created_at", ascending = false)
             }
-            val lastErrors = json.decodeFromString<List<SyncJobError>>(syncJobResponse.bodyAsText())
+            val lastErrors = json.decodeFromString<List<SyncJobError>>(syncJobResponse.toString())
                 .groupBy { it.external_group_id }
                 .mapValues { (_, jobs) -> jobs.firstOrNull()?.last_error }
 
@@ -1973,14 +1350,10 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getExternalIdentitiesByProviderWithPersons(provider: String): List<com.example.services.ExternalIdentityEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_identities") {
-            tenantProfile("external_identities")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("provider", "eq.$provider")
+        val response = records.select("ExternalIdentity") {
+            eq("provider", "$provider")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     // -------------------------------------------------------------------------
@@ -1998,14 +1371,8 @@ class AuthenticatedSupabaseClient internal constructor(
         required: com.example.services.TenantPermission
     ): Boolean {
         val body = """{"p_user_id":"$userId","p_tenant":"$tenantName","p_required_permission":"${required.name}"}"""
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/rpc/check_tenant_permission_for_user") {
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        val responseBody = response.bodyAsText()
-        if (!response.status.isSuccess()) return false
+        val response = records.function("storageCheckTenantPermission", json.parseToJsonElement(body).jsonObject)
+        val responseBody = response.toString()
         return json.decodeFromString<Boolean>(responseBody)
     }
 
@@ -2020,53 +1387,41 @@ class AuthenticatedSupabaseClient internal constructor(
         @Serializable data class MembershipRow(val external_group_id: String)
 
         // GitHub team memberships
-        val teamResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
-            tenantProfile("github_team_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
+        val teamResponse = records.select("GitHubTeamMembership") {
+            fields("external_group_id")
+            eq("group_id", "$groupId")
         }
-        for (p in json.decodeFromString<List<MembershipRow>>(teamResponse.bodyAsText())) {
+        for (p in json.decodeFromString<List<MembershipRow>>(teamResponse.toString())) {
             val eg = getExternalGroupById(p.external_group_id) ?: continue
             affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
         // Asana project memberships
-        val asanaProjectResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
-            tenantProfile("asana_project_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
+        val asanaProjectResponse = records.select("AsanaProjectMembership") {
+            fields("external_group_id")
+            eq("group_id", "$groupId")
         }
-        for (p in json.decodeFromString<List<MembershipRow>>(asanaProjectResponse.bodyAsText())) {
+        for (p in json.decodeFromString<List<MembershipRow>>(asanaProjectResponse.toString())) {
             val eg = getExternalGroupById(p.external_group_id) ?: continue
             affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
         // Discord org memberships
-        val discordResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/discord_org_memberships") {
-            tenantProfile("discord_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
+        val discordResponse = records.select("DiscordOrgMembership") {
+            fields("external_group_id")
+            eq("group_id", "$groupId")
         }
-        for (p in json.decodeFromString<List<MembershipRow>>(discordResponse.bodyAsText())) {
+        for (p in json.decodeFromString<List<MembershipRow>>(discordResponse.toString())) {
             val eg = getExternalGroupById(p.external_group_id) ?: continue
             affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
 
         // Google org memberships
-        val googleResponse: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/google_org_memberships") {
-            tenantProfile("google_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "external_group_id")
-            parameter("group_id", "eq.$groupId")
+        val googleResponse = records.select("GoogleOrgMembership") {
+            fields("external_group_id")
+            eq("group_id", "$groupId")
         }
-        for (p in json.decodeFromString<List<MembershipRow>>(googleResponse.bodyAsText())) {
+        for (p in json.decodeFromString<List<MembershipRow>>(googleResponse.toString())) {
             val eg = getExternalGroupById(p.external_group_id) ?: continue
             affected.add(com.example.services.AffectedAsset(assetId = eg.id, assetType = eg.group_type, tenantName = eg.tenant_name))
         }
@@ -2079,79 +1434,50 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getGitHubTeamMembershipById(id: String): com.example.services.GitHubTeamMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_team_memberships") {
-            tenantProfile("github_team_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("GitHubTeamMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GitHubTeamMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getGitHubOrgMembershipsByGroup(externalGroupId: String): List<com.example.services.GitHubOrgMembershipEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_memberships") {
-            tenantProfile("github_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("external_group_id", "eq.$externalGroupId")
+        val response = records.select("GitHubOrgMembership") {
+            eq("external_group_id", "$externalGroupId")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createGitHubOrgMembership(externalGroupId: String, groupId: String, permission: String): com.example.services.GitHubOrgMembershipEntity {
-        val policyResponse: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"policy_type":"GITHUB_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
+        val policyResponse = records.insert("ExternalGroupAccess") {
+            values("""{"policy_type":"GITHUB_ORG","group_id":"$groupId","external_group_id":"$externalGroupId","permission":"$permission","sync_status":"PENDING"}""")
         }
-        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.bodyAsText()).first().id
+        val policyId = json.decodeFromString<List<com.example.services.ExternalGroupAccessEntity>>(policyResponse.toString()).first().id
 
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/github_org_memberships") {
-            tenantProfile("github_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
+        val response = records.insert("GitHubOrgMembership") {
+            values("""{"id":"$policyId","external_group_id":"$externalGroupId","group_id":"$groupId","permission":"$permission"}""")
         }
-        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.toString()).first()
     }
 
     suspend fun deleteGitHubOrgMembership(id: String): Boolean {
-        httpClient.delete("$supabaseUrl/rest/v1/external_group_accesses") {
-            tenantProfile("external_group_accesses")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
+        records.delete("ExternalGroupAccess") {
+            eq("_uuid_id", "$id")
         }
         return true
     }
 
     suspend fun getGitHubOrgMembershipById(id: String): com.example.services.GitHubOrgMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/github_org_memberships") {
-            tenantProfile("github_org_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("GitHubOrgMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.GitHubOrgMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getAsanaProjectMembershipById(id: String): com.example.services.AsanaProjectMembershipEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/asana_project_memberships") {
-            tenantProfile("asana_project_memberships")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("id", "eq.$id")
+        val response = records.select("AsanaProjectMembership") {
+            eq("id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.AsanaProjectMembershipEntity>>(response.toString()).firstOrNull()
     }
 
     /**
@@ -2160,14 +1486,10 @@ class AuthenticatedSupabaseClient internal constructor(
      */
     suspend fun updateMembershipSyncStatus(externalGroupId: String, syncStatus: String) {
         val body = """{"sync_status":"$syncStatus"}"""
-        for (table in listOf("github_team_memberships", "asana_project_memberships")) {
-            httpClient.patch("$supabaseUrl/rest/v1/$table") {
-            tenantProfile(table)
-                header("Authorization", "Bearer $accessToken")
-                header("apikey", supabaseKey)
-                parameter("external_group_id", "eq.$externalGroupId")
-                contentType(ContentType.Application.Json)
-                setBody(body)
+        for (model in listOf("GitHubTeamMembership", "AsanaProjectMembership")) {
+            records.update(model) {
+                eq("external_group_id", "$externalGroupId")
+                values(body)
             }
         }
         updateExternalGroupAccessesForExternalGroup(externalGroupId, body)
@@ -2178,16 +1500,12 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun getRequestableExternalGroups(tenantName: String?, query: String?): List<com.example.services.ExternalGroupEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/external_groups") {
-            tenantProfile("external_groups")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("requestable", "eq.true")
-            if (tenantName != null) parameter("tenant_name", "eq.$tenantName")
-            if (!query.isNullOrBlank()) parameter("name", "ilike.*$query*")
+        val response = records.select("ExternalGroup") {
+            eq("requestable", true)
+            if (tenantName != null) eq("tenant_name", "$tenantName")
+            if (!query.isNullOrBlank()) ilike("name", "%$query%")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun createAccessRequest(
@@ -2198,39 +1516,26 @@ class AuthenticatedSupabaseClient internal constructor(
         requestedBy: String,
     ): com.example.services.AccessRequestEntity {
         val body = """{"tenant_name":"$tenantName","external_group_id":"$externalGroupId","group_id":"$groupId","requested_permission":"$requestedPermission","requested_by":"$requestedBy"}"""
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/access_requests") {
-            tenantProfile("access_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.insert("AccessRequest") {
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.toString()).first()
     }
 
     suspend fun getAccessRequestById(id: String): com.example.services.AccessRequestEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/access_requests") {
-            tenantProfile("access_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("_uuid_id", "eq.$id")
+        val response = records.select("AccessRequest") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getPendingAccessRequests(tenantName: String): List<com.example.services.AccessRequestEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/access_requests") {
-            tenantProfile("access_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("select", "*")
-            parameter("tenant_name", "eq.$tenantName")
-            parameter("status", "eq.PENDING")
-            parameter("order", "requested_at.asc")
+        val response = records.select("AccessRequest") {
+            eq("tenant_name", "$tenantName")
+            eq("status", "PENDING")
+            order("requested_at", ascending = true)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     // Atomic compare-and-swap: only transitions from PENDING to the target status.
@@ -2244,17 +1549,12 @@ class AuthenticatedSupabaseClient internal constructor(
         val reviewedByJson = if (reviewedBy != null) "\"$reviewedBy\"" else "null"
         val noteJson = if (reviewerNote != null) "\"${reviewerNote.replace("\"", "\\\"")}\"" else "null"
         val body = """{"status":"$status","reviewed_by":$reviewedByJson,"reviewer_note":$noteJson,"reviewed_at":"now()"}"""
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/access_requests") {
-            tenantProfile("access_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            parameter("status", "eq.PENDING")  // Only update if still PENDING — concurrent reviewer gets empty response
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.update("AccessRequest") {
+            eq("_uuid_id", "$id")
+            eq("status", "PENDING")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.AccessRequestEntity>>(response.toString()).firstOrNull()
     }
 
     // -------------------------------------------------------------------------
@@ -2270,39 +1570,27 @@ class AuthenticatedSupabaseClient internal constructor(
         requestedBy: String,
     ): com.example.services.ImportRequestEntity {
         val body = """{"tenant_name":"$tenantName","team_slug":"$teamSlug","team_name":"${teamName.replace("\"","\\\"")}","org":"$org","group_name":"${groupName.replace("\"","\\\"")}","requested_by":"$requestedBy"}"""
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/import_requests") {
-            tenantProfile("import_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.insert("ImportRequest") {
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.toString()).first()
     }
 
     suspend fun getPendingImportRequests(tenantName: String): List<com.example.services.ImportRequestEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/import_requests") {
-            tenantProfile("import_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("tenant_name", "eq.$tenantName")
-            parameter("status", "eq.PENDING")
-            parameter("order", "requested_at.desc")
+        val response = records.select("ImportRequest") {
+            eq("tenant_name", "$tenantName")
+            eq("status", "PENDING")
+            order("requested_at", ascending = false)
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getImportRequestById(id: String): com.example.services.ImportRequestEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/import_requests") {
-            tenantProfile("import_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-            parameter("select", "*")
+        val response = records.select("ImportRequest") {
+            eq("_uuid_id", "$id")
         }
         return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(
-            response.bodyAsText()
+            response.toString()
         ).firstOrNull()
     }
 
@@ -2321,17 +1609,12 @@ class AuthenticatedSupabaseClient internal constructor(
         val importedJson = resultImported?.toString() ?: "null"
         val alreadyMemberJson = resultAlreadyMember?.toString() ?: "null"
         val body = """{"status":"$status","reviewed_by":$reviewedByJson,"reviewer_note":$noteJson,"reviewed_at":"now()","result_group_id":$groupIdJson,"result_imported":$importedJson,"result_already_member":$alreadyMemberJson}"""
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/import_requests") {
-            tenantProfile("import_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            parameter("_uuid_id", "eq.$id")
-            parameter("status", "eq.PENDING")
-            contentType(ContentType.Application.Json)
-            setBody(body)
+        val response = records.update("ImportRequest") {
+            eq("_uuid_id", "$id")
+            eq("status", "PENDING")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.ImportRequestEntity>>(response.toString()).firstOrNull()
     }
 
     /**
@@ -2401,62 +1684,40 @@ class AuthenticatedSupabaseClient internal constructor(
     // -------------------------------------------------------------------------
 
     suspend fun createOnboardingRequest(personId: String): com.example.services.OnboardingRequestEntity {
-        val response: HttpResponse = httpClient.post("$supabaseUrl/rest/v1/onboarding_requests") {
-            tenantProfile("onboarding_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            setBody("""{"person_id":"$personId"}""")
+        val response = records.insert("OnboardingRequest") {
+            values("""{"person_id":"$personId"}""")
         }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.toString()).first()
     }
 
     suspend fun updateOnboardingRequest(id: String, body: String): com.example.services.OnboardingRequestEntity {
-        val response: HttpResponse = httpClient.patch("$supabaseUrl/rest/v1/onboarding_requests") {
-            tenantProfile("onboarding_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            header("Prefer", "return=representation")
-            contentType(ContentType.Application.Json)
-            parameter("_uuid_id", "eq.$id")
-            setBody(body)
+        val response = records.update("OnboardingRequest") {
+            eq("_uuid_id", "$id")
+            values(body)
         }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).first()
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.toString()).first()
     }
 
     suspend fun getOnboardingRequestsByStatus(status: String): List<com.example.services.OnboardingRequestEntity> {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
-            tenantProfile("onboarding_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("status", "eq.$status")
-            parameter("select", "*")
+        val response = records.select("OnboardingRequest") {
+            eq("status", "$status")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(response.toString())
     }
 
     suspend fun getOnboardingRequestByPerson(personId: String): com.example.services.OnboardingRequestEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
-            tenantProfile("onboarding_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("person_id", "eq.$personId")
-            parameter("select", "*")
-            parameter("limit", "1")
+        val response = records.select("OnboardingRequest") {
+            eq("person_id", "$personId")
+            limit = 1
         }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun getOnboardingRequestById(id: String): com.example.services.OnboardingRequestEntity? {
-        val response: HttpResponse = httpClient.get("$supabaseUrl/rest/v1/onboarding_requests") {
-            tenantProfile("onboarding_requests")
-            header("Authorization", "Bearer $accessToken")
-            header("apikey", supabaseKey)
-            parameter("_uuid_id", "eq.$id")
-            parameter("select", "*")
+        val response = records.select("OnboardingRequest") {
+            eq("_uuid_id", "$id")
         }
-        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.bodyAsText()).firstOrNull()
+        return json.decodeFromString<List<com.example.services.OnboardingRequestEntity>>(response.toString()).firstOrNull()
     }
 
     suspend fun createAuthUserForPerson(
@@ -2478,23 +1739,15 @@ class AuthenticatedSupabaseClient internal constructor(
 
         // The create_person_for_new_user trigger fires and creates a blank person for this auth user.
         // Delete that blank so the unique constraint on auth_user_id doesn't block linking the real person.
-        val idColumn = idColumn("persons")
-        // PostgREST rejects any Authorization: Bearer value with the opaque key (it's not
-        // JWT-shaped) — apikey alone is both necessary and sufficient here.
-        httpClient.delete("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("apikey", serviceRoleKey)
-            parameter("auth_user_id", "eq.$authId")
-            parameter("_uuid_id", "neq.$personId")  // don't delete the real person if trigger somehow linked it
+        records.delete("Person") {
+            eq("auth_user_id", "$authId")
+            neq("_uuid_id", "$personId")
         }
 
         // Link the real person to this auth user
-        httpClient.patch("$supabaseUrl/rest/v1/persons") {
-            tenantProfile("persons")
-            header("apikey", serviceRoleKey)
-            contentType(ContentType.Application.Json)
-            parameter("_uuid_id", "eq.$personId")
-            setBody("""{"auth_user_id":"$authId"}""")
+        records.update("Person") {
+            eq("_uuid_id", "$personId")
+            values("""{"auth_user_id":"$authId"}""")
         }
     }
 

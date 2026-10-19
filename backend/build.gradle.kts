@@ -61,7 +61,6 @@ dependencies {
 
     // Supabase Kotlin client (version 3.x uses BOM)
     implementation(platform("io.github.jan-tennert.supabase:bom:3.2.5"))
-    implementation("io.github.jan-tennert.supabase:postgrest-kt")
     implementation("io.github.jan-tennert.supabase:auth-kt")
     implementation(libs.ktor.client.cio)
     implementation(libs.java.jwt)

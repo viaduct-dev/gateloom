@@ -75,6 +75,13 @@ jobs:
         working-directory: backend
         run: ./gradlew migrateLocal
 
+      # Run before the background worker starts so concurrent claim assertions own the queue.
+      - name: Verify module persistence against PostgreSQL
+        working-directory: backend
+        env:
+          E2E_PERSISTENCE: "true"
+        run: ./gradlew -x startSupabase e2eTest --tests '*ModulePersistenceE2ETest'
+
       - name: Run backend tests
         working-directory: backend
         run: ./gradlew -x startSupabase test hibernateSchemaModelTest schemaGenerationIntegrationTest

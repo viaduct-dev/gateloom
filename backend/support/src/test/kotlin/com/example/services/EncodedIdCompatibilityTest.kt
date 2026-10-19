@@ -1,9 +1,7 @@
 package com.example.services
 
-import com.example.schemaIdColumn
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import io.ktor.http.HttpStatusCode
 import kotlinx.serialization.json.Json
 
 class EncodedIdCompatibilityTest : FunSpec({
@@ -101,10 +99,4 @@ class EncodedIdCompatibilityTest : FunSpec({
         externalGroup.id shouldBe "0b2312b7-da85-4d73-8a10-eeb2747e4356"
     }
 
-    test("REST schema detection only falls back for an undefined column") {
-        schemaIdColumn(HttpStatusCode.OK, null) shouldBe "_uuid_id"
-        schemaIdColumn(HttpStatusCode.BadRequest, "42703") shouldBe "id"
-        schemaIdColumn(HttpStatusCode.BadRequest, "42501") shouldBe null
-        schemaIdColumn(HttpStatusCode.Unauthorized, null) shouldBe null
-    }
 })

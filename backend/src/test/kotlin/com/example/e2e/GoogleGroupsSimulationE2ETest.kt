@@ -48,8 +48,8 @@ class GoogleGroupsSimulationE2ETest {
             token?.let { builder.header("Authorization", "Bearer $it") }
             if (URI(url).path.startsWith("/rest/v1/") && !URI(url).path.startsWith("/rest/v1/rpc/")) {
                 val table = URI(url).path.substringAfter("/rest/v1/")
-                builder.header("Accept-Profile", com.example.TenantStorage.schemaFor(table))
-                builder.header("Content-Profile", com.example.TenantStorage.schemaFor(table))
+                builder.header("Accept-Profile", com.example.HistoricalTenantTables.schemaFor(table))
+                builder.header("Content-Profile", com.example.HistoricalTenantTables.schemaFor(table))
             }
             builder.method(method, body?.let { HttpRequest.BodyPublishers.ofString(om.writeValueAsString(it)) }
                 ?: HttpRequest.BodyPublishers.noBody())

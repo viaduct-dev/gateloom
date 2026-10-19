@@ -34,7 +34,6 @@ dependencies {
     api("org.crac:crac:1.5.0")
 
     api(platform("io.github.jan-tennert.supabase:bom:3.2.5"))
-    api("io.github.jan-tennert.supabase:postgrest-kt")
     api("io.github.jan-tennert.supabase:auth-kt")
     api(libs.ktor.client.cio)
     api(libs.java.jwt)
