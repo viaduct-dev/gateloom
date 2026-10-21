@@ -6,7 +6,10 @@ plugins {
 }
 
 dependencies {
-    compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
+    add(
+        if (libs.versions.viaduct.get().substringBefore(".").toInt() >= 3) "api" else "compileOnly",
+        "com.airbnb.viaduct:api:${libs.versions.viaduct.get()}",
+    )
     compileOnly("com.airbnb.viaduct:runtime:${libs.versions.viaduct.get()}")
     compileOnly("com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
     runtimeOnly("com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
@@ -52,7 +55,7 @@ dependencies {
 
 
     api(files(rootProject.tasks.named("generateViaductGRTs")))
-    api("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
+    api("dev.viaduct.persistence:runtime:${property("persistenceVersion")}")
 }
 
 dependencies {

@@ -4,8 +4,8 @@ plugins {
     alias(libs.plugins.kotlinJvm)
     alias(libs.plugins.ksp)
     alias(libs.plugins.viaduct.application)
-    id("dev.viaduct.pg-persistence") version "0.1.0-SNAPSHOT"
-    kotlin("plugin.serialization") version "2.1.0"
+    id("dev.viaduct.pg-persistence")
+    kotlin("plugin.serialization") version libs.versions.kotlin.get()
     application
 }
 
@@ -19,9 +19,11 @@ dependencies {
     implementation(project(":tenants:google"))
     implementation(project(":tenants:buffer"))
 
-    // Fat jars: api/runtime for compile-time types; runtime also provides all Viaduct
-    // classes at runtime (single shadow jar avoids duplicate wiring-*.jar names in distTar).
-    compileOnly("com.airbnb.viaduct:api:${libs.versions.viaduct.get()}")
+    // Viaduct 3 and later exclude API classes from the runtime fat jar.
+    add(
+        if (libs.versions.viaduct.get().substringBefore(".").toInt() >= 3) "implementation" else "compileOnly",
+        "com.airbnb.viaduct:api:${libs.versions.viaduct.get()}",
+    )
     compileOnly("com.airbnb.viaduct:runtime:${libs.versions.viaduct.get()}")
     compileOnly("com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
     runtimeOnly("com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
@@ -97,8 +99,8 @@ dependencies {
     testImplementation(libs.hibernate.core)
     testImplementation(libs.liquibase.core)
     testImplementation(libs.liquibase.hibernate)
-    implementation("dev.viaduct.persistence:runtime:0.1.0-SNAPSHOT")
-    testImplementation("dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+    implementation("dev.viaduct.persistence:runtime:${property("persistenceVersion")}")
+    testImplementation("dev.viaduct.persistence:plugin:${property("persistenceVersion")}")
 }
 
 viaductPgPersistence {
@@ -267,7 +269,7 @@ sourceSets["main"].resources.srcDir(rootProject.projectDir.parentFile.resolve("s
 // Production mappings are generated exclusively by the persistence plugin above.
 val schemaFixtureGenerator = sourceSets.create("schemaFixtureGenerator")
 dependencies {
-    add(schemaFixtureGenerator.implementationConfigurationName, "dev.viaduct.persistence:plugin:0.1.0-SNAPSHOT")
+    add(schemaFixtureGenerator.implementationConfigurationName, "dev.viaduct.persistence:plugin:${property("persistenceVersion")}")
     add(schemaFixtureGenerator.implementationConfigurationName, libs.hibernate.core)
     add(schemaFixtureGenerator.implementationConfigurationName, "com.airbnb.viaduct:buildtime:${libs.versions.viaduct.get()}")
 }

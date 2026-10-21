@@ -32,18 +32,56 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 - **Entry point**: `CracMain.kt` (CRaC path) or standard `embeddedServer` (non-CRaC path)
 - **DI**: Koin standalone container (not a Ktor plugin — survives checkpoint/restore)
 
-#### Local Viaduct snapshot
+#### Viaduct and persistence versions
 
-The backend pins a coherent Viaduct timestamped release in `backend/gradle.properties`.
-Gradle resolves it from the snapshot repository; local `2.1.0-SNAPSHOT` artifacts are only
-used when that exact development version is explicitly selected. `REMOTE_REPOSITORIES_ONLY=true`
-bypasses local repositories. See [TENANT_MODULES.md](TENANT_MODULES.md) for the KAN-37
-plugin repository and tenant ownership configuration.
+Gateloom targets the published Viaduct `3.0.0-rc.2` release candidate and the
+compatible `0.1.0-viaduct3-SNAPSHOT` persistence line. The exact deployment
+versions are pinned in `backend/gradle.properties`; `persistenceVersion` selects
+the Gradle plugin, runtime, and schema tooling together, including transitive
+persistence dependencies. Production builds set `REMOTE_REPOSITORIES_ONLY=true`
+and resolve from Maven Central and the Sonatype snapshot repository.
 
-The persistence plugin and runtime use the published `0.1.0-SNAPSHOT` from the end
-of the pg-persistence stack. Production builds resolve only remote artifacts; local
-repository overrides are optional developer tooling, described in
-[TENANT_MODULES.md](TENANT_MODULES.md).
+Viaduct 3 requires Kotlin `2.3.21`, KSP `2.3.7`, and both the API and runtime
+fat jars. The build selects these automatically for Viaduct 3 and later. The
+compatible persistence runtime obtains selection metadata through
+`InternalSelectionSet` and engine selections through `EngineSelectionSetProvider`.
+The older `0.1.0-SNAPSHOT` targets Viaduct 2.1 and invokes removed APIs; do not
+combine it with Viaduct 3.
+
+The compatibility work builds on persistence schema-stack tip
+`397494d3e39c71de625eb5cd7dc6f29592befc3a`, preserving independent tenant database
+schemas. It also puts the matching Kotlin runtime ahead of Gradle 8's bundled
+Kotlin 2.0 jars in plugin tests. This fixes coroutine exception recovery with
+assertions enabled, without catching `Throwable` or `Error`.
+
+For local library development, `VIADUCT_MAVEN_REPOSITORY` and
+`PERSISTENCE_MAVEN_REPOSITORY` select isolated Maven repositories, including
+plugin markers. These explicit overrides take precedence even with
+`REMOTE_REPOSITORIES_ONLY=true`; that setting still excludes implicit local
+repositories and Maven Local. After publishing persistence into an isolated
+repository with `publishToMavenLocal -Dmaven.repo.local=/absolute/repository`,
+run:
+
+```bash
+cd backend
+PERSISTENCE_MAVEN_REPOSITORY=/absolute/repository \
+REMOTE_REPOSITORIES_ONLY=true \
+./gradlew -PpersistenceVersion=0.1.0-viaduct3-SNAPSHOT \
+  test hibernateSchemaModelTest schemaGenerationIntegrationTest \
+  tenantSchemaIntegrationTest productionSchemaUpgradeIntegrationTest \
+  verifyNoBroadFailureCatches installDist
+```
+
+Schema integration tests require a disposable local database; see the relevant
+Gradle task configuration before supplying `SCHEMA_TEST_DATABASE_URL`. Google
+browser simulation additionally requires the isolated auth, backend, frontend,
+and Pulumi simulation services. See [TENANT_MODULES.md](TENANT_MODULES.md) for
+the persistence plugin repository and tenant ownership configuration.
+
+An earlier exact-source compatibility check used Treehouse master
+`ec7fad1de10fd9e36dd15ce2c5c3fc00ca3d01a7` (2026-10-19), exported as
+`4.0.0-treehouse.ec7fad1-SNAPSHOT`. That local source build is separate from the
+published RC2 deployment dependency.
 
 ### Database — Supabase PostgreSQL
 

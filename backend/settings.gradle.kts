@@ -7,6 +7,18 @@ pluginManagement {
         file("../.local/viaduct-persistence-repository")
 
     repositories {
+        System.getenv("PERSISTENCE_MAVEN_REPOSITORY")?.let { repository ->
+            exclusiveContent {
+                forRepository { maven(repository) }
+                filter { includeGroupByRegex("dev\\.viaduct\\.persistence.*"); includeGroup("dev.viaduct.pg-persistence") }
+            }
+        }
+        System.getenv("VIADUCT_MAVEN_REPOSITORY")?.let { repository ->
+            exclusiveContent {
+                forRepository { maven(repository) }
+                filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
+            }
+        }
         val tenantPersistenceRepository = file("../.local/viaduct-tenant-persistence-repository")
         if (!remoteRepositoriesOnly && tenantPersistenceRepository.exists()) { maven(tenantPersistenceRepository) }
         val selectivePersistenceRepository =
@@ -29,33 +41,49 @@ pluginManagement {
         if (!remoteRepositoriesOnly) {
             mavenLocal()
         }
-        if (viaductVersion.startsWith("2.1.0")) {
+        if (viaductVersion.endsWith("-SNAPSHOT") ||
+            Regex(".*-\\d{8}\\.\\d{6}-\\d+$").matches(viaductVersion)) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
         }
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            content { includeGroupByRegex("dev\\.viaduct.*") }
+        }
         maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
+        mavenCentral()
         gradlePluginPortal()
     }
     plugins {
         id("com.airbnb.viaduct.settings-gradle-plugin") version viaductVersion
+        id("dev.viaduct.pg-persistence") version providers.gradleProperty("persistenceVersion").get()
     }
 }
 
 buildscript {
     val viaductVersion: String by settings
-    fun org.gradle.api.artifacts.ConfigurationContainer.pinViaductVersions() {
+    val persistenceVersion: String by settings
+    fun org.gradle.api.artifacts.ConfigurationContainer.pinBackendVersions() {
         configureEach {
             resolutionStrategy.eachDependency {
                 if (requested.group.startsWith("com.airbnb.viaduct")) {
-                    useVersion(if (requested.group == "com.airbnb.viaduct.gradle" && requested.name == "metamodule")
-                        "2.1.0-20260921.062359-3" else viaductVersion)
+                    // Retain the deployed 2.1 build's metamodule workaround. Viaduct 3 and later
+                    // publishes a coherent plugin set and uses one version throughout.
+                    useVersion(
+                        if (viaductVersion == "2.1.0-20260922.061944-33" &&
+                            requested.group == "com.airbnb.viaduct.gradle" && requested.name == "metamodule")
+                            "2.1.0-20260921.062359-3" else viaductVersion,
+                    )
+                } else if (requested.group.startsWith("dev.viaduct.persistence") ||
+                    requested.group == "dev.viaduct.pg-persistence") {
+                    useVersion(persistenceVersion)
+                    because("Keep the persistence plugin and all runtime modules on the pinned build")
                 }
             }
         }
     }
-    configurations.pinViaductVersions()
+    configurations.pinBackendVersions()
     gradle.beforeProject {
-        buildscript.configurations.pinViaductVersions()
-        configurations.pinViaductVersions()
+        buildscript.configurations.pinBackendVersions()
+        configurations.pinBackendVersions()
     }
 }
 
@@ -72,6 +100,18 @@ dependencyResolutionManagement {
     val persistenceRepository =
         file("../.local/viaduct-persistence-repository")
     repositories {
+        System.getenv("PERSISTENCE_MAVEN_REPOSITORY")?.let { repository ->
+            exclusiveContent {
+                forRepository { maven(repository) }
+                filter { includeGroupByRegex("dev\\.viaduct\\.persistence.*"); includeGroup("dev.viaduct.pg-persistence") }
+            }
+        }
+        System.getenv("VIADUCT_MAVEN_REPOSITORY")?.let { repository ->
+            exclusiveContent {
+                forRepository { maven(repository) }
+                filter { includeGroupByRegex("com\\.airbnb\\.viaduct.*") }
+            }
+        }
         val tenantPersistenceRepository = file("../.local/viaduct-tenant-persistence-repository")
         if (!remoteRepositoriesOnly && tenantPersistenceRepository.exists()) { maven(tenantPersistenceRepository) }
         val selectivePersistenceRepository =
@@ -94,8 +134,12 @@ dependencyResolutionManagement {
         if (!remoteRepositoriesOnly) {
             mavenLocal()
         }
-        if (viaductVersion.startsWith("2.1.0")) {
+        if (viaductVersion.endsWith("-SNAPSHOT") ||
+            Regex(".*-\\d{8}\\.\\d{6}-\\d+$").matches(viaductVersion)) {
             maven("https://central.sonatype.com/repository/maven-snapshots/")
+        }
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            content { includeGroupByRegex("dev\\.viaduct.*") }
         }
         maven("https://viaduct-dev.github.io/viaduct-graphql-persistence/")
         mavenCentral()
@@ -104,6 +148,10 @@ dependencyResolutionManagement {
         create("libs") {
             // This injects a dynamic value that your TOML can reference.
             version("viaduct", viaductVersion)
+            if (viaductVersion.substringBefore(".").toInt() >= 3) {
+                version("kotlin", "2.3.21")
+                version("ksp", "2.3.7")
+            }
         }
     }
 }

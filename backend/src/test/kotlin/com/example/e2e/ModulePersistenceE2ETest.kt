@@ -162,6 +162,13 @@ class ModulePersistenceE2ETest {
                         it.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
                     }
                     deleteRows("core.sync_jobs", "external_group_id", assets)
+                    val accesses = db.prepareStatement("SELECT _uuid_id FROM core.external_group_accesses WHERE external_group_id = ANY(?::uuid[])").use {
+                        it.setArray(1, db.createArrayOf("uuid", assets.toTypedArray()))
+                        it.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.getString(1)) } }
+                    }
+                    for (table in listOf("github.github_team_memberships", "github.github_org_memberships",
+                        "asana.asana_project_memberships", "discord.discord_org_memberships",
+                        "discord.discord_server_role_memberships", "google.google_org_memberships")) deleteRows(table, "id", accesses)
                     deleteRows("core.external_group_accesses", "external_group_id", assets)
                     deleteRows("discord.discord_server_role_groups", "external_group_id", assets)
                     for (table in listOf("github.github_team_groups", "github.github_org_groups", "asana.asana_project_groups",

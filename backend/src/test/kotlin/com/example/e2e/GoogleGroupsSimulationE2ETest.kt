@@ -76,7 +76,9 @@ class GoogleGroupsSimulationE2ETest {
         val uiErrors = mutableListOf<String>()
         fun monitorUi(page: Page): MutableSet<String> {
             val completed = mutableSetOf<String>()
-            page.onResponse { response ->
+            // Read bodies after completion, before a navigation can discard in-flight responses.
+            page.onRequestFinished { request ->
+                val response = request.response() ?: return@onRequestFinished
                 if (response.url().startsWith(api) && response.request().method() == "POST") {
                     val query = om.readTree(response.request().postData() ?: "{}").path("query").asText()
                     val operation = uiOperations.firstOrNull { Regex("\\b$it\\b").containsMatchIn(query) }
@@ -166,6 +168,12 @@ class GoogleGroupsSimulationE2ETest {
                         grant(viewers, "google", "VIEWER")
                         grant(viewers, "default", "VIEWER")
                         identity(editorPerson, "alice@gateloom.test")
+                        // Keep the account onboarded while the missing-Google-identity case
+                        // temporarily removes its Google connection.
+                        sql(
+                            "INSERT INTO external_identities(person_id,provider,external_user_id,external_username) VALUES (?::uuid,'github',?,?)",
+                            editorPerson, "google-e2e-$suffix", "google-e2e-$suffix",
+                        )
                         identity(person(viewerId), "viewer@gateloom.test")
                         for (email in listOf("owner@gateloom.test", "unmanaged@gateloom.test")) {
                             val id = requireNotNull(sql("INSERT INTO persons(email,display_name) VALUES (?,?) RETURNING _uuid_id", "e2e-$suffix-$email", "Google E2E $email"))

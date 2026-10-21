@@ -95,8 +95,10 @@ query timeouts; production browser checks passed for all four main pages. Both s
 currently deploy from `codex/tenant-schema-production`, with automatic deployments disabled
 until `main` includes this release. See the [release record](docs/TENANT_MODULES.md#production-release--2026-10-16).
 
-The persistence plugin and runtime use the published `0.1.0-SNAPSHOT` from the end of
-the pg-persistence PR stack.
+The backend uses Viaduct `3.0.0-rc.2` and the compatible
+`0.1.0-viaduct3-SNAPSHOT` persistence line, built on the end of the schema PR stack.
+`backend/gradle.properties` pins one published build for the persistence plugin,
+runtime, and schema tooling. See [dependency compatibility](docs/ARCHITECTURE.md#viaduct-and-persistence-versions).
 Gateloom uses its typed lookups, selective Node batching and Viaduct connection API.
 Connection cursors are Viaduct offset cursors; nested aliases retain independent
 pagination and selections. Persistence lookups read all matching provider pages.
