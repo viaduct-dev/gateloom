@@ -35,7 +35,7 @@ The frontend sends GraphQL requests to the Viaduct backend, which creates an aut
 #### Viaduct and persistence versions
 
 Gateloom targets the published Viaduct `3.0.0-rc.2` release candidate and the
-compatible `0.1.0-viaduct3-SNAPSHOT` persistence line. The exact deployment
+compatible persistence build `0.1.0-viaduct3-20261021.155548-1`. The exact deployment
 versions are pinned in `backend/gradle.properties`; `persistenceVersion` selects
 the Gradle plugin, runtime, and schema tooling together, including transitive
 persistence dependencies. Production builds set `REMOTE_REPOSITORIES_ONLY=true`
@@ -47,6 +47,18 @@ compatible persistence runtime obtains selection metadata through
 `InternalSelectionSet` and engine selections through `EngineSelectionSetProvider`.
 The older `0.1.0-SNAPSHOT` targets Viaduct 2.1 and invokes removed APIs; do not
 combine it with Viaduct 3.
+
+The persistence build was published from commit `711ff54` through the
+[verified snapshot workflow](https://github.com/viaduct-dev/pg-persistence/actions/runs/39628279577).
+[Persistence PR #42](https://github.com/viaduct-dev/pg-persistence/pull/42)
+contains the adapter and the sample compatibility updates. The runtime, plugin,
+JDBC, DBOS, and Gradle marker publications all use the same timestamped version.
+
+RC2 validation includes the full persistence build (895 tests, six optional
+skips), Gateloom's backend suite (114 tests, three optional skips), 17 schema
+and migration tests, live module CRUD/RLS/queue checks, and the full Google
+Groups browser simulation. Gateloom is also built and tested with implicit
+local repositories disabled against the exact published snapshot.
 
 The compatibility work builds on persistence schema-stack tip
 `397494d3e39c71de625eb5cd7dc6f29592befc3a`, preserving independent tenant database
